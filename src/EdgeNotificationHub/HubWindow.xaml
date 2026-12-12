@@ -15,6 +15,22 @@
         <ItemsPanelTemplate x:Key="VerticalCards">
             <StackPanel Orientation="Vertical" />
         </ItemsPanelTemplate>
+        <DataTemplate x:Key="GitHubTile">
+            <Border Background="{StaticResource Card}" BorderBrush="{StaticResource Line}" BorderThickness="1"
+                    CornerRadius="7" Padding="9,6" Margin="0,0,5,5" Cursor="SizeAll"
+                    DataContext="{Binding DataContext.GitHub, RelativeSource={RelativeSource AncestorType=Window}}"
+                    ToolTip="{Binding Status}" AutomationProperties.Name="GitHub 通知">
+                <StackPanel>
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="查看 ›" Click="GitHubClick" FontSize="11" MinHeight="21"
+                                Foreground="{StaticResource Accent}" Padding="6,1" AutomationProperties.Name="查看 GitHub 通知" />
+                        <TextBlock Text="GitHub" FontSize="14" VerticalAlignment="Center" FontWeight="SemiBold" />
+                    </DockPanel>
+                    <TextBlock Text="{Binding Summary}" Foreground="{StaticResource Accent}" Margin="0,2,0,0" FontSize="12" />
+                    <TextBlock Text="{Binding Subtitle}" Style="{StaticResource StatusText}" FontSize="11" />
+                </StackPanel>
+            </Border>
+        </DataTemplate>
         <DataTemplate x:Key="UsageTile">
             <Border Background="{StaticResource Card}" BorderBrush="{StaticResource Line}" BorderThickness="1"
                     CornerRadius="7" Padding="9,6" Margin="0,0,5,5" Cursor="SizeAll"
@@ -108,7 +124,8 @@
             </Border>
         </DataTemplate>
         <local:HubTemplateSelector x:Key="TileSelector" Standard="{StaticResource CardTile}"
-                                   SystemTile="{StaticResource SystemTile}" UsageTile="{StaticResource UsageTile}" />
+                                   SystemTile="{StaticResource SystemTile}" UsageTile="{StaticResource UsageTile}"
+                                   GitHubTile="{StaticResource GitHubTile}" />
         <ControlTemplate x:Key="ScrollingCardRow" TargetType="ListBox">
             <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
                 <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"
@@ -249,6 +266,9 @@
                             <DataTrigger Binding="{Binding Usage.Open}" Value="True">
                                 <Setter Property="Visibility" Value="Collapsed" />
                             </DataTrigger>
+                            <DataTrigger Binding="{Binding GitHub.Open}" Value="True">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
                         </Style.Triggers>
                     </Style>
                 </Grid.Style>
@@ -358,6 +378,7 @@
                 <DockPanel Margin="12,0,10,5">
                     <DockPanel DockPanel.Dock="Top" Margin="0,2,0,5">
                         <Button DockPanel.Dock="Right" Content="返回卡片" Click="NotificationClick" Padding="9,4" />
+                        <Button DockPanel.Dock="Right" Content="GitHub" Click="GitHubClick" Padding="7,3" Margin="4,0,5,0" />
                         <TextBlock Text="{Binding Heading}" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
                     </DockPanel>
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
@@ -412,6 +433,81 @@
                     </ScrollViewer>
                 </DockPanel>
             </Grid>
+            <DockPanel Grid.Row="1" Margin="12,2,11,4" DataContext="{Binding GitHub}"
+                       Visibility="{Binding Open, Converter={StaticResource VisibleIf}}">
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,5">
+                    <Button DockPanel.Dock="Right" Content="返回卡片" Click="GitHubClick" Padding="8,3" />
+                    <TextBlock Text="GitHub 通知" FontWeight="SemiBold" FontSize="15" VerticalAlignment="Center" />
+                </DockPanel>
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="0,0,4,0">
+                        <WrapPanel Margin="0,0,0,6">
+                            <Button Content="{Binding ReadLabel}" Click="ReadGitHub" IsEnabled="{Binding CanRead}"
+                                    Padding="9,3" Margin="0,0,6,0">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Demo}" Value="True">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+                            <Button Content="公开示例" Click="PreviewGitHub" Padding="9,3"
+                                    Visibility="{Binding CanPreview, Converter={StaticResource VisibleIf}}" />
+                            <Button Content="停止" Click="StopGitHub" Padding="9,3"
+                                    Visibility="{Binding CanStop, Converter={StaticResource VisibleIf}}" />
+                        </WrapPanel>
+                        <TextBlock Text="{Binding Status}" Foreground="{StaticResource Accent}" />
+                        <TextBlock Text="{Binding Updated}" Style="{StaticResource StatusText}" Margin="0,2,0,5" />
+                        <ItemsControl ItemsSource="{Binding Groups}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border CornerRadius="7" Background="{StaticResource Surface}" Margin="0,0,0,6" Padding="8">
+                                        <StackPanel>
+                                            <DockPanel>
+                                                <TextBlock DockPanel.Dock="Right" Text="{Binding Amount}" Style="{StaticResource StatusText}" />
+                                                <TextBlock Text="{Binding DisplayName}" Margin="0,0,8,0" FontWeight="SemiBold" />
+                                            </DockPanel>
+                                            <ItemsControl ItemsSource="{Binding Entries}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Button HorizontalAlignment="Stretch" Margin="0,6,0,0" Click="OpenGitHub"
+                                                                ToolTip="{Binding Link}" AutomationProperties.Name="{Binding Reference}">
+                                                            <Button.Template>
+                                                                <ControlTemplate TargetType="Button">
+                                                                    <Border x:Name="Hit" CornerRadius="6" Padding="9,6" BorderThickness="1"
+                                                                            BorderBrush="{StaticResource Line}" Background="{StaticResource Card}">
+                                                                        <ContentPresenter />
+                                                                    </Border>
+                                                                    <ControlTemplate.Triggers>
+                                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                                            <Setter TargetName="Hit" Property="BorderBrush" Value="{StaticResource Accent}" />
+                                                                        </Trigger>
+                                                                    </ControlTemplate.Triggers>
+                                                                </ControlTemplate>
+                                                            </Button.Template>
+                                                            <StackPanel>
+                                                                <DockPanel>
+                                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding Time}" Style="{StaticResource StatusText}" />
+                                                                    <TextBlock Text="{Binding Reference}" Foreground="{StaticResource Accent}" FontSize="12" />
+                                                                </DockPanel>
+                                                                <TextBlock Text="{Binding Subject}" Margin="0,2,0,0" />
+                                                            </StackPanel>
+                                                        </Button>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Text="仅本次运行 · 不标记已读，不创建待办" Style="{StaticResource StatusText}" />
+                    </StackPanel>
+                </ScrollViewer>
+            </DockPanel>
             <DockPanel Grid.Row="1" Margin="12,2,11,4" DataContext="{Binding Usage}"
                        Visibility="{Binding Open, Converter={StaticResource VisibleIf}}">
                 <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">

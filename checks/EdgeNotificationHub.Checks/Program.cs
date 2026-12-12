@@ -24,6 +24,7 @@ internal static partial class Program
         CheckLayout();
         CheckNotifications().GetAwaiter().GetResult();
         CheckUsage().GetAwaiter().GetResult();
+        CheckGitHub().GetAwaiter().GetResult();
         CheckSystem();
         CheckNativeHotkey();
         foreach (var display in NativeWindow.Displays())

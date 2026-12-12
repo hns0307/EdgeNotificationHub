@@ -13,6 +13,7 @@ internal sealed partial class BoardViewModel : ObservableObject
     private bool narrow;
     internal LayoutDocument Document { get; }
     public NotificationCenter Notifications { get; }
+    public GitHubViewModel GitHub { get; }
     public SystemMonitorViewModel Monitor { get; } = new();
     public UsageViewModel Usage { get; } = new(new CodexUsageSource(), TimeProvider.System);
 
@@ -38,12 +39,14 @@ internal sealed partial class BoardViewModel : ObservableObject
         // Live values bind independently of the stable drag item.
         this.cards["system"] = new("system", CardKind.System, "系统", "系统状态", "", []);
         this.cards["quota"] = new("quota", CardKind.Usage, "额度", "Codex 额度", "", []);
+        this.cards["github"] = new("github", CardKind.GitHub, "协作", "GitHub", "", []);
         Document = document;
         layoutIndex = (int)document.Mode;
         horizontal = document.Mode != LayoutMode.Vertical;
         hotkeyText = document.Hotkey.ToString();
         Sections = new(document.Sections.Select(section => new SectionViewModel(section, this)));
         Notifications = new NotificationCenter(this, reader, clock);
+        GitHub = new GitHubViewModel(new GitHubSource(), Notifications, clock ?? TimeProvider.System);
         RefreshSections();
     }
 

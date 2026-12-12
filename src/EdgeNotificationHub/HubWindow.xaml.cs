@@ -299,6 +299,12 @@ public partial class HubWindow : Window
 
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
+        if (e.Key == Key.Escape && resize is null && board.GitHub.Open)
+        {
+            board.GitHub.Open = false;
+            RefreshVisibleCards();
+            e.Handled = true;
+        }
         if (e.Key == Key.Escape && resize is null && board.Usage.Open)
         {
             board.Usage.Open = false;
@@ -418,11 +424,30 @@ public partial class HubWindow : Window
 
     private void RefreshVisibleCards()
     {
-        if (closing || !IsVisible || board.Notifications.Open) return;
+        if (closing || !IsVisible) return;
+        _ = board.GitHub.RefreshAsync(false, windowLifetime.Token);
+        if (board.Notifications.Open || board.GitHub.Open) return;
         if (!board.Monitor.Open)
             _ = board.Usage.RefreshAsync(false, windowLifetime.Token);
         if (!board.Usage.Open)
             RefreshSystem();
+    }
+
+    private void GitHubClick(object sender, RoutedEventArgs e)
+    {
+        board.Notifications.Open = false;
+        board.GitHub.Open = !board.GitHub.Open;
+        RefreshVisibleCards();
+    }
+
+    private async void ReadGitHub(object sender, RoutedEventArgs e) =>
+        await board.GitHub.RefreshAsync(true, windowLifetime.Token);
+    private void StopGitHub(object sender, RoutedEventArgs e) => board.GitHub.Stop();
+    private void PreviewGitHub(object sender, RoutedEventArgs e) => board.GitHub.Preview();
+    private void OpenGitHub(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: GitHubThread item })
+            board.GitHub.OpenOriginal(item);
     }
 
     private void UsageClick(object sender, RoutedEventArgs e)
@@ -476,6 +501,7 @@ public partial class HubWindow : Window
 
     private void NotificationClick(object sender, RoutedEventArgs e)
     {
+        board.GitHub.Open = false;
         board.Usage.Open = false;
         board.Monitor.Open = false;
         board.Notifications.Open = !board.Notifications.Open;
@@ -534,11 +560,13 @@ public sealed class HubTemplateSelector : DataTemplateSelector
     public DataTemplate? Standard { get; set; }
     public DataTemplate? SystemTile { get; set; }
     public DataTemplate? UsageTile { get; set; }
+    public DataTemplate? GitHubTile { get; set; }
     public override DataTemplate? SelectTemplate(object item, DependencyObject container) =>
         item switch
         {
             HubCard { Id: "system" } => SystemTile,
             HubCard { Id: "quota" } => UsageTile,
+            HubCard { Id: "github" } => GitHubTile,
             _ => Standard
         };
 }
