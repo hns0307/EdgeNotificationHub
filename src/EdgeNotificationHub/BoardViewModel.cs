@@ -29,6 +29,7 @@ internal sealed partial class BoardViewModel : ObservableObject
     [ObservableProperty] private string pinLabel = "固定";
     [ObservableProperty] private string hotkeyText = "";
     [ObservableProperty] private string hotkeyStatus = "";
+    [ObservableProperty] private bool hotkeyOnRelease;
     [ObservableProperty] private string storageError = "";
     [ObservableProperty] private bool hotkeyEditorOpen;
 
@@ -45,6 +46,7 @@ internal sealed partial class BoardViewModel : ObservableObject
         layoutIndex = (int)document.Mode;
         horizontal = document.Mode != LayoutMode.Vertical;
         hotkeyText = document.Hotkey.ToString();
+        hotkeyOnRelease = document.HotkeyTrigger == HotkeyTrigger.Release;
         Sections = new(document.Sections.Select(section => new SectionViewModel(section, this)));
         Notifications = new NotificationCenter(this, reader, clock);
         GitHub = new GitHubViewModel(new GitHubSource(), Notifications, clock ?? TimeProvider.System);
