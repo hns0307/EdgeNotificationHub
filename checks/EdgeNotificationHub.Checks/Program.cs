@@ -21,6 +21,7 @@ internal static partial class Program
         }
         CheckGeometry();
         CheckResize();
+        CheckResizeHitTargets();
         CheckLayout();
         CheckNotifications().GetAwaiter().GetResult();
         CheckUsage().GetAwaiter().GetResult();
@@ -30,6 +31,60 @@ internal static partial class Program
         foreach (var display in NativeWindow.Displays())
             Console.WriteLine($"DISPLAY primary={display.Primary} bounds={display.Bounds} work={display.Work} dpi={display.Dpi}");
         Console.WriteLine("PASS all Hub checks");
+    }
+
+    private static void CheckResizeHitTargets()
+    {
+        var app = new App();
+        app.InitializeComponent();
+        var board = new BoardViewModel(LayoutDocument.CreateDefault(),
+            new LayoutStore(Path.Combine(Path.GetTempPath(), $"Hub-hit-{Guid.NewGuid():N}.db")), DemoCards.All);
+        board.Notifications.Open = true;
+        var window = new HubWindow(board) { ShowInTaskbar = false, Left = -30000, Top = -30000, Width = 540, Height = 580 };
+        try
+        {
+            var root = (System.Windows.FrameworkElement)window.Content;
+            window.Show();
+            window.UpdateLayout();
+            double width = root.ActualWidth, height = root.ActualHeight;
+            ResizeEdge? HitAt(double x, double y)
+            {
+                var hit = root.InputHitTest(new System.Windows.Point(x, y)) as System.Windows.DependencyObject;
+                while (hit is not null)
+                {
+                    if (hit is System.Windows.Controls.Primitives.Thumb { Tag: ResizeEdge edge }) return edge;
+                    hit = System.Windows.Media.VisualTreeHelper.GetParent(hit);
+                }
+                return null;
+            }
+            foreach (var dock in new[] { DockEdge.None, DockEdge.Left, DockEdge.Top, DockEdge.Right, DockEdge.Bottom })
+            {
+                window.ConfigureResizeGrips(dock);
+                root.Measure(new(width, height));
+                root.Arrange(new(0, 0, width, height));
+                root.UpdateLayout();
+                var allowed = DockGeometry.AllowedResizeEdges(dock);
+                foreach (var (x, y, h) in new (double, double, ResizeEdge)[]
+                {
+                    (4, 40, ResizeEdge.Left), (4, 400, ResizeEdge.Left), (width - 4, 120, ResizeEdge.Right),
+                    (110, 4, ResizeEdge.Top), (410, 4, ResizeEdge.Top), (250, height - 4, ResizeEdge.Bottom),
+                    (4, 4, ResizeEdge.Left | ResizeEdge.Top), (width - 4, 4, ResizeEdge.Right | ResizeEdge.Top),
+                    (4, height - 4, ResizeEdge.Left | ResizeEdge.Bottom),
+                    (width - 4, height - 4, ResizeEdge.Right | ResizeEdge.Bottom)
+                })
+                {
+                    var expected = allowed.HasFlag(h) ? (ResizeEdge?)h : null;
+                    // Corners next to a fixed edge can still hit the adjacent free straight edge.
+                    if (expected is null && ((int)h & ((int)h - 1)) != 0 && (h & allowed) != 0)
+                        expected = h & allowed;
+                    var hit = HitAt(x, y);
+                    Require(hit == expected, $"{dock}: WPF resize hit at {x},{y}; expected {expected}, got {hit}");
+                }
+                Require(HitAt(width / 2, height / 2) is null, "Panel content isn't covered by resize grips");
+            }
+        }
+        finally { window.Close(); }
+        Console.WriteLine("PASS WPF hit targets across all free edges and corners");
     }
 
     private static void CheckGeometry()
@@ -156,6 +211,27 @@ internal static partial class Program
                 var placement = new PanelPlacement { Edge = edge, X = 0.23, Y = 0.31 };
                 var sizes = new PanelSizes();
                 var start = DockGeometry.Expanded(display, placement);
+                var anchored = edge switch
+                {
+                    DockEdge.Left => ResizeEdge.Left, DockEdge.Top => ResizeEdge.Top,
+                    DockEdge.Right => ResizeEdge.Right, DockEdge.Bottom => ResizeEdge.Bottom, _ => (ResizeEdge)0
+                };
+                foreach (var h in new[] { ResizeEdge.Left, ResizeEdge.Top, ResizeEdge.Right, ResizeEdge.Bottom })
+                {
+                    var position = DockGeometry.Resize(display, edge, start, h, h switch
+                    {
+                        ResizeEdge.Left => new(-30, 0), ResizeEdge.Right => new(30, 0),
+                        ResizeEdge.Top => new(0, -30), _ => new(0, 30)
+                    });
+                    var expected = h == anchored ? start : h switch
+                    {
+                        ResizeEdge.Left => start with { Left = start.Left - 30 },
+                        ResizeEdge.Top => start with { Top = start.Top - 30 },
+                        ResizeEdge.Right => start with { Right = start.Right + 30 },
+                        _ => start with { Bottom = start.Bottom + 30 }
+                    };
+                    Require(position == expected, $"{edge}: handle {h} respects pinned edge and moves just one side");
+                }
                 var (width, height) = DockGeometry.FreeEdges(edge);
                 int dx = width == ResizeEdge.Left ? -80 : 80;
                 int dy = height == ResizeEdge.Top ? -60 : 60;

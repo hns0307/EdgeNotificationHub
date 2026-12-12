@@ -24,6 +24,7 @@ public partial class HubWindow : Window
     private IReadOnlyList<DisplayArea> displays = [];
     private DisplayArea? display;
     private ResizeDrag? resize;
+    private readonly Dictionary<ResizeEdge, Thumb> resizeGrips = [];
     private bool moving;
     private bool updateQueued;
     private bool closing;
@@ -40,6 +41,7 @@ public partial class HubWindow : Window
     {
         this.board = board;
         InitializeComponent();
+        CreateResizeGrips();
         DataContext = board;
         pointerTimer = new DispatcherTimer(DispatcherPriority.Input)
         {
@@ -230,26 +232,52 @@ public partial class HubWindow : Window
         board.Save();
     }
 
-    private void ConfigureResizeGrips(DockEdge edge)
+    private void CreateResizeGrips()
     {
-        var (width, height) = DockGeometry.FreeEdges(edge);
-        bool left = width == ResizeEdge.Left;
-        bool top = height == ResizeEdge.Top;
-        bool changesWidth = !DockGeometry.IsBar(edge);
-        const int space = 10;
+        ResizeEdge[] handles =
+        [
+            ResizeEdge.Left, ResizeEdge.Top, ResizeEdge.Right, ResizeEdge.Bottom,
+            ResizeEdge.Left | ResizeEdge.Top, ResizeEdge.Right | ResizeEdge.Top,
+            ResizeEdge.Left | ResizeEdge.Bottom, ResizeEdge.Right | ResizeEdge.Bottom
+        ];
+        foreach (var handle in handles)
+        {
+            var grip = new Thumb { Style = (Style)FindResource("ResizeGrip"), Tag = handle };
+            System.Windows.Automation.AutomationProperties.SetName(grip, $"缩放：{handle}");
+            grip.DragStarted += ResizeStarted;
+            grip.DragDelta += ResizeMoved;
+            grip.DragCompleted += ResizeCompleted;
+            resizeGrips.Add(handle, grip);
+            ResizeSurface.Children.Add(grip);
+        }
+    }
 
-        PanelContent.Margin = new Thickness(left ? space : 1, top ? space : 1, left ? 1 : space, top ? 1 : space);
-        CornerResizeGrip.HorizontalAlignment = left ? HorizontalAlignment.Left : HorizontalAlignment.Right;
-        CornerResizeGrip.VerticalAlignment = top ? VerticalAlignment.Top : VerticalAlignment.Bottom;
-        CornerResizeGrip.Cursor = left == top ? Cursors.SizeNWSE : Cursors.SizeNESW;
-        CornerResizeGrip.Tag = width | height;
-
-        EdgeResizeGrip.HorizontalAlignment = changesWidth ? CornerResizeGrip.HorizontalAlignment : HorizontalAlignment.Center;
-        EdgeResizeGrip.VerticalAlignment = changesWidth ? VerticalAlignment.Center : CornerResizeGrip.VerticalAlignment;
-        EdgeResizeGrip.Width = changesWidth ? 9 : 46;
-        EdgeResizeGrip.Height = changesWidth ? 46 : 9;
-        EdgeResizeGrip.Cursor = changesWidth ? Cursors.SizeWE : Cursors.SizeNS;
-        EdgeResizeGrip.Tag = changesWidth ? width : height;
+    internal void ConfigureResizeGrips(DockEdge edge)
+    {
+        const int border = 8, corner = 13;
+        var allowed = DockGeometry.AllowedResizeEdges(edge);
+        bool IsFree(ResizeEdge e) => allowed.HasFlag(e);
+        PanelContent.Margin = new Thickness(IsFree(ResizeEdge.Left) ? border : 1,
+            IsFree(ResizeEdge.Top) ? border : 1, IsFree(ResizeEdge.Right) ? border : 1,
+            IsFree(ResizeEdge.Bottom) ? border : 1);
+        foreach (var (handle, grip) in resizeGrips)
+        {
+            bool left = handle.HasFlag(ResizeEdge.Left), right = handle.HasFlag(ResizeEdge.Right);
+            bool top = handle.HasFlag(ResizeEdge.Top), bottom = handle.HasFlag(ResizeEdge.Bottom);
+            bool x = left || right, y = top || bottom;
+            grip.Visibility = IsFree(handle) ? Visibility.Visible : Visibility.Collapsed;
+            grip.HorizontalAlignment = left ? HorizontalAlignment.Left :
+                right ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
+            grip.VerticalAlignment = top ? VerticalAlignment.Top :
+                bottom ? VerticalAlignment.Bottom : VerticalAlignment.Stretch;
+            grip.Width = x ? (y ? corner : border) : double.NaN;
+            grip.Height = y ? (x ? corner : border) : double.NaN;
+            grip.Margin = x == y ? new Thickness(0) : x
+                ? new Thickness(0, IsFree(ResizeEdge.Top) ? corner : 0, 0, IsFree(ResizeEdge.Bottom) ? corner : 0)
+                : new Thickness(IsFree(ResizeEdge.Left) ? corner : 0, 0, IsFree(ResizeEdge.Right) ? corner : 0, 0);
+            grip.Cursor = x && y ? (left == top ? Cursors.SizeNWSE : Cursors.SizeNESW) :
+                x ? Cursors.SizeWE : Cursors.SizeNS;
+        }
     }
 
     private void ResizeStarted(object sender, DragStartedEventArgs e)
@@ -283,9 +311,11 @@ public partial class HubWindow : Window
         resize = null;
         if (!e.Canceled && drag.Display == display)
         {
-            // Thumb supplies the final screen-pixel delta, including movement at mouse-up.
-            var delta = new PixelPoint((int)Math.Round(e.HorizontalChange), (int)Math.Round(e.VerticalChange));
-            var final = DockGeometry.Resize(drag.Display, drag.Edge, drag.Start, drag.Handle, delta);
+            // Use the same screen coordinates as the live preview on mixed-DPI displays.
+            var final = NativeWindow.TryCursor(out var cursor)
+                ? DockGeometry.Resize(drag.Display, drag.Edge, drag.Start, drag.Handle,
+                    new PixelPoint(cursor.X - drag.Origin.X, cursor.Y - drag.Origin.Y))
+                : drag.Preview;
             if (final != drag.Start)
             {
                 DockGeometry.SaveResize(drag.Display, board.Document.Placement, board.Document.Sizes, drag.Start, final);
