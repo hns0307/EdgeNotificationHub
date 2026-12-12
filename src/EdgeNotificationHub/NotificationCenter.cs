@@ -16,6 +16,19 @@ internal sealed partial class NotificationCenter : ObservableObject
     private readonly Dictionary<string, NotificationRule> rules;
     private readonly HashSet<(string App, uint Id, DateTimeOffset Created)> seen = [];
     private ToastItem[] items = [];
+    private HashSet<string> githubKeys = new(StringComparer.OrdinalIgnoreCase);
+
+    internal void SetGitHubThreads(IEnumerable<GitHubThread> threads)
+    {
+        var keys = threads.Select(t => t.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (githubKeys.SetEquals(keys)) return;
+        githubKeys = keys;
+        Render();
+    }
+
+    private bool IsDuplicate(ToastItem item) => githubKeys.Count > 0 &&
+        (item.GitHubKey ?? (item.Preview.Length <= 320
+            ? GitHubMatch.ForToast(item.AppId, item.Name, item.Preview) : null)) is { } key && githubKeys.Contains(key);
     private string Prefix => Demo ? "demo:" : "toast:";
     private string Key(string app) => Prefix + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(app)));
     private IEnumerable<KeyValuePair<string, NotificationRule>> CurrentRules =>
@@ -166,7 +179,7 @@ internal sealed partial class NotificationCenter : ObservableObject
 
     internal void MarkRead(AppRow row)
     {
-        foreach (var item in items.Where(t => Key(t.AppId) == row.Key))
+        foreach (var item in items.Where(t => !IsDuplicate(t) && Key(t.AppId) == row.Key))
             seen.Add((item.AppId, item.Id, item.Created));
         Render();
     }
@@ -183,7 +196,8 @@ internal sealed partial class NotificationCenter : ObservableObject
         List<HubCard> cards = [];
         List<AppRow> sources = [];
         int unread = 0;
-        foreach (var group in items.GroupBy(t => t.AppId))
+        int merged = items.Count(IsDuplicate);
+        foreach (var group in items.Where(t => !IsDuplicate(t)).GroupBy(t => t.AppId))
         {
             string key = Key(group.Key);
             if (rules.ContainsKey(key))
@@ -206,7 +220,9 @@ internal sealed partial class NotificationCenter : ObservableObject
         Rows = sources;
         if (Demo || Enabled)
             Status = items.Length == 0 ? "已连接 · 暂无通知"
+                : merged == items.Length ? "相关消息已合并至 GitHub 卡片"
                 : cards.Count == 0 ? "全部来源已静音或关闭" : $"{cards.Count} 个应用 · {unread} 条未读";
+        if (merged > 0 && merged < items.Length) Status += $" · 已合并 {merged} 条 GitHub 通知";
         string label = Demo ? "通知演示" : "通知";
         Badge = unread > 0 ? $"{label} {unread}" : label;
         board.ReplaceNotifications(cards);

@@ -34,8 +34,6 @@ internal static class DemoCards
     internal static readonly IReadOnlyList<HubCard> All =
     [
         new("tasks", CardKind.Tasks, "待办", "项目待办", "3 项待处理",
-            [new("Edge Hub", "验收拖拽与贴边"), new("迭代计划", "整理下一阶段接口")], true),
-        new("github", CardKind.GitHub, "协作", "GitHub", "2 个仓库有更新",
-            [new("edge-hub", "PR #12 等待审阅"), new("sample-app", "Issue #46 有回复")], true)
+            [new("Edge Hub", "验收拖拽与贴边"), new("迭代计划", "整理下一阶段接口")], true)
     ];
 }

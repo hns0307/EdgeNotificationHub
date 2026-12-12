@@ -7,7 +7,8 @@ using Windows.UI.Notifications.Management;
 namespace EdgeNotificationHub;
 
 internal enum ListenerAccess { Allowed, Denied, Unspecified }
-internal sealed record ToastItem(string AppId, string Name, uint Id, DateTimeOffset Created, string Preview);
+internal sealed record ToastItem(string AppId, string Name, uint Id, DateTimeOffset Created, string Preview,
+    string? GitHubKey = null);
 
 internal interface IToastReader
 {
@@ -58,6 +59,7 @@ internal sealed class WindowsToastReader : IToastReader
 
                 string name = id;
                 string preview = "无可用文本";
+                string? github = null;
                 try
                 {
                     if (app!.DisplayInfo.DisplayName is { Length: > 0 } display)
@@ -66,7 +68,8 @@ internal sealed class WindowsToastReader : IToastReader
                     if (binding is not null)
                     {
                         string text = string.Join(" · ", binding.GetTextElements().Select(t => t.Text)
-                            .Where(t => !string.IsNullOrWhiteSpace(t)).Take(3)).ReplaceLineEndings(" ");
+                            .Where(t => !string.IsNullOrWhiteSpace(t))).ReplaceLineEndings(" ");
+                        github = GitHubMatch.ForToast(id, name, text);
                         if (text.Length > 0)
                             preview = text.Length > 320 ? text[..320] + "…" : text;
                     }
@@ -75,7 +78,7 @@ internal sealed class WindowsToastReader : IToastReader
                 {
                     // Keep the count when an app does not provide standard Toast text.
                 }
-                result.Add(new(id, name, item.Id, item.CreationTime, preview));
+                result.Add(new(id, name, item.Id, item.CreationTime, preview, github));
             }
             catch (Exception e) when (e is COMException or ArgumentException or InvalidOperationException)
             {
