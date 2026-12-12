@@ -67,6 +67,16 @@ internal static class DockGeometry
         (edge == DockEdge.Right ? ResizeEdge.Left : ResizeEdge.Right,
          edge == DockEdge.Bottom ? ResizeEdge.Top : ResizeEdge.Bottom);
 
+    internal static ResizeEdge AllowedResizeEdges(DockEdge edge)
+    {
+        const ResizeEdge all = ResizeEdge.Left | ResizeEdge.Top | ResizeEdge.Right | ResizeEdge.Bottom;
+        return all & ~(edge switch
+        {
+            DockEdge.Left => ResizeEdge.Left, DockEdge.Top => ResizeEdge.Top,
+            DockEdge.Right => ResizeEdge.Right, DockEdge.Bottom => ResizeEdge.Bottom, _ => (ResizeEdge)0
+        });
+    }
+
     internal static PixelRect Expanded(DisplayArea display, PanelPlacement placement, PanelSize? preferred = null)
     {
         var work = display.Work;
@@ -119,23 +129,17 @@ internal static class DockGeometry
     {
         var work = display.Work;
         var minimum = MinimumSize(edge);
-        var (widthEdge, heightEdge) = FreeEdges(edge);
+        handle &= AllowedResizeEdges(edge);
         int left = start.Left, top = start.Top, right = start.Right, bottom = start.Bottom;
 
-        if (handle.HasFlag(widthEdge))
-        {
-            if (widthEdge == ResizeEdge.Left)
-                left = Math.Clamp(left + delta.X, work.Left, Math.Max(work.Left, right - display.Pixels(minimum.Width)));
-            else
-                right = Math.Clamp(right + delta.X, Math.Min(work.Right, left + display.Pixels(minimum.Width)), work.Right);
-        }
-        if (handle.HasFlag(heightEdge))
-        {
-            if (heightEdge == ResizeEdge.Top)
-                top = Math.Clamp(top + delta.Y, work.Top, Math.Max(work.Top, bottom - display.Pixels(minimum.Height)));
-            else
-                bottom = Math.Clamp(bottom + delta.Y, Math.Min(work.Bottom, top + display.Pixels(minimum.Height)), work.Bottom);
-        }
+        if (handle.HasFlag(ResizeEdge.Left))
+            left = Math.Clamp(left + delta.X, work.Left, Math.Max(work.Left, right - display.Pixels(minimum.Width)));
+        else if (handle.HasFlag(ResizeEdge.Right))
+            right = Math.Clamp(right + delta.X, Math.Min(work.Right, left + display.Pixels(minimum.Width)), work.Right);
+        if (handle.HasFlag(ResizeEdge.Top))
+            top = Math.Clamp(top + delta.Y, work.Top, Math.Max(work.Top, bottom - display.Pixels(minimum.Height)));
+        else if (handle.HasFlag(ResizeEdge.Bottom))
+            bottom = Math.Clamp(bottom + delta.Y, Math.Min(work.Bottom, top + display.Pixels(minimum.Height)), work.Bottom);
         return new PixelRect(left, top, right, bottom);
     }
 

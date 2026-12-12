@@ -215,7 +215,7 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="Thumb">
                         <Border Background="Transparent">
-                            <Border x:Name="Mark" Margin="1" CornerRadius="3" Background="{StaticResource Muted}" />
+                            <Border x:Name="Mark" Margin="2" CornerRadius="3" Background="Transparent" />
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
@@ -730,11 +730,6 @@
                 </StackPanel>
             </DockPanel>
         </Grid>
-        <Thumb x:Name="EdgeResizeGrip" Style="{StaticResource ResizeGrip}" Margin="1"
-               ToolTip="拖动以调整宽度或高度" AutomationProperties.Name="边缘缩放手柄"
-               DragStarted="ResizeStarted" DragDelta="ResizeMoved" DragCompleted="ResizeCompleted" />
-        <Thumb x:Name="CornerResizeGrip" Style="{StaticResource ResizeGrip}" Width="15" Height="15" Margin="1"
-               ToolTip="拖动以同时调整宽度和高度" AutomationProperties.Name="角部缩放手柄"
-               DragStarted="ResizeStarted" DragDelta="ResizeMoved" DragCompleted="ResizeCompleted" />
+        <Grid x:Name="ResizeSurface" />
     </Grid>
 </Window>
