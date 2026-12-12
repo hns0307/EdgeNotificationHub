@@ -16,6 +16,7 @@ internal sealed partial class BoardViewModel : ObservableObject
     public GitHubViewModel GitHub { get; }
     public SystemMonitorViewModel Monitor { get; } = new();
     public TaskbarViewModel Taskbar { get; } = new();
+    public ExtensionBoard Extensions { get; }
     public UsageViewModel Usage { get; } = new(new CodexUsageSource(), TimeProvider.System);
 
     public ObservableCollection<SectionViewModel> Sections { get; }
@@ -37,6 +38,7 @@ internal sealed partial class BoardViewModel : ObservableObject
         IToastReader? reader = null, TimeProvider? clock = null)
     {
         this.store = store;
+        Extensions = new(this);
         this.cards = cards.ToDictionary(card => card.Id, StringComparer.Ordinal);
         // Live values bind independently of the stable drag item.
         this.cards["system"] = new("system", CardKind.System, "系统", "系统状态", "", []);
@@ -112,6 +114,24 @@ internal sealed partial class BoardViewModel : ObservableObject
         RefreshSections();
         if (added)
             Save();
+    }
+
+    internal void ReplaceExtensionCards(IEnumerable<HubCard> snapshot)
+    {
+        var previous = cards.Values.Where(card => card.Kind == CardKind.Extension).Select(card => card.Id).ToArray();
+        foreach (var id in previous) cards.Remove(id);
+        bool added = false;
+        foreach (var card in snapshot)
+        {
+            if (card.Kind != CardKind.Extension || !card.Id.StartsWith("ext:", StringComparison.Ordinal)) continue;
+            cards.Add(card.Id, card);
+            if (Document.Sections.Any(section => section.Horizontal.Contains(card.Id))) continue;
+            Document.Sections[0].Horizontal.Add(card.Id);
+            Document.Sections[0].Vertical.Add(card.Id);
+            added = true;
+        }
+        RefreshSections();
+        if (added) Save();
     }
 
     internal void UpdatePlacement(bool compactFloating)

@@ -1,0 +1,186 @@
+using System.Diagnostics;
+using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using CommunityToolkit.Mvvm.ComponentModel;
+
+namespace EdgeNotificationHub;
+
+internal static class ExtensionProtocol
+{
+    internal const int Version = 1, MaxPayload = 64 * 1024;
+    internal const string Argument = "--hub-card-v1";
+
+    internal static HubCard[] Parse(ReadOnlyMemory<byte> json, string sourceId)
+    {
+        if (json.Length > MaxPayload) throw new InvalidDataException("扩展数据超出上限。");
+        using var doc = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 8 });
+        var root = doc.RootElement;
+        if (!root.TryGetProperty("protocolVersion", out var version) || version.ValueKind != JsonValueKind.Number ||
+            !version.TryGetInt32(out var n) || n != Version)
+            throw new InvalidDataException("扩展协议版本不兼容。");
+        if (!root.TryGetProperty("cards", out var cards) || cards.ValueKind != JsonValueKind.Array || cards.GetArrayLength() > 12)
+            throw new InvalidDataException("无效的扩展卡片列表。");
+
+        var used = new HashSet<string>(StringComparer.Ordinal);
+        var output = new List<HubCard>();
+        foreach (var card in cards.EnumerateArray())
+        {
+            string id = Text(card, "id", 40, required: true);
+            if (!Regex.IsMatch(id, @"^[a-z0-9][a-z0-9-]*$") || !used.Add(id))
+                throw new InvalidDataException("扩展卡片 ID 无效或重复。");
+            string title = Text(card, "title", 80, required: true);
+            string summary = Text(card, "summary", 180);
+            var lines = new List<CardLine>();
+            if (card.TryGetProperty("lines", out var items))
+            {
+                if (items.ValueKind != JsonValueKind.Array || items.GetArrayLength() > 8)
+                    throw new InvalidDataException("扩展卡片明细过多。");
+                foreach (var item in items.EnumerateArray())
+                    lines.Add(new(Text(item, "label", 45, required: true), Text(item, "value", 180)));
+            }
+            output.Add(new($"ext:{sourceId}:{id}", CardKind.Extension, "扩展", title, summary, lines));
+        }
+        return output.ToArray();
+    }
+
+    private static string Text(JsonElement value, string name, int max, bool required = false)
+    {
+        string? text = value.TryGetProperty(name, out var field) && field.ValueKind == JsonValueKind.String ? field.GetString() : null;
+        if (text is null && !required) return "";
+        text = text?.Trim();
+        if (text is null || (required && text.Length == 0) || text.Length > max || text.Any(char.IsControl))
+            throw new InvalidDataException("扩展字段格式或长度不正确。");
+        return text;
+    }
+
+    internal static string SourceId(string executable) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(executable).ToUpperInvariant())))[..24];
+}
+
+internal static class ExtensionRunner
+{
+    internal static async Task<HubCard[]> Read(string executable, CancellationToken cancellation, TimeSpan? testBudget = null)
+    {
+        executable = Path.GetFullPath(executable);
+        if (!Path.GetExtension(executable).Equals(".exe", StringComparison.OrdinalIgnoreCase) || !File.Exists(executable))
+            throw new InvalidDataException("请选择仍存在的 .exe 扩展。");
+        var start = new ProcessStartInfo(executable)
+        {
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true,
+            RedirectStandardOutput = true, RedirectStandardError = true,
+            WorkingDirectory = Path.GetDirectoryName(executable)!
+        };
+        start.ArgumentList.Add(ExtensionProtocol.Argument);
+        // Do not pass the Hub parent process's API credentials or profile environment.
+        start.Environment.Clear();
+        foreach (string name in new[] { "SystemRoot", "WINDIR", "TEMP", "TMP" })
+            if (Environment.GetEnvironmentVariable(name) is { } value) start.Environment[name] = value;
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        deadline.CancelAfter(testBudget ?? TimeSpan.FromSeconds(4));
+        using var process = Process.Start(start) ?? throw new InvalidOperationException("扩展无法启动。");
+        process.StandardInput.Close();
+        try
+        {
+            var read = ReadBounded(process.StandardOutput.BaseStream, deadline.Token);
+            // Consume stderr separately to avoid deadlocks; it is neither interpreted nor logged.
+            var drain = process.StandardError.BaseStream.CopyToAsync(Stream.Null, deadline.Token);
+            _ = drain.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously);
+            var payload = await read.ConfigureAwait(false);
+            await process.WaitForExitAsync(deadline.Token).ConfigureAwait(false);
+            await drain.ConfigureAwait(false);
+            if (process.ExitCode != 0) throw new InvalidDataException("扩展未正常退出。");
+            return ExtensionProtocol.Parse(payload, ExtensionProtocol.SourceId(executable));
+        }
+        catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
+        {
+            throw new TimeoutException("扩展未在 4 秒内返回。");
+        }
+        finally
+        {
+            if (!process.HasExited)
+            {
+                try { process.Kill(entireProcessTree: true); }
+                catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+            }
+        }
+    }
+
+    internal static async Task<byte[]> ReadBounded(Stream stream, CancellationToken cancellation)
+    {
+        using var output = new MemoryStream();
+        byte[] buffer = new byte[4096];
+        int count;
+        while ((count = await stream.ReadAsync(buffer, cancellation).ConfigureAwait(false)) != 0)
+        {
+            if (output.Length + count > ExtensionProtocol.MaxPayload) throw new InvalidDataException("扩展数据超出上限。");
+            output.Write(buffer, 0, count);
+        }
+        return output.ToArray();
+    }
+}
+
+internal sealed partial class ExtensionBoard(BoardViewModel board) : ObservableObject
+{
+    private string? executable;
+    private CancellationTokenSource? running;
+    [ObservableProperty] private bool enabled;
+    [ObservableProperty] private bool editorOpen;
+    [ObservableProperty] private bool busy;
+    [ObservableProperty] private string status = "只运行你信任的独立扩展。打开应用后需要重新选择。";
+
+    internal async Task Select(string file)
+    {
+        Stop();
+        executable = file;
+        Enabled = true;
+        await Refresh();
+    }
+
+    internal async Task Refresh()
+    {
+        if (executable is not { } path || running is not null) return;
+        var request = new CancellationTokenSource();
+        running = request;
+        Busy = true;
+        Status = "正在读取扩展卡片…";
+        try
+        {
+            var cards = await ExtensionRunner.Read(path, request.Token);
+            if (running != request) return;
+            board.ReplaceExtensionCards(cards);
+            Status = $"已加载 {cards.Length} 张卡片 · {DateTime.Now:HH:mm:ss}";
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (error is InvalidDataException or TimeoutException or JsonException or IOException or
+            InvalidOperationException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            if (running != request) return;
+            board.ReplaceExtensionCards([]);
+            Status = error switch
+            {
+                TimeoutException => "扩展超时，已关闭子进程；可重试或停止。",
+                JsonException or InvalidDataException => "扩展没有返回兼容的卡片数据。",
+                _ => "无法读取所选扩展，请检查文件。"
+            };
+        }
+        finally
+        {
+            if (running == request) { running = null; Busy = false; }
+            request.Dispose();
+        }
+    }
+
+    internal void Stop()
+    {
+        var previous = running;
+        running = null;
+        previous?.Cancel();
+        executable = null;
+        Enabled = Busy = false;
+        board.ReplaceExtensionCards([]);
+        Status = "扩展已停止。";
+    }
+}

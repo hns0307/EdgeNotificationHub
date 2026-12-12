@@ -104,6 +104,10 @@ $env:NUGET_PACKAGES = Join-Path (Get-Location) '.nuget'
 - 卡片显示紧凑摘要，悬停可以看详情。横排卡片可以用滚轮或滚动条浏览。矮横栏中的分区并排放置，分区较多时可用面板底部滚动条继续浏览。
 - 拔掉面板所在的显示器时，Hub 用同一侧边缘回退到主屏。原显示器恢复且设备标识可识别时，可恢复原先的贴边位置。
 
+## 自定义卡片
+
+点「扩展」选择已信任的独立 EXE。示例、编译方法和安全边界见 [卡片扩展协议](docs/card-extensions.md)。
+
 ## 后续接口
 
 `CardContracts.cs` 定义共用的 `HubCard`、`ICardSource`、基于稳定 ID 和同步游标的 `ISharedTaskSource`，以及带版本号的 `ExtensionCards`。由 WPF 统一渲染卡片。
@@ -115,7 +119,7 @@ $env:NUGET_PACKAGES = Join-Path (Get-Location) '.nuget'
 | 额度 | Codex App Server 已接入。Dot 独立日额度待有真实来源后验证。 |
 | GitHub | 已接入只读通知。待有账号授权与签名安装环境后联测真实 Windows 通知。 |
 | 系统 | 内置只读视图已接入。Argus 和 OpenTaskbar 仍为可选的后续入口。 |
-| 扩展 | 使用独立子进程交换版本化 JSON，WPF 使用内置模板统一渲染。 |
+| 扩展 | 已可以手动选择可信 EXE，通过 [v1 协议和示例](docs/card-extensions.md) 添加或刷新卡片。 |
 | 主题 | 已支持跟随系统、浅色、深色和自定义强调色。 |
 
 见 [验收结果](ACCEPTANCE.md) 和 [第三方许可](THIRD-PARTY-NOTICES.md)。

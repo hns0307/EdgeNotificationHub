@@ -314,6 +314,7 @@
                     </ListBox>
                     <Button Content="＋ 分区" Command="{Binding AddSectionCommand}" Margin="0,4,8,0"
                             AutomationProperties.Name="新增分区" />
+                    <Button Content="扩展" Click="ExtensionSettingsClick" Margin="0,4,8,0" />
                     <Button Content="快捷键" Click="HotkeyEditorClick" Margin="0,4,8,0" />
                     <Button Content="显示" Click="DisplayClick" ToolTip="固定、置顶和不透明度" Margin="0,4,8,0" />
                     <Button Content="{Binding PinLabel}" Click="PinClick" Margin="0,4,8,0" IsEnabled="{Binding IsDocked}" />
@@ -334,6 +335,17 @@
                         </WrapPanel>
                         <TextBlock Text="组合键支持 Ctrl、Alt、Shift、Win。F1–F24（除 F12）可单独使用。录不到 Fn 时，请改用系统能识别的键。"
                                    Style="{StaticResource StatusText}" />
+                    </StackPanel>
+                </Border>
+                <Border Grid.Row="1" Background="{DynamicResource Surface}" CornerRadius="7" Margin="11,0,11,6" Padding="7"
+                        DataContext="{Binding Extensions}" Visibility="{Binding EditorOpen, Converter={StaticResource VisibleIf}}">
+                    <StackPanel>
+                        <TextBlock Text="{Binding Status}" Style="{StaticResource StatusText}" Margin="0,0,0,5" />
+                        <WrapPanel>
+                            <Button Content="选择可信扩展" Click="ChooseExtensionClick" Margin="0,0,6,4" />
+                            <Button Content="刷新" Click="RefreshExtensionClick" IsEnabled="{Binding Enabled}" Margin="0,0,6,4" />
+                            <Button Content="停止" Click="StopExtensionClick" IsEnabled="{Binding Enabled}" Margin="0,0,0,4" />
+                        </WrapPanel>
                     </StackPanel>
                 </Border>
                 <ScrollViewer x:Name="BoardScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" Padding="11,0,7,0">

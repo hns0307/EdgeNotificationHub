@@ -15,6 +15,7 @@ public partial class HubWindow : Window
     private readonly DispatcherTimer pointerTimer;
     private readonly DispatcherTimer themeTimer = new() { Interval = TimeSpan.FromSeconds(2) };
     private bool themeDialogOpen;
+    private bool extensionPromptOpen;
     private bool displayDialogOpen;
     private int? opacityPreview;
 
@@ -310,7 +311,7 @@ public partial class HubWindow : Window
 
     private void PointerTick(object? sender, EventArgs e)
     {
-        if (closing || moving || resize is not null || themeDialogOpen || displayDialogOpen || actionMenu?.IsOpen == true || !board.IsDocked || board.Document.Placement.Pinned ||
+        if (closing || moving || resize is not null || themeDialogOpen || extensionPromptOpen || displayDialogOpen || actionMenu?.IsOpen == true || !board.IsDocked || board.Document.Placement.Pinned ||
             display is null || !NativeWindow.TryCursor(out var cursor))
             return;
         if (!IsVisible)
@@ -576,8 +577,39 @@ public partial class HubWindow : Window
         board.Save();
     }
 
+    private void ExtensionSettingsClick(object sender, RoutedEventArgs e)
+    {
+        board.HotkeyEditorOpen = false;
+        recordingHotkey = false;
+        board.Extensions.EditorOpen = !board.Extensions.EditorOpen;
+    }
+
+    private async void ChooseExtensionClick(object sender, RoutedEventArgs e)
+    {
+        extensionPromptOpen = true;
+        FinishSlideForInteraction();
+        try
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "选择已信任的 Hub 卡片扩展",
+                Filter = "Windows 扩展程序 (*.exe)|*.exe",
+                Multiselect = false, CheckFileExists = true
+            };
+            if (dialog.ShowDialog(this) != true) return;
+            if (MessageBox.Show(this, "扩展会以当前 Windows 用户权限运行，Hub 不会对它进行沙箱限制。仅运行你信任的程序。是否继续？",
+                    "运行卡片扩展", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes)
+                await board.Extensions.Select(dialog.FileName);
+        }
+        finally { extensionPromptOpen = false; pointerLeftAt = null; }
+    }
+
+    private async void RefreshExtensionClick(object sender, RoutedEventArgs e) => await board.Extensions.Refresh();
+    private void StopExtensionClick(object sender, RoutedEventArgs e) => board.Extensions.Stop();
+
     private void HotkeyEditorClick(object sender, RoutedEventArgs e)
     {
+        board.Extensions.EditorOpen = false;
         board.HotkeyEditorOpen = !board.HotkeyEditorOpen;
         if (!board.HotkeyEditorOpen) recordingHotkey = false;
     }
@@ -985,6 +1017,7 @@ public partial class HubWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         closing = true;
+        board.Extensions.Stop();
         windowLifetime.Cancel();
         windowLifetime.Dispose();
         pointerTimer.Stop();
