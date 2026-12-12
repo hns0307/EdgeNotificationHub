@@ -15,6 +15,10 @@ public partial class HubWindow : Window
     private readonly DispatcherTimer pointerTimer;
     private readonly DispatcherTimer themeTimer = new() { Interval = TimeSpan.FromSeconds(2) };
     private bool themeDialogOpen;
+    private bool displayDialogOpen;
+    private int? opacityPreview;
+
+    private WindowLook SavedWindowLook => board.Document.WindowLook ?? new();
     private readonly DispatcherTimer slideTimer = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(16) };
     private readonly TranslateTransform slideOffset = new();
     private EdgeMotion motion;
@@ -74,6 +78,7 @@ public partial class HubWindow : Window
         DockVisual.RenderTransform = slideOffset;
         slideTimer.Tick += (_, _) => AdvanceSlide();
         DataContext = board;
+        ApplyWindowLook();
         pointerTimer = new DispatcherTimer(DispatcherPriority.Input)
         {
             Interval = TimeSpan.FromMilliseconds(65)
@@ -203,7 +208,7 @@ public partial class HubWindow : Window
         if (display is null || source is null)
             return;
         if (IsVisible && resize is null)
-            NativeWindow.Place(source.Handle, ExpandedBounds(display), board.IsDocked);
+            NativeWindow.Place(source.Handle, ExpandedBounds(display), Topmost);
         if (strip?.IsVisible == true)
             strip.Place(StripBounds(display));
     }
@@ -218,7 +223,7 @@ public partial class HubWindow : Window
         if (!IsVisible)
         {
             if (display is not null && source is not null)
-                NativeWindow.Place(source.Handle, ExpandedBounds(display), board.IsDocked);
+                NativeWindow.Place(source.Handle, ExpandedBounds(display), Topmost);
             if (!board.IsDocked || board.Document.Placement.Pinned)
                 ApplySlide(1);
             Show();
@@ -276,7 +281,8 @@ public partial class HubWindow : Window
         var (x, y) = EdgeMotion.Offset(board.Document.Placement.Edge, progress);
         slideOffset.X = x;
         slideOffset.Y = y;
-        Opacity = progress;
+        var look = opacityPreview is { } preview ? SavedWindowLook with { OpacityPercent = preview } : SavedWindowLook;
+        Opacity = look.EffectiveOpacity(progress);
     }
 
     private void FinishSlideForInteraction()
@@ -304,7 +310,7 @@ public partial class HubWindow : Window
 
     private void PointerTick(object? sender, EventArgs e)
     {
-        if (closing || moving || resize is not null || themeDialogOpen || actionMenu?.IsOpen == true || !board.IsDocked || board.Document.Placement.Pinned ||
+        if (closing || moving || resize is not null || themeDialogOpen || displayDialogOpen || actionMenu?.IsOpen == true || !board.IsDocked || board.Document.Placement.Pinned ||
             display is null || !NativeWindow.TryCursor(out var cursor))
             return;
         if (!IsVisible)
@@ -481,6 +487,41 @@ public partial class HubWindow : Window
             e.Handled = true;
         }
         base.OnPreviewKeyDown(e);
+    }
+
+    internal void ApplyWindowLook()
+    {
+        Topmost = SavedWindowLook.Topmost;
+        ApplySlide(slideProgress);
+    }
+
+    private void DisplayClick(object sender, RoutedEventArgs e)
+    {
+        FinishSlideForInteraction();
+        displayDialogOpen = true;
+        try
+        {
+            var dialog = new WindowLookDialog(SavedWindowLook, board.IsDocked, board.Document.Placement.Pinned, value =>
+            {
+                opacityPreview = value;
+                ApplySlide(slideProgress);
+            }) { Owner = this };
+            if (dialog.ShowDialog() == true)
+            {
+                board.Document.WindowLook = dialog.Selection;
+                if (board.IsDocked) board.Document.Placement.Pinned = dialog.Pinned;
+                RefreshDisplays();
+                board.Save();
+            }
+        }
+        finally
+        {
+            displayDialogOpen = false;
+            opacityPreview = null;
+            pointerLeftAt = null;
+            ApplyWindowLook();
+            UpdateGeometry();
+        }
     }
 
     private void ThemeClick(object sender, RoutedEventArgs e)

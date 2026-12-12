@@ -315,6 +315,7 @@
                     <Button Content="＋ 分区" Command="{Binding AddSectionCommand}" Margin="0,4,8,0"
                             AutomationProperties.Name="新增分区" />
                     <Button Content="快捷键" Click="HotkeyEditorClick" Margin="0,4,8,0" />
+                    <Button Content="显示" Click="DisplayClick" ToolTip="固定、置顶和不透明度" Margin="0,4,8,0" />
                     <Button Content="{Binding PinLabel}" Click="PinClick" Margin="0,4,8,0" IsEnabled="{Binding IsDocked}" />
                     <Button Content="解除贴边" Click="DetachClick" Margin="0,4,8,0" IsEnabled="{Binding IsDocked}" />
                 </WrapPanel>
