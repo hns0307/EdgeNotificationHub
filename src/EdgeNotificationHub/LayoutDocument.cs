@@ -58,6 +58,7 @@ internal sealed class LayoutDocument
     public ThemePreferences Theme { get; set; } = new();
     public Dictionary<string, NotificationRule> NotificationRules { get; set; } = new();
     public HotkeySpec Hotkey { get; set; } = HotkeySpec.Default;
+    public HotkeyTrigger HotkeyTrigger { get; set; }
 
     internal static LayoutDocument CreateDefault() => new()
     {

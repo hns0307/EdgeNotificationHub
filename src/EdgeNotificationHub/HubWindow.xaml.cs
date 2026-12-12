@@ -27,6 +27,9 @@ public partial class HubWindow : Window
     private bool sampling;
     private HwndSource? source;
     private GlobalHotkey? hotkey;
+    private RawShortcutInput? rawShortcut;
+    private HotkeyTrigger activeHotkeyTrigger;
+    private bool recordingHotkey;
     private EdgeStrip? strip;
     private IReadOnlyList<DisplayArea> displays = [];
     private DisplayArea? display;
@@ -99,9 +102,10 @@ public partial class HubWindow : Window
         source = HwndSource.FromHwnd(handle);
         source.AddHook(WindowMessage);
         hotkey = new GlobalHotkey(handle);
-        bool registered = hotkey.TryChange(board.Document.Hotkey, out string? error);
+        rawShortcut = new RawShortcutInput(handle);
+        bool registered = ConfigureHotkey(board.Document.Hotkey, board.Document.HotkeyTrigger, out string? error);
         board.HotkeyEditorOpen = !registered;
-        board.HotkeyStatus = error ?? $"全局呼出  {board.Document.Hotkey}";
+        board.HotkeyStatus = error ?? HotkeyStatus(board.Document.Hotkey, activeHotkeyTrigger);
         RefreshDisplays();
         if (board.IsDocked && !board.Document.Placement.Pinned && registered)
             Collapse();
@@ -116,9 +120,18 @@ public partial class HubWindow : Window
     {
         if (message == NativeWindow.WmHotkey && hotkey?.Matches(wParam) == true)
         {
-            Dispatcher.BeginInvoke(() => Reveal(activate: true, graceMilliseconds: 2800));
+            if (activeHotkeyTrigger == HotkeyTrigger.Press && !recordingHotkey)
+                DispatchHotkey();
             handled = true;
         }
+        else if (message == RawShortcutInput.InputMessage && rawShortcut is { Enabled: true } &&
+                 hotkey?.Current is { } configured && activeHotkeyTrigger == HotkeyTrigger.Release)
+        {
+            if (rawShortcut.Process(lParam, configured) && !recordingHotkey) DispatchHotkey();
+            // Leave WM_INPUT unhandled so Windows can release the raw input packet.
+        }
+        else if (message == RawShortcutInput.DeviceChangeMessage)
+            rawShortcut?.Reset();
         else if (message is NativeWindow.WmDpiChanged or NativeWindow.WmDisplayChange ||
                  (message == NativeWindow.WmSettingChange && wParam is 0 or 47))
         {
@@ -140,6 +153,26 @@ public partial class HubWindow : Window
         }
         return 0;
     }
+
+    private void DispatchHotkey() => Dispatcher.BeginInvoke(() => Reveal(activate: true, graceMilliseconds: 2800));
+
+    private bool ConfigureHotkey(HotkeySpec spec, HotkeyTrigger trigger, out string? error)
+    {
+        bool hadRaw = rawShortcut!.Enabled;
+        if (trigger == HotkeyTrigger.Release && !rawShortcut.Enable(out error)) return false;
+        if (!hotkey!.TryChange(spec, out error))
+        {
+            if (!hadRaw) rawShortcut.Dispose();
+            return false;
+        }
+        activeHotkeyTrigger = trigger;
+        if (trigger == HotkeyTrigger.Release) rawShortcut.Reset();
+        else rawShortcut.Dispose();
+        return true;
+    }
+
+    private static string HotkeyStatus(HotkeySpec spec, HotkeyTrigger trigger) =>
+        $"全局呼出  {spec} · {(trigger == HotkeyTrigger.Release ? "松开" : "按下")}";
 
     private void RefreshDisplays()
     {
@@ -427,6 +460,11 @@ public partial class HubWindow : Window
 
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
+        if (recordingHotkey)
+        {
+            RecordHotkeyKey(e);
+            return;
+        }
         if (e.Key == Key.Escape && resize is null && CurrentPage != PanelPage.Board)
         {
             if (board.Taskbar.Open && board.Taskbar.Selected is not null) board.Taskbar.Selected = null;
@@ -494,8 +532,47 @@ public partial class HubWindow : Window
         board.Save();
     }
 
-    private void HotkeyEditorClick(object sender, RoutedEventArgs e) => board.HotkeyEditorOpen = !board.HotkeyEditorOpen;
+    private void HotkeyEditorClick(object sender, RoutedEventArgs e)
+    {
+        board.HotkeyEditorOpen = !board.HotkeyEditorOpen;
+        if (!board.HotkeyEditorOpen) recordingHotkey = false;
+    }
+
     private void SaveHotkeyClick(object sender, RoutedEventArgs e) => SaveHotkey();
+
+    private void RecordHotkeyClick(object sender, RoutedEventArgs e)
+    {
+        recordingHotkey = true;
+        HotkeyInput.Focus();
+        board.HotkeyStatus = "请按下快捷键，Esc 取消；没有反应的 Fn 不可录制。";
+    }
+
+    private void RecordHotkeyKey(KeyEventArgs e)
+    {
+        e.Handled = true;
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (key == Key.Escape)
+        {
+            recordingHotkey = false;
+            board.HotkeyStatus = hotkey?.Current is { } active ? HotkeyStatus(active, activeHotkeyTrigger) : "已取消录制";
+            return;
+        }
+        if (key is Key.LeftAlt or Key.RightAlt or Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin)
+            return;
+        if (e.IsRepeat) return;
+        var mods = Keyboard.Modifiers;
+        uint mask = (mods.HasFlag(ModifierKeys.Alt) ? HotkeySpec.Alt : 0) | (mods.HasFlag(ModifierKeys.Control) ? HotkeySpec.Ctrl : 0) |
+            (mods.HasFlag(ModifierKeys.Shift) ? HotkeySpec.Shift : 0) | (mods.HasFlag(ModifierKeys.Windows) ? HotkeySpec.Win : 0);
+        var choice = new HotkeySpec(mask, (uint)KeyInterop.VirtualKeyFromKey(key));
+        if (!HotkeySpec.TryParse(choice.ToString(), out var resolved) || resolved != choice)
+        {
+            board.HotkeyStatus = "此键不能用作全局快捷键。请换组合，或按 Esc 取消。";
+            return;
+        }
+        board.HotkeyText = choice.ToString();
+        recordingHotkey = false;
+        board.HotkeyStatus = $"已录制 {choice}，请选择触发方式并保存。";
+    }
 
     private void HotkeyEditorKeyDown(object sender, KeyEventArgs e)
     {
@@ -507,19 +584,24 @@ public partial class HubWindow : Window
 
     private void SaveHotkey()
     {
+        recordingHotkey = false;
         if (!HotkeySpec.TryParse(board.HotkeyText, out var next))
         {
-            board.HotkeyStatus = "此组合不受支持。可试 Ctrl+Alt+Space 或 Ctrl+Shift+F9。";
+            board.HotkeyStatus = board.HotkeyText.Trim().Equals("Fn", StringComparison.OrdinalIgnoreCase)
+                ? "Windows 没有通用 Fn 键码；能录到的键才可绑定。请改用如 F13 或 Ctrl+Alt+Space。"
+                : "此组合不受支持。可试 Ctrl+Alt+Space、Ctrl+F9 或 F13。";
             return;
         }
-        if (!hotkey!.TryChange(next, out string? error))
+        var trigger = board.HotkeyOnRelease ? HotkeyTrigger.Release : HotkeyTrigger.Press;
+        if (!ConfigureHotkey(next, trigger, out string? error))
         {
-            board.HotkeyStatus = error + (hotkey.Current is { } previous ? $" 当前仍可用 {previous}。" : "");
+            board.HotkeyStatus = error + (hotkey!.Current is { } previous ? $" 当前仍可用 {previous}。" : "");
             return;
         }
         board.Document.Hotkey = next;
+        board.Document.HotkeyTrigger = trigger;
         board.HotkeyText = next.ToString();
-        board.HotkeyStatus = $"全局呼出  {next}";
+        board.HotkeyStatus = HotkeyStatus(next, trigger);
         board.Save();
     }
 
@@ -850,7 +932,10 @@ public partial class HubWindow : Window
             CommitSectionName(box);
         base.OnClosing(e);
         if (!e.Cancel)
+        {
+            rawShortcut?.Dispose();
             hotkey?.Dispose();
+        }
     }
 
     protected override void OnClosed(EventArgs e)

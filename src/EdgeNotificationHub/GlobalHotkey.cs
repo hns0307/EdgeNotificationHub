@@ -4,7 +4,7 @@ namespace EdgeNotificationHub;
 
 internal readonly record struct HotkeySpec(uint Modifiers, uint Key)
 {
-    private const uint Alt = 1, Ctrl = 2, Shift = 4;
+    internal const uint Alt = 1, Ctrl = 2, Shift = 4, Win = 8;
     internal static HotkeySpec Default => new(Ctrl | Alt, 0x20);
 
     internal static bool TryParse(string text, out HotkeySpec spec)
@@ -19,6 +19,7 @@ internal readonly record struct HotkeySpec(uint Modifiers, uint Key)
                 "ALT" => Alt,
                 "CTRL" => Ctrl,
                 "SHIFT" => Shift,
+                "WIN" => Win,
                 _ => 0U
             };
             if (flag == 0 || (modifiers & flag) != 0)
@@ -30,13 +31,15 @@ internal readonly record struct HotkeySpec(uint Modifiers, uint Key)
         uint key = keyName switch
         {
             "SPACE" => 0x20,
+            "HOME" => 0x24, "END" => 0x23, "PAGEUP" => 0x21, "PAGEDOWN" => 0x22,
+            "INSERT" => 0x2D, "LEFT" => 0x25, "UP" => 0x26, "RIGHT" => 0x27, "DOWN" => 0x28,
             { Length: 1 } when keyName[0] is (>= 'A' and <= 'Z') or (>= '0' and <= '9') => keyName[0],
-            _ when keyName.StartsWith('F') && int.TryParse(keyName.AsSpan(1), out int n) && n is >= 1 and <= 11
+            _ when keyName.StartsWith('F') && int.TryParse(keyName.AsSpan(1), out int n) && n is >= 1 and <= 24 && n != 12
                 => (uint)(0x6F + n),
             _ => 0
         };
 
-        if (key == 0 || modifiers is not (3 or 5 or 6 or 7))
+        if (key == 0 || (modifiers == 0 && key is not (>= 0x70 and <= 0x87)))
             return false;
         spec = new(modifiers, key);
         return true;
@@ -47,12 +50,14 @@ internal readonly record struct HotkeySpec(uint Modifiers, uint Key)
         string keyName = Key switch
         {
             0x20 => "Space",
-            >= 0x70 and <= 0x7A => $"F{Key - 0x6F}",
+            0x24 => "Home", 0x23 => "End", 0x21 => "PageUp", 0x22 => "PageDown",
+            0x2D => "Insert", 0x25 => "Left", 0x26 => "Up", 0x27 => "Right", 0x28 => "Down",
+            >= 0x70 and <= 0x87 => $"F{Key - 0x6F}",
             _ => ((char)Key).ToString()
         };
         return ((Modifiers & Ctrl) != 0 ? "Ctrl+" : "") +
             ((Modifiers & Alt) != 0 ? "Alt+" : "") +
-            ((Modifiers & Shift) != 0 ? "Shift+" : "") + keyName;
+            ((Modifiers & Shift) != 0 ? "Shift+" : "") + ((Modifiers & Win) != 0 ? "Win+" : "") + keyName;
     }
 }
 

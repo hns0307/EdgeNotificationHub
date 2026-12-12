@@ -30,6 +30,7 @@ internal static partial class Program
         CheckGitHub().GetAwaiter().GetResult();
         CheckSystem();
         CheckNativeHotkey();
+        CheckReleaseHotkey();
         foreach (var display in NativeWindow.Displays())
             Console.WriteLine($"DISPLAY primary={display.Primary} bounds={display.Bounds} work={display.Work} dpi={display.Dpi}");
         Console.WriteLine("PASS all Hub checks");
@@ -335,6 +336,7 @@ internal static partial class Program
         document.Sizes.Set(DockEdge.Top, new PanelSize(921, 312));
         document.Mode = LayoutMode.Vertical;
         document.Theme = new(HubThemeMode.Dark, "#FF7777");
+        document.HotkeyTrigger = HotkeyTrigger.Release;
         var folder = Path.Combine(Path.GetTempPath(), $"EdgeNotificationHub.Checks.{Guid.NewGuid():N}");
         var path = Path.Combine(folder, "layout.db");
         try
@@ -343,6 +345,7 @@ internal static partial class Program
             new LayoutStore(path).Save(document);
             var restored = new LayoutStore(path).Read();
             Require(restored.Theme == document.Theme, "theme settings persisted in SQLite");
+            Require(restored.HotkeyTrigger == HotkeyTrigger.Release, "release mode persisted in SQLite");
             var section = restored.Sections[2];
             Require(section.Name == "验收分区", "saved section");
             Require(section.Horizontal.SequenceEqual(["system", "github"]), "saved cross-section horizontal order");
@@ -466,6 +469,37 @@ internal static partial class Program
         DockGeometry.SaveResize(portrait, constrained, preferred, clipped, taller);
         Require(preferred.Side == new PanelSize(1200, 504), "height adjustment preserves a width clipped by the current monitor");
         Console.WriteLine("PASS resize anchors, work area limits, independent axes, DPI and persisted bounds");
+    }
+
+    private static void CheckReleaseHotkey()
+    {
+        Require(HotkeySpec.TryParse("F13", out var solo) && solo.Modifiers == 0 && solo.ToString() == "F13", "recordable function key by itself");
+        Require(HotkeySpec.TryParse("Ctrl+PageDown", out var combo) && combo.Modifiers == HotkeySpec.Ctrl && combo.ToString() == "Ctrl+PageDown", "single modifier and navigation key");
+        Require(HotkeySpec.TryParse("Win+Alt+F24", out var win) && win.ToString() == "Alt+Win+F24", "recordable Windows modifier");
+        Require(!HotkeySpec.TryParse("Fn", out _) && !HotkeySpec.TryParse("F12", out _) && !HotkeySpec.TryParse("A", out _),
+            "don't invent an Fn code, reserve F12, and don't swallow ordinary letters");
+        var latch = new ReleaseChord();
+        Require(!latch.Input(solo, solo.Key, 0, 1, up: false), "does not fire at key press");
+        Require(!latch.Input(solo, solo.Key, 0, 1, up: false), "autorepeat does not fire");
+        Require(latch.Input(solo, solo.Key, 0, 1, up: true), "standalone release fires");
+        Require(!latch.Input(solo, solo.Key, 0, 1, up: true), "release cannot fire twice");
+        latch.Input(solo, solo.Key, 0, 1, up: false);
+        latch.Input(solo, 0x70, 0, 1, up: false);
+        latch.Input(solo, solo.Key, 0, 1, up: false);
+        Require(!latch.Input(solo, solo.Key, 0, 1, up: true), "other key cancels even if the original key autorepeats");
+        latch.Input(solo, solo.Key, 0, 1, up: false);
+        Require(!latch.Input(solo, solo.Key, 0, 2, up: true), "a different keyboard cannot complete the gesture");
+        Require(latch.Input(solo, solo.Key, 0, 1, up: true), "matching keyboard retains gesture");
+        latch.Input(combo, combo.Key, HotkeySpec.Ctrl, 1, up: false);
+        Require(latch.Input(combo, combo.Key, 0, 1, up: true), "a valid combination fires on key release");
+        latch.Input(combo, combo.Key, 0, 1, up: false);
+        Require(!latch.Input(combo, combo.Key, 0, 1, up: true), "modifier mismatch is ignored");
+        using var target = new HwndSource(new HwndSourceParameters("Edge Hub checks: raw hotkey"));
+        using var input = new RawShortcutInput(target.Handle);
+        Require(input.Enable(out var error) && input.Enabled, error ?? "raw release registration accepted by Windows");
+        input.Dispose();
+        Require(!input.Enabled, "raw listener disposed when disabled");
+        Console.WriteLine("PASS configurable hotkeys, repeat and cancellation, raw keyboard registration and persisted mode");
     }
 
     private static void CheckNativeHotkey()

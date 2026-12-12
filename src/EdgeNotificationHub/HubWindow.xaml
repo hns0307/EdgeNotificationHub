@@ -322,11 +322,16 @@
                         Margin="11,0,11,6" Padding="7" Visibility="{Binding HotkeyEditorOpen, Converter={StaticResource VisibleIf}}">
                     <StackPanel>
                         <WrapPanel>
-                            <TextBox Width="168" Text="{Binding HotkeyText, UpdateSourceTrigger=PropertyChanged}" MaxLength="32"
+                            <TextBox x:Name="HotkeyInput" Width="168" Text="{Binding HotkeyText, UpdateSourceTrigger=PropertyChanged}" MaxLength="32"
                                      AutomationProperties.Name="全局快捷键组合" KeyDown="HotkeyEditorKeyDown" Margin="0,0,8,5" />
                             <Button Content="保存快捷键" Click="SaveHotkeyClick" Margin="0,0,0,5" />
                         </WrapPanel>
-                        <TextBlock Text="选用两个或三个修饰键（Ctrl、Alt、Shift），加字母、数字、F1–F11 或 Space。"
+                        <WrapPanel Margin="0,0,0,4">
+                            <Button Content="录制按键" Click="RecordHotkeyClick" Margin="0,0,8,0" />
+                            <CheckBox Content="松开时触发（否则按下触发）" IsChecked="{Binding HotkeyOnRelease}"
+                                      Foreground="{DynamicResource Ink}" VerticalAlignment="Center" />
+                        </WrapPanel>
+                        <TextBlock Text="组合键支持 Ctrl、Alt、Shift、Win。F1–F24（除 F12）可单独使用。录不到 Fn 时，请改用系统能识别的键。"
                                    Style="{StaticResource StatusText}" />
                     </StackPanel>
                 </Border>
