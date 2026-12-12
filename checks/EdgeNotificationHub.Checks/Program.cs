@@ -292,6 +292,15 @@ internal static partial class Program
                 var strip = DockGeometry.Strip(display, placement);
                 var trigger = DockGeometry.Strip(display, placement, hitArea: true);
                 Require(Contains(trigger, strip) && Contains(panel, trigger), $"{display.Id} {edge}: compact indicator within retained hit area");
+                bool side = DockGeometry.IsSide(edge);
+                Require(side ? trigger.Top == panel.Top && trigger.Bottom == panel.Bottom :
+                    trigger.Left == panel.Left && trigger.Right == panel.Right, $"{display.Id} {edge}: panel-sized hover projection");
+                var beginning = new PixelPoint(trigger.Left, trigger.Top);
+                var ending = new PixelPoint(trigger.Right - 1, trigger.Bottom - 1);
+                var before = side ? new PixelPoint(trigger.Left, trigger.Top - 1) : new PixelPoint(trigger.Left - 1, trigger.Top);
+                var after = side ? new PixelPoint(trigger.Right - 1, trigger.Bottom) : new PixelPoint(trigger.Right, trigger.Bottom - 1);
+                Require(trigger.Contains(beginning) && trigger.Contains(ending) && !trigger.Contains(before) && !trigger.Contains(after),
+                    $"{display.Id} {edge}: both ends trigger, adjacent exterior does not");
                 Require((DockGeometry.IsSide(edge) ? trigger.Width : trigger.Height) == display.Pixels(6), $"{display.Id} {edge}: trigger DPI");
                 Require((DockGeometry.IsSide(edge) ? strip.Height : strip.Width) == display.Pixels(64), $"{display.Id} {edge}: compact indicator length");
                 Require(Contains(work, panel) && Contains(panel, strip), $"{display.Id} {edge}: containment");
@@ -458,7 +467,13 @@ internal static partial class Program
                 Require(DockGeometry.Expanded(other, placement, sizes.For(edge)).Width ==
                     other.Pixels(display.Dips(after.Width)), $"{edge}: saved size scales across DPI");
                 if (edge != DockEdge.None)
+                {
                     Require(Contains(after, DockGeometry.Strip(display, placement, sizes.For(edge))), $"{edge}: strip follows resized bounds");
+                    var hover = DockGeometry.Strip(display, placement, sizes.For(edge), hitArea: true);
+                    Require(DockGeometry.IsSide(edge)
+                        ? hover.Top == after.Top && hover.Bottom == after.Bottom
+                        : hover.Left == after.Left && hover.Right == after.Right, $"{edge}: hover projection follows resized bounds");
+                }
             }
         }
 

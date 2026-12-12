@@ -101,8 +101,8 @@ internal static class DockGeometry
     {
         var panel = Expanded(display, placement, preferred);
         int thickness = display.Pixels(hitArea ? 6 : 3);
-        int width = Math.Min(display.Pixels(hitArea ? 116 : 64), panel.Width);
-        int height = Math.Min(display.Pixels(hitArea ? 116 : 64), panel.Height);
+        int width = hitArea ? panel.Width : Math.Min(display.Pixels(64), panel.Width);
+        int height = hitArea ? panel.Height : Math.Min(display.Pixels(64), panel.Height);
         int x = panel.Left + (panel.Width - width) / 2;
         int y = panel.Top + (panel.Height - height) / 2;
         return placement.Edge switch
