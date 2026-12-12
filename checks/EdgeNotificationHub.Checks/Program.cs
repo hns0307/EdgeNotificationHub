@@ -88,9 +88,52 @@ internal static partial class Program
             CheckThemePreview(app, window);
             CheckTaskbar(window, board);
             CheckCardInteraction(window, board);
+            CheckWindowLook(window, board);
         }
         finally { window.Close(); }
         Console.WriteLine("PASS WPF hit targets across all free edges and corners");
+    }
+
+    private static void CheckWindowLook(HubWindow window, BoardViewModel board)
+    {
+        var original = board.Document.WindowLook;
+        bool wasPinned = board.Document.Placement.Pinned;
+        try
+        {
+            foreach (var pin in new[] { false, true })
+            foreach (var top in new[] { false, true })
+            {
+                board.Document.Placement.Pinned = pin;
+                board.Document.WindowLook = new(top, 70);
+                window.ApplyWindowLook();
+                Require(window.Topmost == top && board.Document.Placement.Pinned == pin && Math.Abs(window.Opacity - .70) < 1e-8,
+                    "WPF topmost and opacity don't change the pin choice");
+            }
+            Require(Math.Abs(new WindowLook(false, 0).EffectiveOpacity(1) - .55) < 1e-8 &&
+                Math.Abs(new WindowLook(false, 70).EffectiveOpacity(.5) - .35) < 1e-8,
+                "opacity clamped safely and compounded with the animation");
+            int preview = -1;
+            var dialog = new WindowLookDialog(new(true, 72), docked: true, pinned: false, value => preview = value);
+            try
+            {
+                var controls = ((System.Windows.Controls.StackPanel)dialog.Content).Children;
+                var slider = controls.OfType<System.Windows.Controls.Slider>().Single();
+                var pins = controls.OfType<System.Windows.Controls.CheckBox>().ToArray();
+                pins[0].IsChecked = true;
+                pins[1].IsChecked = false;
+                slider.Value = 60;
+                Require(dialog.Pinned && dialog.Selection == new WindowLook(false, 60) && preview == 60,
+                    "dialog controls are independent and opacity previews live");
+            }
+            finally { dialog.Close(); }
+        }
+        finally
+        {
+            board.Document.Placement.Pinned = wasPinned;
+            board.Document.WindowLook = original;
+            window.ApplyWindowLook();
+        }
+        Console.WriteLine("PASS independent pin/topmost/opacity, visibility floor and live settings preview");
     }
 
     private static void CheckCardInteraction(HubWindow hub, BoardViewModel board)
@@ -346,6 +389,7 @@ internal static partial class Program
         document.Mode = LayoutMode.Vertical;
         document.Theme = new(HubThemeMode.Dark, "#FF7777");
         document.HotkeyTrigger = HotkeyTrigger.Release;
+        document.WindowLook = new(true, 70);
         var folder = Path.Combine(Path.GetTempPath(), $"EdgeNotificationHub.Checks.{Guid.NewGuid():N}");
         var path = Path.Combine(folder, "layout.db");
         try
@@ -355,6 +399,7 @@ internal static partial class Program
             var restored = new LayoutStore(path).Read();
             Require(restored.Theme == document.Theme, "theme settings persisted in SQLite");
             Require(restored.HotkeyTrigger == HotkeyTrigger.Release, "release mode persisted in SQLite");
+            Require(restored.WindowLook == document.WindowLook, "topmost and opacity persisted in SQLite");
             var section = restored.Sections[2];
             Require(section.Name == "验收分区", "saved section");
             Require(section.Horizontal.SequenceEqual(["system", "github"]), "saved cross-section horizontal order");
