@@ -85,9 +85,67 @@ internal static partial class Program
                 Require(HitAt(width / 2, height / 2) is null, "Panel content isn't covered by resize grips");
             }
             CheckThemePreview(app, window);
+            CheckTaskbar(window, board);
         }
         finally { window.Close(); }
         Console.WriteLine("PASS WPF hit targets across all free edges and corners");
+    }
+
+    private static void CheckTaskbar(HubWindow hub, BoardViewModel board)
+    {
+        DeskWindow[] fixture =
+        [
+            new(0, 101, "editor", "Editor", "One", false, true),
+            new(0, 102, "EDITOR", "Editor", "Two", true, false),
+            new(0, 103, "browser", "Browser", "Three", false, false)
+        ];
+        var grouped = TaskbarViewModel.Group(fixture);
+        Require(grouped.Length == 2 && grouped[0].Windows.Length == 2 && grouped[0].Windows[0].Active,
+            "group same application, current app and window first");
+        var model = new TaskbarViewModel { Open = true };
+        model.Choose(grouped[0]);
+        Require(model.Selected == grouped[0], "multi-window application opens its window choices");
+        model.Open = false;
+        Require(model.Selected is null && model.Apps.Length == 0, "closing window list discards visible window data");
+        Require(!DesktopWindows.TryActivate(fixture[0]), "invalid window cannot be activated");
+
+        board.Notifications.Open = false;
+        var taskbar = board.Taskbar;
+        taskbar.Open = true;
+        taskbar.ApplySnapshot(fixture);
+        var apps = (System.Windows.Controls.ItemsControl)hub.FindName("TaskbarApps");
+        var detail = (System.Windows.Controls.ItemsControl)hub.FindName("TaskbarWindows");
+        System.Windows.Point TileOrigin(int i) =>
+            ((System.Windows.UIElement)apps.ItemContainerGenerator.ContainerFromIndex(i)).TranslatePoint(new(0, 0), apps);
+        foreach (var width in new[] { 305d, 820d })
+        {
+            hub.Width = width;
+            hub.UpdateLayout();
+            var first = TileOrigin(0);
+            var second = TileOrigin(1);
+            Require(width < 400 ? second.Y > first.Y : second.X > first.X && second.Y == first.Y,
+                "taskbar tiles stack in the narrow sidebar and wrap across in the wide bar");
+        }
+        taskbar.Choose(taskbar.Apps[0]);
+        hub.UpdateLayout();
+        Require(!apps.IsVisible && detail.IsVisible && detail.Items.Count == 2, "the WPF window list shows both titles for a selected app");
+        taskbar.Open = false;
+        board.Notifications.Open = true;
+        string title = "Hub Window Check " + Guid.NewGuid().ToString("N");
+        var a = new System.Windows.Window { Title = title + " 1", Width = 340, Height = 210, Left = -30000, Top = -30000, ShowActivated = false };
+        var b = new System.Windows.Window { Title = title + " 2", Width = 340, Height = 210, Left = -31000, Top = -30000, ShowActivated = false };
+        try
+        {
+            a.Show(); b.Show();
+            var found = DesktopWindows.Read(includeThisProcessForTest: true).Where(w => w.Title.StartsWith(title, StringComparison.Ordinal)).ToArray();
+            Require(found.Length == 2 && TaskbarViewModel.Group(found).Single().Windows.Length == 2,
+                "controlled native windows appear as two windows of one application");
+            Require(!DesktopWindows.Read().Any(w => w.Title.StartsWith(title, StringComparison.Ordinal)),
+                "Hub does not list its own windows");
+            Require(!DesktopWindows.TryActivate(found[0] with { Pid = 0 }), "stale or mismatched window identity is rejected");
+        }
+        finally { b.Close(); a.Close(); }
+        Console.WriteLine("PASS taskbar grouping, controlled native windows and stale activation guard");
     }
 
     private static void CheckThemePreview(App app, HubWindow window)

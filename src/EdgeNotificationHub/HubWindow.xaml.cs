@@ -408,6 +408,12 @@ public partial class HubWindow : Window
 
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
+        if (e.Key == Key.Escape && resize is null && board.Taskbar.Open)
+        {
+            if (board.Taskbar.Selected is not null) board.Taskbar.Selected = null;
+            else { board.Taskbar.Open = false; RefreshVisibleCards(); }
+            e.Handled = true;
+        }
         if (e.Key == Key.Escape && resize is null && board.GitHub.Open)
         {
             board.GitHub.Open = false;
@@ -558,6 +564,11 @@ public partial class HubWindow : Window
     private void RefreshVisibleCards()
     {
         if (closing || !IsVisible) return;
+        if (board.Taskbar.Open)
+        {
+            board.Taskbar.Refresh();
+            return;
+        }
         _ = board.GitHub.RefreshAsync(false, windowLifetime.Token);
         if (board.Notifications.Open || board.GitHub.Open) return;
         if (!board.Monitor.Open)
@@ -620,6 +631,28 @@ public partial class HubWindow : Window
     private void SystemSizeChanged(object sender, SizeChangedEventArgs e) =>
         SystemDetails.Visibility = e.NewSize.Height >= 166 ? Visibility.Visible : Visibility.Collapsed;
 
+    private void TaskbarClick(object sender, RoutedEventArgs e)
+    {
+        board.Notifications.Open = false;
+        board.GitHub.Open = false;
+        board.Usage.Open = false;
+        board.Monitor.Open = false;
+        board.Taskbar.Open = !board.Taskbar.Open;
+        RefreshVisibleCards();
+    }
+
+    private void TaskbarAppsClick(object sender, RoutedEventArgs e) => board.Taskbar.Selected = null;
+
+    private void TaskbarAppClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: DeskApp app }) board.Taskbar.Choose(app);
+    }
+
+    private void TaskbarWindowClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: DeskWindow window }) board.Taskbar.SwitchTo(window);
+    }
+
     private void SystemClick(object sender, RoutedEventArgs e)
     {
         board.Monitor.Open = !board.Monitor.Open;
@@ -634,6 +667,7 @@ public partial class HubWindow : Window
 
     private void NotificationClick(object sender, RoutedEventArgs e)
     {
+        board.Taskbar.Open = false;
         board.GitHub.Open = false;
         board.Usage.Open = false;
         board.Monitor.Open = false;

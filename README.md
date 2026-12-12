@@ -46,6 +46,12 @@ dotnet publish .\src\EdgeNotificationHub -c Release -r win-x64 --self-contained 
 
 接口说明见 [OpenAI Codex App Server](https://developers.openai.com/codex/app-server/)。
 
+## 应用与窗口
+
+点面板顶部「窗口」查看运行中的应用，区别当前应用和其他可切换窗口，显示窗口数。单窗口应用直接切换；多窗口应用展开标题列表，标记当前窗口或已最小化，可选择具体窗口。横向宽栏自动并列卡片，窄栏单列。不会替换系统任务栏，不提供结束进程，不保存窗口标题；Windows 不允许切换时会提示。
+
+视觉参考 [OpenTaskbar](https://github.com/alztrk/opentaskbar) 的紧凑任务栏分组，不引入其代码或素材。「进程」仍是单独的只读资源查看。
+
 ## 系统状态
 
 在「资源与状态」分区找到「系统状态」，旧布局会保留原来的卡位。卡面显示本机 CPU、物理内存和 GPU 用量。点「进程 ›」可在原面板内查看只读任务管理器。拖动卡片其他区域仍可排序、跨区。
