@@ -55,6 +55,7 @@ internal sealed class LayoutDocument
     public List<SectionLayout> Sections { get; set; } = [];
     public PanelPlacement Placement { get; set; } = new();
     public PanelSizes Sizes { get; set; } = new();
+    public ThemePreferences Theme { get; set; } = new();
     public Dictionary<string, NotificationRule> NotificationRules { get; set; } = new();
     public HotkeySpec Hotkey { get; set; } = HotkeySpec.Default;
 

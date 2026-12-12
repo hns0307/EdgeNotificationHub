@@ -24,6 +24,7 @@ internal static partial class Program
         CheckResize();
         CheckResizeHitTargets();
         CheckLayout();
+        CheckTheme();
         CheckNotifications().GetAwaiter().GetResult();
         CheckUsage().GetAwaiter().GetResult();
         CheckGitHub().GetAwaiter().GetResult();
@@ -83,9 +84,47 @@ internal static partial class Program
                 }
                 Require(HitAt(width / 2, height / 2) is null, "Panel content isn't covered by resize grips");
             }
+            CheckThemePreview(app, window);
         }
         finally { window.Close(); }
         Console.WriteLine("PASS WPF hit targets across all free edges and corners");
+    }
+
+    private static void CheckThemePreview(App app, HubWindow window)
+    {
+        static IEnumerable<System.Windows.DependencyObject> Descendants(System.Windows.DependencyObject parent)
+        {
+            foreach (var node in System.Windows.LogicalTreeHelper.GetChildren(parent).OfType<System.Windows.DependencyObject>())
+            {
+                yield return node;
+                foreach (var nested in Descendants(node)) yield return nested;
+            }
+        }
+        var light = new ThemePreferences(HubThemeMode.Light, "#FFDB00");
+        var dark = new ThemePreferences(HubThemeMode.Dark, "#333399");
+        HubTheme.Apply(app.Resources, light);
+        var first = ((System.Windows.Media.SolidColorBrush)window.Background).Color;
+        var dialog = new ThemeDialog(light);
+        try
+        {
+            var nodes = Descendants(dialog).ToArray();
+            var input = nodes.OfType<System.Windows.Controls.TextBox>().Single();
+            var save = nodes.OfType<System.Windows.Controls.Button>().Single(b => Equals(b.Content, "保存"));
+            var reset = nodes.OfType<System.Windows.Controls.Button>().Single(b => Equals(b.Content, "恢复默认"));
+            input.Text = "#NOTHEX";
+            Require(!save.IsEnabled, "invalid preview prevents save");
+            input.Text = dark.Accent!;
+            nodes.OfType<System.Windows.Controls.RadioButton>().Single(b => Equals(b.Content, "深色")).IsChecked = true;
+            Require(save.IsEnabled && dialog.Selection == dark, "theme form previews dark mode with custom accent");
+            window.UpdateLayout();
+            var next = ((System.Windows.Media.SolidColorBrush)window.Background).Color;
+            if (!System.Windows.SystemParameters.HighContrast)
+                Require(first != next && next == HubTheme.Palette(dark, false)["Panel"], "existing Hub dynamically repaints");
+            reset.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            Require(dialog.Selection == new ThemePreferences(), "theme reset returns to system and default color");
+        }
+        finally { dialog.Close(); HubTheme.Apply(app.Resources, new()); }
+        Console.WriteLine("PASS live WPF theme preview, contrast and reset controls");
     }
 
     private static void CheckEdgeMotion()
@@ -173,6 +212,7 @@ internal static partial class Program
         document.Sizes.Set(DockEdge.Right, new PanelSize(398, 610));
         document.Sizes.Set(DockEdge.Top, new PanelSize(921, 312));
         document.Mode = LayoutMode.Vertical;
+        document.Theme = new(HubThemeMode.Dark, "#FF7777");
         var folder = Path.Combine(Path.GetTempPath(), $"EdgeNotificationHub.Checks.{Guid.NewGuid():N}");
         var path = Path.Combine(folder, "layout.db");
         try
@@ -180,6 +220,7 @@ internal static partial class Program
             new LayoutStore(path).Read();
             new LayoutStore(path).Save(document);
             var restored = new LayoutStore(path).Read();
+            Require(restored.Theme == document.Theme, "theme settings persisted in SQLite");
             var section = restored.Sections[2];
             Require(section.Name == "验收分区", "saved section");
             Require(section.Horizontal.SequenceEqual(["system", "github"]), "saved cross-section horizontal order");
@@ -222,6 +263,22 @@ internal static partial class Program
             Directory.Delete(folder);
         }
         Console.WriteLine("PASS layout model and real SQLite round-trip");
+    }
+
+    private static void CheckTheme()
+    {
+        Require(HubTheme.Palette(new(), true)["Panel"] == HubTheme.Palette(new(HubThemeMode.Light), false)["Panel"], "system light uses light palette");
+        Require(HubTheme.Palette(new(), false)["Panel"] != HubTheme.Palette(new(), true)["Panel"], "system mode selects distinct palettes");
+        Require(!HubTheme.TryAccent("#123", out _) && !HubTheme.TryAccent("#X00000", out _) && HubTheme.TryAccent("#FF7700", out _), "validates custom HEX color");
+        foreach (var mode in new[] { HubThemeMode.Light, HubThemeMode.Dark })
+        foreach (var input in new string?[] { null, "#000000", "#FFFFFF", "#F8F00C", "#0C002B", "#9E00E0" })
+        {
+            var palette = HubTheme.Palette(new(mode, input), true);
+            foreach (var key in new[] { "Ink", "Muted", "Accent", "Warning" })
+            foreach (var surface in new[] { "Panel", "Surface", "Card" })
+                Require(HubTheme.Contrast(palette[key], palette[surface]) >= 4.5, $"{mode} {input}: {key} contrast against {surface}");
+        }
+        Console.WriteLine("PASS theme defaults, custom color validation, contrast and persisted settings");
     }
 
     private static void CheckResize()

@@ -13,6 +13,8 @@ public partial class HubWindow : Window
 {
     private readonly BoardViewModel board;
     private readonly DispatcherTimer pointerTimer;
+    private readonly DispatcherTimer themeTimer = new() { Interval = TimeSpan.FromSeconds(2) };
+    private bool themeDialogOpen;
     private readonly DispatcherTimer slideTimer = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(16) };
     private readonly TranslateTransform slideOffset = new();
     private EdgeMotion motion;
@@ -55,6 +57,10 @@ public partial class HubWindow : Window
             Interval = TimeSpan.FromMilliseconds(65)
         };
         pointerTimer.Tick += PointerTick;
+        themeTimer.Tick += (_, _) =>
+        {
+            if (!themeDialogOpen) HubTheme.Apply(Application.Current.Resources, board.Document.Theme ?? new());
+        };
         notificationTimer.Tick += async (_, _) => await board.Notifications.TickAsync();
         systemTimer.Tick += (_, _) => RefreshVisibleCards();
         IsVisibleChanged += (_, _) =>
@@ -83,6 +89,7 @@ public partial class HubWindow : Window
         else
             Reveal(activate: false, graceMilliseconds: registered ? 650 : 8000);
         pointerTimer.Start();
+        themeTimer.Start();
         notificationTimer.Start();
     }
 
@@ -242,7 +249,7 @@ public partial class HubWindow : Window
 
     private void PointerTick(object? sender, EventArgs e)
     {
-        if (closing || moving || resize is not null || !board.IsDocked || board.Document.Placement.Pinned ||
+        if (closing || moving || resize is not null || themeDialogOpen || !board.IsDocked || board.Document.Placement.Pinned ||
             display is null || !NativeWindow.TryCursor(out var cursor))
             return;
         if (!IsVisible)
@@ -429,6 +436,28 @@ public partial class HubWindow : Window
             e.Handled = true;
         }
         base.OnPreviewKeyDown(e);
+    }
+
+    private void ThemeClick(object sender, RoutedEventArgs e)
+    {
+        FinishSlideForInteraction();
+        var original = board.Document.Theme ?? new();
+        themeDialogOpen = true;
+        try
+        {
+            var dialog = new ThemeDialog(original) { Owner = this };
+            if (dialog.ShowDialog() == true)
+            {
+                board.Document.Theme = dialog.Selection;
+                board.Save();
+            }
+        }
+        finally
+        {
+            themeDialogOpen = false;
+            pointerLeftAt = null;
+            HubTheme.Apply(Application.Current.Resources, board.Document.Theme ?? new());
+        }
     }
 
     private void ResetSizeClick(object sender, RoutedEventArgs e)
@@ -649,6 +678,7 @@ public partial class HubWindow : Window
         windowLifetime.Cancel();
         windowLifetime.Dispose();
         pointerTimer.Stop();
+        themeTimer.Stop();
         slideTimer.Stop();
         notificationTimer.Stop();
         systemTimer.Stop();
@@ -687,7 +717,7 @@ internal sealed class EdgeStrip : Window
         ResizeMode = ResizeMode.NoResize;
         ShowActivated = false;
         ShowInTaskbar = false;
-        Background = (Brush)Application.Current.FindResource("Accent");
+        SetResourceReference(BackgroundProperty, "Accent");
         Width = 8;
         Height = 116;
         handle = new WindowInteropHelper(this).EnsureHandle();

@@ -5,7 +5,7 @@
         xmlns:local="clr-namespace:EdgeNotificationHub"
         Title="Edge Notification Hub" Width="544" Height="490"
         WindowStyle="None" ResizeMode="NoResize" WindowStartupLocation="Manual"
-        ShowActivated="False" ShowInTaskbar="True" Background="{StaticResource Panel}"
+        ShowActivated="False" ShowInTaskbar="True" Background="{DynamicResource Panel}"
         FontFamily="{StaticResource UiFont}" FontSize="13" UseLayoutRounding="True">
     <Window.Resources>
         <local:CardDropHandler x:Key="CardDrop" />
@@ -16,34 +16,34 @@
             <StackPanel Orientation="Vertical" />
         </ItemsPanelTemplate>
         <DataTemplate x:Key="GitHubTile">
-            <Border Background="{StaticResource Card}" BorderBrush="{StaticResource Line}" BorderThickness="1"
-                    CornerRadius="7" Padding="9,6" Margin="0,0,5,5" Cursor="SizeAll"
+            <Border Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
+                    CornerRadius="8" Padding="10,7" Margin="0,0,6,6" Cursor="SizeAll"
                     DataContext="{Binding DataContext.GitHub, RelativeSource={RelativeSource AncestorType=Window}}"
                     ToolTip="{Binding Status}" AutomationProperties.Name="GitHub 通知">
                 <StackPanel>
                     <DockPanel>
                         <Button DockPanel.Dock="Right" Content="查看 ›" Click="GitHubClick" FontSize="11" MinHeight="21"
-                                Foreground="{StaticResource Accent}" Padding="6,1" AutomationProperties.Name="查看 GitHub 通知" />
+                                Foreground="{DynamicResource Accent}" Padding="6,1" AutomationProperties.Name="查看 GitHub 通知" />
                         <TextBlock Text="GitHub" FontSize="14" VerticalAlignment="Center" FontWeight="SemiBold" />
                     </DockPanel>
-                    <TextBlock Text="{Binding Summary}" Foreground="{StaticResource Accent}" Margin="0,2,0,0" FontSize="12" />
+                    <TextBlock Text="{Binding Summary}" Foreground="{DynamicResource Accent}" Margin="0,2,0,0" FontSize="12" />
                     <TextBlock Text="{Binding Subtitle}" Style="{StaticResource StatusText}" FontSize="11" />
                 </StackPanel>
             </Border>
         </DataTemplate>
         <DataTemplate x:Key="UsageTile">
-            <Border Background="{StaticResource Card}" BorderBrush="{StaticResource Line}" BorderThickness="1"
-                    CornerRadius="7" Padding="9,6" Margin="0,0,5,5" Cursor="SizeAll"
+            <Border Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
+                    CornerRadius="8" Padding="10,7" Margin="0,0,6,6" Cursor="SizeAll"
                     DataContext="{Binding DataContext.Usage, RelativeSource={RelativeSource AncestorType=Window}}"
                     ToolTip="{Binding Hint}" AutomationProperties.Name="Codex 额度">
                 <StackPanel>
                     <DockPanel>
                         <Button DockPanel.Dock="Right" Content="详情 ›" Click="UsageClick" FontSize="11" MinHeight="21"
-                                Foreground="{StaticResource Accent}" Padding="6,1" AutomationProperties.Name="额度详情"
+                                Foreground="{DynamicResource Accent}" Padding="6,1" AutomationProperties.Name="额度详情"
                                 ToolTip="查看各周期重置时间和更新时间" />
                         <TextBlock Text="Codex 剩余" FontSize="14" VerticalAlignment="Center" FontWeight="SemiBold" />
                     </DockPanel>
-                    <TextBlock Text="{Binding Summary}" FontSize="12" Margin="0,2,0,1" Foreground="{StaticResource Accent}"
+                    <TextBlock Text="{Binding Summary}" FontSize="12" Margin="0,2,0,1" Foreground="{DynamicResource Accent}"
                                TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
                     <DockPanel>
                         <TextBlock Text="Dot 日额度" Style="{StaticResource StatusText}" FontSize="11" />
@@ -53,28 +53,28 @@
             </Border>
         </DataTemplate>
         <DataTemplate x:Key="SystemTile">
-            <Border Background="{StaticResource Card}" BorderBrush="{StaticResource Line}" BorderThickness="1"
-                    CornerRadius="7" Padding="9,6" Margin="0,0,5,5" Cursor="SizeAll"
+            <Border Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
+                    CornerRadius="8" Padding="10,7" Margin="0,0,6,6" Cursor="SizeAll"
                     DataContext="{Binding DataContext.Monitor, RelativeSource={RelativeSource AncestorType=Window}}"
                     ToolTip="{Binding Hint}" AutomationProperties.Name="系统状态">
                 <StackPanel>
                     <DockPanel>
                         <Button DockPanel.Dock="Right" Click="SystemClick" Content="进程 ›" FontSize="11"
-                                Foreground="{StaticResource Accent}" Padding="6,1" MinHeight="21"
+                                Foreground="{DynamicResource Accent}" Padding="6,1" MinHeight="21"
                                 AutomationProperties.Name="查看进程" ToolTip="打开只读任务管理器" />
                         <TextBlock Text="系统状态" FontSize="14" VerticalAlignment="Center" FontWeight="SemiBold" />
                     </DockPanel>
                     <UniformGrid Columns="3" Margin="0,3,0,0">
                         <StackPanel>
-                            <TextBlock Text="CPU" FontSize="10" Foreground="{StaticResource Muted}" />
+                            <TextBlock Text="CPU" FontSize="10" Foreground="{DynamicResource Muted}" />
                             <TextBlock Text="{Binding Cpu}" FontWeight="SemiBold" />
                         </StackPanel>
                         <StackPanel>
-                            <TextBlock Text="内存" FontSize="10" Foreground="{StaticResource Muted}" />
+                            <TextBlock Text="内存" FontSize="10" Foreground="{DynamicResource Muted}" />
                             <TextBlock Text="{Binding Memory}" FontWeight="SemiBold" />
                         </StackPanel>
                         <StackPanel>
-                            <TextBlock Text="GPU" FontSize="10" Foreground="{StaticResource Muted}" />
+                            <TextBlock Text="GPU" FontSize="10" Foreground="{DynamicResource Muted}" />
                             <TextBlock Text="{Binding Gpu}" FontWeight="SemiBold" />
                         </StackPanel>
                     </UniformGrid>
@@ -82,12 +82,12 @@
             </Border>
         </DataTemplate>
         <DataTemplate x:Key="CardTile">
-            <Border Background="{StaticResource Card}" BorderBrush="{StaticResource Line}"
-                    BorderThickness="1" CornerRadius="7" Padding="9,6" Margin="0,0,5,5"
+            <Border Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}"
+                    BorderThickness="1" CornerRadius="8" Padding="10,7" Margin="0,0,6,6"
                     Cursor="SizeAll" AutomationProperties.Name="{Binding Title}">
                 <Border.ToolTip>
                     <ToolTip DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}"
-                             Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" MaxWidth="300"
+                             Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" MaxWidth="300"
                              Padding="10">
                         <StackPanel>
                             <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="SemiBold" />
@@ -112,8 +112,8 @@
                 <StackPanel>
                     <DockPanel LastChildFill="True" Margin="0,0,0,2">
                         <TextBlock DockPanel.Dock="Right" Text="演示" FontSize="10" Margin="6,0,0,0"
-                                   Foreground="{StaticResource Muted}" Visibility="{Binding IsDemo, Converter={StaticResource VisibleIf}}" />
-                        <TextBlock Text="{Binding Category}" FontSize="10" Foreground="{StaticResource Accent}"
+                                   Foreground="{DynamicResource Muted}" Visibility="{Binding IsDemo, Converter={StaticResource VisibleIf}}" />
+                        <TextBlock Text="{Binding Category}" FontSize="10" Foreground="{DynamicResource Accent}"
                                    TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
                     </DockPanel>
                     <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold"
@@ -170,7 +170,7 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="FocusBorder" Property="BorderBrush" Value="{StaticResource Accent}" />
+                                <Setter TargetName="FocusBorder" Property="BorderBrush" Value="{DynamicResource Accent}" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -184,7 +184,7 @@
         </Style>
         <Style x:Key="ModeOption" TargetType="ListBoxItem">
             <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Foreground" Value="{StaticResource Muted}" />
+            <Setter Property="Foreground" Value="{DynamicResource Muted}" />
             <Setter Property="Padding" Value="9,4" />
             <Setter Property="Template">
                 <Setter.Value>
@@ -195,14 +195,14 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="Chrome" Property="Background" Value="{StaticResource Line}" />
-                                <Setter Property="Foreground" Value="{StaticResource Accent}" />
+                                <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource Line}" />
+                                <Setter Property="Foreground" Value="{DynamicResource Accent}" />
                             </Trigger>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter Property="Foreground" Value="{StaticResource Ink}" />
+                                <Setter Property="Foreground" Value="{DynamicResource Ink}" />
                             </Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="Chrome" Property="BorderBrush" Value="{StaticResource Accent}" />
+                                <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource Accent}" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -219,10 +219,10 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Mark" Property="Background" Value="{StaticResource Accent}" />
+                                <Setter TargetName="Mark" Property="Background" Value="{DynamicResource Accent}" />
                             </Trigger>
                             <Trigger Property="IsDragging" Value="True">
-                                <Setter TargetName="Mark" Property="Background" Value="{StaticResource Accent}" />
+                                <Setter TargetName="Mark" Property="Background" Value="{DynamicResource Accent}" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -231,7 +231,7 @@
         </Style>
     </Window.Resources>
     <Grid x:Name="DockVisual" ClipToBounds="True">
-        <Border BorderBrush="{StaticResource Line}" BorderThickness="1" IsHitTestVisible="False" />
+        <Border BorderBrush="{DynamicResource Line}" BorderThickness="1" IsHitTestVisible="False" />
         <Grid x:Name="PanelContent" Margin="1">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
@@ -241,7 +241,7 @@
             <DockPanel Margin="11,8,11,4">
                 <Button DockPanel.Dock="Right" Content="退出" Click="ExitClick" VerticalAlignment="Center" />
                 <Button DockPanel.Dock="Right" Content="{Binding Notifications.Badge}" Click="NotificationClick"
-                        ToolTip="查看通知和管理来源" Foreground="{StaticResource Accent}"
+                        ToolTip="查看通知和管理来源" Foreground="{DynamicResource Accent}"
                         Padding="8,4" Margin="0,0,6,0" VerticalAlignment="Center" />
                 <Border x:Name="Grip" Background="Transparent" Cursor="SizeAll" Padding="1,0,8,0"
                         ToolTip="拖动标题到显示器边缘" AutomationProperties.Name="面板拖动区"
@@ -280,7 +280,7 @@
                 <WrapPanel Margin="11,0,11,6">
                     <ListBox ItemsSource="{Binding LayoutLabels}" SelectedIndex="{Binding LayoutIndex}"
                              AutomationProperties.Name="卡片排列" ItemContainerStyle="{StaticResource ModeOption}"
-                             Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}"
+                             Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}"
                              Height="31" Margin="0,4,8,0">
                         <ListBox.Template>
                             <ControlTemplate TargetType="ListBox">
@@ -302,7 +302,7 @@
                     <Button Content="{Binding PinLabel}" Click="PinClick" Margin="0,4,8,0" IsEnabled="{Binding IsDocked}" />
                     <Button Content="解除贴边" Click="DetachClick" Margin="0,4,8,0" IsEnabled="{Binding IsDocked}" />
                 </WrapPanel>
-                <Border Grid.Row="1" Background="{StaticResource Surface}" CornerRadius="7"
+                <Border Grid.Row="1" Background="{DynamicResource Surface}" CornerRadius="7"
                         Margin="11,0,11,6" Padding="7" Visibility="{Binding HotkeyEditorOpen, Converter={StaticResource VisibleIf}}">
                     <StackPanel>
                         <WrapPanel>
@@ -337,7 +337,7 @@
                         </ItemsControl.Style>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}"
+                                <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}"
                                         BorderThickness="1" CornerRadius="8" Padding="7,6,3,3" Margin="0,0,6,6">
                                     <Border.Style>
                                         <Style TargetType="Border">
@@ -373,7 +373,7 @@
                     </ItemsControl>
                 </ScrollViewer>
             </Grid>
-            <Grid Grid.Row="1" Background="{StaticResource Panel}"
+            <Grid Grid.Row="1" Background="{DynamicResource Panel}"
                   DataContext="{Binding Notifications}" Visibility="{Binding Open, Converter={StaticResource VisibleIf}}">
                 <DockPanel Margin="12,0,10,5">
                     <DockPanel DockPanel.Dock="Top" Margin="0,2,0,5">
@@ -388,11 +388,11 @@
                                        Style="{StaticResource StatusText}" Margin="0,3,0,6" />
                             <Button Content="{Binding ToggleLabel}" Click="ToggleListener" HorizontalAlignment="Left"
                                     Visibility="{Binding Packaged, Converter={StaticResource VisibleIf}}" Margin="0,0,0,6" />
-                            <TextBlock Text="{Binding Status}" Foreground="{StaticResource Accent}" Margin="0,0,0,6" />
+                            <TextBlock Text="{Binding Status}" Foreground="{DynamicResource Accent}" Margin="0,0,0,6" />
                             <ItemsControl ItemsSource="{Binding Rows}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Border Padding="10,8" Margin="0,0,0,6" CornerRadius="8" Background="{StaticResource Surface}">
+                                        <Border Padding="10,8" Margin="0,0,0,6" CornerRadius="8" Background="{DynamicResource Surface}">
                                             <StackPanel>
                                                 <DockPanel>
                                                     <TextBlock DockPanel.Dock="Right" Text="{Binding Status}" Style="{StaticResource StatusText}" />
@@ -459,12 +459,12 @@
                             <Button Content="停止" Click="StopGitHub" Padding="9,3"
                                     Visibility="{Binding CanStop, Converter={StaticResource VisibleIf}}" />
                         </WrapPanel>
-                        <TextBlock Text="{Binding Status}" Foreground="{StaticResource Accent}" />
+                        <TextBlock Text="{Binding Status}" Foreground="{DynamicResource Accent}" />
                         <TextBlock Text="{Binding Updated}" Style="{StaticResource StatusText}" Margin="0,2,0,5" />
                         <ItemsControl ItemsSource="{Binding Groups}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Border CornerRadius="7" Background="{StaticResource Surface}" Margin="0,0,0,6" Padding="8">
+                                    <Border CornerRadius="7" Background="{DynamicResource Surface}" Margin="0,0,0,6" Padding="8">
                                         <StackPanel>
                                             <DockPanel>
                                                 <TextBlock DockPanel.Dock="Right" Text="{Binding Amount}" Style="{StaticResource StatusText}" />
@@ -478,12 +478,12 @@
                                                             <Button.Template>
                                                                 <ControlTemplate TargetType="Button">
                                                                     <Border x:Name="Hit" CornerRadius="6" Padding="9,6" BorderThickness="1"
-                                                                            BorderBrush="{StaticResource Line}" Background="{StaticResource Card}">
+                                                                            BorderBrush="{DynamicResource Line}" Background="{DynamicResource Card}">
                                                                         <ContentPresenter />
                                                                     </Border>
                                                                     <ControlTemplate.Triggers>
                                                                         <Trigger Property="IsMouseOver" Value="True">
-                                                                            <Setter TargetName="Hit" Property="BorderBrush" Value="{StaticResource Accent}" />
+                                                                            <Setter TargetName="Hit" Property="BorderBrush" Value="{DynamicResource Accent}" />
                                                                         </Trigger>
                                                                     </ControlTemplate.Triggers>
                                                                 </ControlTemplate>
@@ -491,7 +491,7 @@
                                                             <StackPanel>
                                                                 <DockPanel>
                                                                     <TextBlock DockPanel.Dock="Right" Text="{Binding Time}" Style="{StaticResource StatusText}" />
-                                                                    <TextBlock Text="{Binding Reference}" Foreground="{StaticResource Accent}" FontSize="12" />
+                                                                    <TextBlock Text="{Binding Reference}" Foreground="{DynamicResource Accent}" FontSize="12" />
                                                                 </DockPanel>
                                                                 <TextBlock Text="{Binding Subject}" Margin="0,2,0,0" />
                                                             </StackPanel>
@@ -518,26 +518,26 @@
                 </DockPanel>
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="0,0,4,0">
-                        <TextBlock Text="{Binding Status}" Foreground="{StaticResource Accent}" Margin="0,0,0,6" />
+                        <TextBlock Text="{Binding Status}" Foreground="{DynamicResource Accent}" Margin="0,0,0,6" />
                         <ItemsControl ItemsSource="{Binding Windows}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Border Background="{StaticResource Surface}" CornerRadius="7" Padding="10,8" Margin="0,0,0,6">
+                                    <Border Background="{DynamicResource Surface}" CornerRadius="7" Padding="10,8" Margin="0,0,0,6">
                                         <StackPanel>
                                             <DockPanel>
                                                 <TextBlock Text="{Binding Label}" FontWeight="SemiBold" />
-                                                <TextBlock Text="{Binding Value}" Foreground="{StaticResource Accent}"
+                                                <TextBlock Text="{Binding Value}" Foreground="{DynamicResource Accent}"
                                                            FontWeight="SemiBold" HorizontalAlignment="Right" />
                                             </DockPanel>
                                             <ProgressBar Height="4" Maximum="100" Value="{Binding Percent, Mode=OneWay}" Margin="0,6"
-                                                         Background="{StaticResource Line}" Foreground="{StaticResource Accent}" BorderThickness="0" />
+                                                         Background="{DynamicResource Line}" Foreground="{DynamicResource Accent}" BorderThickness="0" />
                                             <TextBlock Text="{Binding ResetText}" Style="{StaticResource StatusText}" />
                                         </StackPanel>
                                     </Border>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
-                        <Border Background="{StaticResource Surface}" CornerRadius="7" Padding="10,8">
+                        <Border Background="{DynamicResource Surface}" CornerRadius="7" Padding="10,8">
                             <StackPanel>
                                 <DockPanel>
                                     <TextBlock Text="Dot 日额度" FontWeight="SemiBold" />
@@ -574,7 +574,7 @@
                         <Setter Property="BorderThickness" Value="0" />
                         <Setter Property="Padding" Value="0" />
                         <Setter Property="MinHeight" Value="23" />
-                        <Setter Property="Foreground" Value="{StaticResource Accent}" />
+                        <Setter Property="Foreground" Value="{DynamicResource Accent}" />
                     </Style>
                 </Grid.Resources>
                 <Grid.RowDefinitions>
@@ -606,7 +606,7 @@
                     </Grid>
                 </DockPanel>
                 <UniformGrid Grid.Row="1" Columns="3" Margin="0,5,-4,2">
-                    <Border Margin="0,0,4,0" Background="{StaticResource Surface}" CornerRadius="5" Padding="6,3"
+                    <Border Margin="0,0,4,0" Background="{DynamicResource Surface}" CornerRadius="5" Padding="6,3"
                             ToolTip="全机 CPU 忙碌时间占比">
                         <StackPanel>
                             <DockPanel>
@@ -614,10 +614,10 @@
                                 <TextBlock Text="{Binding Cpu}" FontWeight="SemiBold" HorizontalAlignment="Right" />
                             </DockPanel>
                             <ProgressBar Maximum="100" Height="3" Margin="0,3,0,1" Value="{Binding CpuLoad}"
-                                         Background="{StaticResource Line}" Foreground="{StaticResource Accent}" BorderThickness="0" />
+                                         Background="{DynamicResource Line}" Foreground="{DynamicResource Accent}" BorderThickness="0" />
                         </StackPanel>
                     </Border>
-                    <Border Margin="0,0,4,0" Background="{StaticResource Surface}" CornerRadius="5" Padding="6,3"
+                    <Border Margin="0,0,4,0" Background="{DynamicResource Surface}" CornerRadius="5" Padding="6,3"
                             ToolTip="{Binding RamInfo}">
                         <StackPanel>
                             <DockPanel>
@@ -625,10 +625,10 @@
                                 <TextBlock Text="{Binding Memory}" FontWeight="SemiBold" HorizontalAlignment="Right" />
                             </DockPanel>
                             <ProgressBar Maximum="100" Height="3" Margin="0,3,0,1" Value="{Binding MemoryLoad}"
-                                         Background="{StaticResource Line}" Foreground="{StaticResource Accent}" BorderThickness="0" />
+                                         Background="{DynamicResource Line}" Foreground="{DynamicResource Accent}" BorderThickness="0" />
                         </StackPanel>
                     </Border>
-                    <Border Margin="0,0,4,0" Background="{StaticResource Surface}" CornerRadius="5" Padding="6,3"
+                    <Border Margin="0,0,4,0" Background="{DynamicResource Surface}" CornerRadius="5" Padding="6,3"
                             ToolTip="{Binding GpuInfo}">
                         <StackPanel>
                             <DockPanel>
@@ -636,7 +636,7 @@
                                 <TextBlock Text="{Binding Gpu}" FontWeight="SemiBold" HorizontalAlignment="Right" />
                             </DockPanel>
                             <ProgressBar Maximum="100" Height="3" Margin="0,3,0,1" Value="{Binding GpuLoad}"
-                                         Background="{StaticResource Line}" Foreground="{StaticResource Accent}" BorderThickness="0" />
+                                         Background="{DynamicResource Line}" Foreground="{DynamicResource Accent}" BorderThickness="0" />
                         </StackPanel>
                     </Border>
                 </UniformGrid>
@@ -662,7 +662,7 @@
                     <Button Grid.Column="3" Style="{StaticResource ColumnButton}" Content="{Binding GpuHeader}" Command="{Binding SortByCommand}"
                             CommandParameter="gpu" ToolTip="该进程最忙引擎的使用率，缺少计数器时显示横线" />
                 </Grid>
-                <ListBox Grid.Row="4" Background="{StaticResource Surface}" BorderThickness="0" Padding="0"
+                <ListBox Grid.Row="4" Background="{DynamicResource Surface}" BorderThickness="0" Padding="0"
                          ItemsSource="{Binding Rows}" AutomationProperties.Name="只读进程列表"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Visible"
                          VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
@@ -673,12 +673,12 @@
                             <Setter Property="Template">
                                 <Setter.Value>
                                     <ControlTemplate TargetType="ListBoxItem">
-                                        <Border x:Name="Row" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="0,3">
+                                        <Border x:Name="Row" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="0,3">
                                             <ContentPresenter />
                                         </Border>
                                         <ControlTemplate.Triggers>
                                             <Trigger Property="IsMouseOver" Value="True">
-                                                <Setter TargetName="Row" Property="Background" Value="{StaticResource Card}" />
+                                                <Setter TargetName="Row" Property="Background" Value="{DynamicResource Card}" />
                                             </Trigger>
                                         </ControlTemplate.Triggers>
                                     </ControlTemplate>
@@ -710,13 +710,16 @@
                 <TextBlock Grid.Row="4" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"
                            Style="{StaticResource StatusText}" Text="{Binding Empty}" />
             </Grid>
-            <DockPanel Grid.Row="2" Margin="12,2,12,6">
+            <DockPanel Grid.Row="2" Margin="12,3,12,7">
+                <Button DockPanel.Dock="Right" Content="配色" ToolTip="主题模式与强调色"
+                        FontSize="11" Padding="7,2" MinHeight="23" Margin="6,0,0,0"
+                        VerticalAlignment="Center" Click="ThemeClick" />
                 <Button DockPanel.Dock="Right" Content="默认尺寸" ToolTip="恢复当前栏形的默认尺寸"
                         FontSize="11" Padding="7,2" MinHeight="23" Margin="6,0,0,0"
                         VerticalAlignment="Center" Click="ResetSizeClick" />
                 <StackPanel VerticalAlignment="Center">
                     <TextBlock Text="{Binding HotkeyStatus}" Style="{StaticResource StatusText}" />
-                    <TextBlock Text="{Binding StorageError}" Foreground="{StaticResource Warning}">
+                    <TextBlock Text="{Binding StorageError}" Foreground="{DynamicResource Warning}">
                         <TextBlock.Style>
                             <Style TargetType="TextBlock">
                                 <Style.Triggers>

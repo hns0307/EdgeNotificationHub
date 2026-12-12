@@ -80,6 +80,12 @@ $env:NUGET_PACKAGES = Join-Path (Get-Location) '.nuget'
 
 实现参考 [微软通知监听指南](https://learn.microsoft.com/en-us/windows/apps/develop/notifications/app-notifications/notification-listener) 和 [MSIX 桌面应用清单](https://learn.microsoft.com/en-us/windows/msix/desktop/desktop-to-uwp-manual-conversion)。
 
+## 配色
+
+在面板底部点「配色」，可选择跟随 Windows、浅色或深色，并选预设强调色或填入 #RRGGBB。更改立即预览；保存后在下次启动恢复，取消不会覆盖原设置。「恢复默认」回到跟随系统和默认强调色，再点保存。强调色会针对背景微调明暗，Windows 高对比度开启时优先使用系统配色。
+
+默认视觉以 [Windows Fluent 色彩](https://learn.microsoft.com/en-us/windows/apps/design/style/color) 和 [WPF UI 主题](https://github.com/lepoco/wpfui/blob/main/docs/documentation/themes.md) 为参考：中性的背景、分层卡面与少量高亮，不引入它们的代码或素材。
+
 ## 操作
 
 - 拖动面板标题到目标显示器的上、下、左、右边缘后松开。窄竖栏默认 320 × 592 DIP，矮横栏默认 780 × 258 DIP。移出约 650 毫秒后收起，碰到细条附近即可展开。细条缩小但保留原有感应范围；展开和收起沿贴边方向滑动，跟随 Windows 动画设置。面板按目标屏幕的工作区定位。有任务栏占用工作区时，请在工作区与任务栏的交界处找细条。
@@ -103,6 +109,6 @@ $env:NUGET_PACKAGES = Join-Path (Get-Location) '.nuget'
 | GitHub | 已接入只读通知。待有账号授权与签名安装环境后联测真实 Windows 通知。 |
 | 系统 | 内置只读视图已接入。Argus 和 OpenTaskbar 仍为可选的后续入口。 |
 | 扩展 | 使用独立子进程交换版本化 JSON，WPF 使用内置模板统一渲染。 |
-| 主题 | 主题配色作为后续独立收尾项。 |
+| 主题 | 已支持跟随系统、浅色、深色和自定义强调色。 |
 
 见 [验收结果](ACCEPTANCE.md) 和 [第三方许可](THIRD-PARTY-NOTICES.md)。
