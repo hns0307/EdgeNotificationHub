@@ -36,7 +36,9 @@ public partial class App : Application
             }
 
             var store = new LayoutStore(path);
-            var board = new BoardViewModel(store.Read(), store, DemoCards.All, WindowsToastReader.ForCurrentPackage());
+            var layout = store.Read();
+            HubTheme.Apply(Resources, layout.Theme ?? new());
+            var board = new BoardViewModel(layout, store, DemoCards.All, WindowsToastReader.ForCurrentPackage());
             var panel = new HubWindow(board);
             MainWindow = panel;
             panel.Start();

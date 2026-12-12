@@ -1,0 +1,90 @@
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Media;
+
+namespace EdgeNotificationHub;
+
+internal sealed class ThemeDialog : Window
+{
+    private readonly RadioButton system = new() { Content = "跟随系统", GroupName = "HubThemeMode" };
+    private readonly RadioButton light = new() { Content = "浅色", GroupName = "HubThemeMode" };
+    private readonly RadioButton dark = new() { Content = "深色", GroupName = "HubThemeMode" };
+    private readonly TextBox accent = new() { MaxLength = 7, Width = 112, ToolTip = "输入 #RRGGBB；留空使用默认色" };
+    private readonly TextBlock feedback = new() { FontSize = 12, MinHeight = 20, Margin = new(0, 7, 0, 0) };
+    private readonly Button save = new() { Content = "保存", IsDefault = true, MinWidth = 72 };
+    internal ThemePreferences Selection { get; private set; }
+
+    internal ThemeDialog(ThemePreferences original)
+    {
+        Selection = original;
+        Title = "Hub 配色";
+        Width = 400;
+        SizeToContent = SizeToContent.Height;
+        ResizeMode = ResizeMode.NoResize;
+        ShowInTaskbar = false;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        SetResourceReference(BackgroundProperty, "Panel");
+        SetResourceReference(ForegroundProperty, "Ink");
+        SetResourceReference(FontFamilyProperty, "UiFont");
+
+        var stack = new StackPanel { Margin = new(22, 17, 22, 19) };
+        Content = stack;
+        stack.Children.Add(new TextBlock { Text = "外观", FontSize = 21, FontWeight = FontWeights.SemiBold });
+        stack.Children.Add(new TextBlock { Text = "更改会即时预览，保存后在下次启动恢复。", Margin = new(0, 4, 0, 13) });
+        var modes = new WrapPanel();
+        stack.Children.Add(modes);
+        foreach (var radio in new[] { system, light, dark })
+        {
+            radio.Margin = new(0, 0, 17, 0);
+            radio.SetResourceReference(ForegroundProperty, "Ink");
+            modes.Children.Add(radio);
+        }
+        (original.Mode switch { HubThemeMode.Light => light, HubThemeMode.Dark => dark, _ => system }).IsChecked = true;
+
+        stack.Children.Add(new TextBlock { Text = "强调色", Margin = new(0, 17, 0, 5), FontWeight = FontWeights.SemiBold });
+        AutomationProperties.SetName(accent, "自定义强调色");
+        accent.HorizontalAlignment = HorizontalAlignment.Left;
+        accent.Text = original.Accent ?? "";
+        stack.Children.Add(accent);
+        var presets = new WrapPanel { Margin = new(0, 8, 0, 0) };
+        stack.Children.Add(presets);
+        foreach (var (label, color) in new[] { ("蓝", "#4776C8"), ("紫", "#8C56C9"), ("金", "#E69F3B"), ("玫瑰", "#CA5F79") })
+        {
+            var button = new Button { Content = label, MinWidth = 45, Margin = new(0, 0, 6, 0) };
+            button.Click += (_, _) => accent.Text = color;
+            presets.Children.Add(button);
+        }
+        feedback.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+        stack.Children.Add(feedback);
+        var footer = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new(0, 14, 0, 0) };
+        stack.Children.Add(footer);
+        var reset = new Button { Content = "恢复默认", Margin = new(0, 0, 8, 0) };
+        reset.Click += (_, _) => { system.IsChecked = true; accent.Clear(); Preview(); };
+        footer.Children.Add(reset);
+        footer.Children.Add(new Button { Content = "取消", IsCancel = true, Margin = new(0, 0, 8, 0) });
+        footer.Children.Add(save);
+        save.Click += (_, _) => { if (Preview()) DialogResult = true; };
+        foreach (var radio in new[] { system, light, dark })
+            radio.Checked += (_, _) => Preview();
+        accent.TextChanged += (_, _) => Preview();
+        Preview();
+    }
+
+    private bool Preview()
+    {
+        string text = accent.Text.Trim();
+        if (text.Length != 0 && !HubTheme.TryAccent(text, out _))
+        {
+            feedback.Text = "输入 #RRGGBB（例如 #4776C8），或留空。";
+            save.IsEnabled = false;
+            return false;
+        }
+        save.IsEnabled = true;
+        feedback.Text = "强调色会按背景微调亮度，确保文字清晰。";
+        Selection = new(light.IsChecked == true ? HubThemeMode.Light : dark.IsChecked == true ? HubThemeMode.Dark : HubThemeMode.System,
+            text.Length == 0 ? null : text.ToUpperInvariant());
+        HubTheme.Apply(Application.Current.Resources, Selection);
+        return true;
+    }
+}

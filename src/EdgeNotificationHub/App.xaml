@@ -4,23 +4,23 @@
              ShutdownMode="OnMainWindowClose">
     <Application.Resources>
         <BooleanToVisibilityConverter x:Key="VisibleIf" />
-        <SolidColorBrush x:Key="Ink" Color="#ECF2EE" />
-        <SolidColorBrush x:Key="Muted" Color="#A4B9AD" />
-        <SolidColorBrush x:Key="Accent" Color="#BDF38B" />
-        <SolidColorBrush x:Key="Panel" Color="#121C19" />
-        <SolidColorBrush x:Key="Surface" Color="#1B2924" />
-        <SolidColorBrush x:Key="Card" Color="#24342C" />
-        <SolidColorBrush x:Key="Line" Color="#385046" />
-        <SolidColorBrush x:Key="Warning" Color="#FFBA9F" />
+        <SolidColorBrush x:Key="Ink" Color="#F2F5FA" />
+        <SolidColorBrush x:Key="Muted" Color="#ADB9CC" />
+        <SolidColorBrush x:Key="Accent" Color="#A9C8FF" />
+        <SolidColorBrush x:Key="Panel" Color="#131820" />
+        <SolidColorBrush x:Key="Surface" Color="#1B2330" />
+        <SolidColorBrush x:Key="Card" Color="#232D3C" />
+        <SolidColorBrush x:Key="Line" Color="#637187" />
+        <SolidColorBrush x:Key="Warning" Color="#FFC1AC" />
         <FontFamily x:Key="UiFont">Segoe UI Variable Text, Microsoft YaHei UI</FontFamily>
         <Style TargetType="TextBlock">
-            <Setter Property="Foreground" Value="{StaticResource Ink}" />
+            <Setter Property="Foreground" Value="{DynamicResource Ink}" />
             <Setter Property="TextWrapping" Value="Wrap" />
         </Style>
         <Style TargetType="Button">
-            <Setter Property="Foreground" Value="{StaticResource Ink}" />
-            <Setter Property="Background" Value="{StaticResource Card}" />
-            <Setter Property="BorderBrush" Value="{StaticResource Line}" />
+            <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+            <Setter Property="Background" Value="{DynamicResource Card}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Padding" Value="12,5" />
             <Setter Property="MinHeight" Value="30" />
@@ -28,14 +28,14 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Chrome" CornerRadius="7" Background="{TemplateBinding Background}"
+                        <Border x:Name="Chrome" CornerRadius="6" Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
                                 Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True" />
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Chrome" Property="BorderBrush" Value="{StaticResource Accent}" />
+                                <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource Accent}" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="Chrome" Property="Opacity" Value="0.72" />
@@ -49,15 +49,15 @@
             </Setter>
         </Style>
         <Style TargetType="TextBox">
-            <Setter Property="Foreground" Value="{StaticResource Ink}" />
-            <Setter Property="CaretBrush" Value="{StaticResource Accent}" />
-            <Setter Property="Background" Value="{StaticResource Panel}" />
-            <Setter Property="BorderBrush" Value="{StaticResource Line}" />
+            <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+            <Setter Property="CaretBrush" Value="{DynamicResource Accent}" />
+            <Setter Property="Background" Value="{DynamicResource Panel}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
             <Setter Property="Padding" Value="8,4" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
         </Style>
         <Style x:Key="StatusText" TargetType="TextBlock">
-            <Setter Property="Foreground" Value="{StaticResource Muted}" />
+            <Setter Property="Foreground" Value="{DynamicResource Muted}" />
             <Setter Property="FontSize" Value="12" />
         </Style>
     </Application.Resources>
