@@ -86,9 +86,73 @@ internal static partial class Program
             }
             CheckThemePreview(app, window);
             CheckTaskbar(window, board);
+            CheckCardInteraction(window, board);
         }
         finally { window.Close(); }
         Console.WriteLine("PASS WPF hit targets across all free edges and corners");
+    }
+
+    private static void CheckCardInteraction(HubWindow hub, BoardViewModel board)
+    {
+        var gesture = new CardGesture();
+        object first = new(), second = new();
+        gesture.Arm(first, new(10, 10));
+        Require(gesture.Release(first, new(13, 10), 4, 4), "same-card left click opens");
+        gesture.Arm(first, new(10, 10));
+        gesture.Move(new(16, 10), true, 4, 4);
+        Require(!gesture.Release(first, new(10, 10), 4, 4), "drag remains cancelled even upon return to its start");
+        gesture.Arm(first, new(10, 10));
+        Require(!gesture.Release(second, new(10, 10), 4, 4), "release on another card doesn't open either one");
+        gesture.Arm(first, new(10, 10));
+        gesture.Clear();
+        Require(!gesture.Release(first, new(10, 10), 4, 4), "right-click or cancelled gesture doesn't trigger a left click");
+
+        static T? Find<T>(System.Windows.DependencyObject p, Func<T, bool> filter) where T : System.Windows.DependencyObject
+        {
+            if (p is T match && filter(match)) return match;
+            for (int i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(p); i++)
+                if (Find(System.Windows.Media.VisualTreeHelper.GetChild(p, i), filter) is { } found) return found;
+            return null;
+        }
+        static void Pump()
+        {
+            var frame = new System.Windows.Threading.DispatcherFrame();
+            System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(
+                () => frame.Continue = false, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            System.Windows.Threading.Dispatcher.PushFrame(frame);
+        }
+        board.Notifications.Open = false;
+        hub.Height = 285;
+        hub.Width = 320;
+        for (int i = 0; i < 5; i++)
+            board.Sections.Add(new SectionViewModel(new SectionLayout { Name = $"Test section {i}", Vertical = ["tasks"] }, board));
+        hub.UpdateLayout();
+        var listItem = Find<System.Windows.Controls.ListBoxItem>(hub, x => x.Content is HubCard { Kind: CardKind.Tasks, Id: "tasks" })!;
+        Require(listItem is not null, "a task demo card is available in the WPF layout");
+        var card = (HubCard)listItem!.Content;
+        var scroller = (System.Windows.Controls.ScrollViewer)hub.FindName("BoardScroll");
+        scroller.ScrollToVerticalOffset(45);
+        hub.UpdateLayout();
+        double original = scroller.VerticalOffset;
+        Require(original > 0, "test board can scroll");
+
+        hub.ShowCardMenu(card, listItem);
+        Require(listItem.IsSelected && !hub.CardDetails && hub.ActiveActionMenu is { IsOpen: true },
+            "right-click selection opens actions, not details");
+        hub.ActiveActionMenu!.IsOpen = false;
+        scroller.ScrollToVerticalOffset(original);
+        hub.UpdateLayout();
+        hub.OpenCard(card, listItem);
+        Pump();
+        Require(hub.CardDetails && hub.DetailCard == card, "card default target is its detail page");
+        var key = new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice,
+            System.Windows.PresentationSource.FromVisual(hub)!, Environment.TickCount, System.Windows.Input.Key.Escape)
+        { RoutedEvent = System.Windows.Input.Keyboard.PreviewKeyDownEvent };
+        hub.RaiseEvent(key);
+        Pump();
+        Require(!hub.CardDetails && Math.Abs(scroller.VerticalOffset - original) < 0.5,
+            "Escape returns to board and restores the scroll position");
+        Console.WriteLine("PASS card click versus drag, right-click menu, default details and Escape restoration");
     }
 
     private static void CheckTaskbar(HubWindow hub, BoardViewModel board)

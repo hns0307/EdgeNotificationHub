@@ -37,6 +37,25 @@ public partial class HubWindow : Window
     private bool closing;
     private long? pointerLeftAt;
     private long keepOpenUntil;
+    private readonly CardGesture cardGesture = new();
+    private ContextMenu? actionMenu;
+    internal ContextMenu? ActiveActionMenu => actionMenu;
+    private BoardReturn? boardReturn;
+    private bool restoringCardFocus;
+
+    public static readonly DependencyProperty DetailCardProperty = DependencyProperty.Register(
+        nameof(DetailCard), typeof(HubCard), typeof(HubWindow), new PropertyMetadata(null));
+    public HubCard? DetailCard { get => (HubCard?)GetValue(DetailCardProperty); private set => SetValue(DetailCardProperty, value); }
+
+    public static readonly DependencyProperty CardDetailsProperty = DependencyProperty.Register(
+        nameof(CardDetails), typeof(bool), typeof(HubWindow), new PropertyMetadata(false));
+    public bool CardDetails { get => (bool)GetValue(CardDetailsProperty); private set => SetValue(CardDetailsProperty, value); }
+
+    private enum PanelPage { Board, Notifications, GitHub, Usage, System, Taskbar, Card }
+    private sealed record BoardReturn(FrameworkElement? Focus, ScrollViewer? Row, double RowX, double X, double Y);
+    private PanelPage CurrentPage => board.Notifications.Open ? PanelPage.Notifications : board.GitHub.Open ? PanelPage.GitHub :
+        board.Usage.Open ? PanelPage.Usage : board.Monitor.Open ? PanelPage.System :
+        board.Taskbar.Open ? PanelPage.Taskbar : CardDetails ? PanelPage.Card : PanelPage.Board;
 
     private sealed record ResizeDrag(Thumb Grip, DisplayArea Display, DockEdge Edge, ResizeEdge Handle,
         PixelRect Start, PixelPoint Origin)
@@ -249,7 +268,7 @@ public partial class HubWindow : Window
 
     private void PointerTick(object? sender, EventArgs e)
     {
-        if (closing || moving || resize is not null || themeDialogOpen || !board.IsDocked || board.Document.Placement.Pinned ||
+        if (closing || moving || resize is not null || themeDialogOpen || actionMenu?.IsOpen == true || !board.IsDocked || board.Document.Placement.Pinned ||
             display is null || !NativeWindow.TryCursor(out var cursor))
             return;
         if (!IsVisible)
@@ -408,33 +427,12 @@ public partial class HubWindow : Window
 
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
-        if (e.Key == Key.Escape && resize is null && board.Taskbar.Open)
+        if (e.Key == Key.Escape && resize is null && CurrentPage != PanelPage.Board)
         {
-            if (board.Taskbar.Selected is not null) board.Taskbar.Selected = null;
-            else { board.Taskbar.Open = false; RefreshVisibleCards(); }
+            if (board.Taskbar.Open && board.Taskbar.Selected is not null) board.Taskbar.Selected = null;
+            else ShowPage(PanelPage.Board, null);
             e.Handled = true;
-        }
-        if (e.Key == Key.Escape && resize is null && board.GitHub.Open)
-        {
-            board.GitHub.Open = false;
-            RefreshVisibleCards();
-            e.Handled = true;
-        }
-        if (e.Key == Key.Escape && resize is null && board.Usage.Open)
-        {
-            board.Usage.Open = false;
-            RefreshVisibleCards();
-            e.Handled = true;
-        }
-        if (e.Key == Key.Escape && resize is null && board.Monitor.Open)
-        {
-            board.Monitor.Open = false;
-            e.Handled = true;
-        }
-        if (e.Key == Key.Escape && resize is null && board.Notifications.Open)
-        {
-            board.Notifications.Open = false;
-            e.Handled = true;
+            return;
         }
         if (e.Key == Key.Escape && resize is { } drag)
         {
@@ -557,32 +555,204 @@ public partial class HubWindow : Window
     private void CardBringIntoView(object sender, RequestBringIntoViewEventArgs e)
     {
         // Preserve the drop location while the mouse selects a partially visible card.
-        if (board.Horizontal && Mouse.LeftButton == MouseButtonState.Pressed)
+        if (restoringCardFocus || (board.Horizontal && Mouse.LeftButton == MouseButtonState.Pressed))
             e.Handled = true;
     }
 
+    private static T? Ancestor<T>(DependencyObject? element) where T : DependencyObject
+    {
+        for (DependencyObject? p = element; p is not null;)
+        {
+            if (p is T match) return match;
+            p = p is Visual or System.Windows.Media.Media3D.Visual3D
+                ? VisualTreeHelper.GetParent(p) : LogicalTreeHelper.GetParent(p);
+        }
+        return null;
+    }
+
+    private void CardPointerDown(object sender, MouseButtonEventArgs e)
+    {
+        cardGesture.Clear();
+        if (sender is ListBoxItem item && item.Content is HubCard &&
+            Ancestor<ButtonBase>(e.OriginalSource as DependencyObject) is null)
+            cardGesture.Arm(item, e.GetPosition(this));
+    }
+
+    private void CardPointerMove(object sender, MouseEventArgs e) =>
+        cardGesture.Move(e.GetPosition(this), e.LeftButton == MouseButtonState.Pressed,
+            SystemParameters.MinimumHorizontalDragDistance, SystemParameters.MinimumVerticalDragDistance);
+
+    private void CardPointerUp(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is ListBoxItem item && cardGesture.Release(item, e.GetPosition(this),
+                SystemParameters.MinimumHorizontalDragDistance, SystemParameters.MinimumVerticalDragDistance) &&
+            item.Content is HubCard card && Ancestor<ButtonBase>(e.OriginalSource as DependencyObject) is null)
+        {
+            OpenCard(card, item);
+            e.Handled = true;
+        }
+    }
+
+    private void CardKeyboard(object sender, KeyEventArgs e)
+    {
+        if (sender is not ListBoxItem { Content: HubCard card } item ||
+            Ancestor<ButtonBase>(e.OriginalSource as DependencyObject) is not null) return;
+        if (e.Key == Key.Enter) { OpenCard(card, item); e.Handled = true; }
+        else if (e.Key == Key.Apps || (e.Key == Key.F10 && Keyboard.Modifiers == ModifierKeys.Shift))
+        { ShowCardMenu(card, item); e.Handled = true; }
+    }
+
+    private void CardContext(object sender, MouseButtonEventArgs e)
+    {
+        cardGesture.Clear();
+        if (sender is not ListBoxItem { Content: HubCard card } item) return;
+        ShowCardMenu(card, item);
+        e.Handled = true;
+    }
+
+    internal void ShowCardMenu(HubCard card, ListBoxItem item)
+    {
+        item.IsSelected = true;
+        var actions = new List<(string Label, Action Run)> { ("打开", () => OpenCard(card, item)) };
+        if (card.Kind == CardKind.Notifications && board.Notifications.Rows.FirstOrDefault(row => row.Key == card.Id) is { } sourceRow)
+        {
+            if (sourceRow.HasUnread) actions.Add(("设为已读", () => board.Notifications.MarkRead(sourceRow)));
+            actions.Add(("静音 1 小时", () => board.Notifications.SetRule(sourceRow, TimeSpan.FromHours(1))));
+        }
+        ShowActionMenu(item, actions);
+    }
+
+    private void ActionRowContext(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not Button button) return;
+        (string Label, Action Run)? action = button.DataContext switch
+        {
+            GitHubThread item => ("打开原页面", () => board.GitHub.OpenOriginal(item)),
+            DeskApp app => (app.Windows.Length == 1 ? "切换到窗口" : "查看窗口", () => board.Taskbar.Choose(app)),
+            DeskWindow window => ("切换到窗口", () => board.Taskbar.SwitchTo(window)),
+            _ => null
+        };
+        if (action is not { } entry) return;
+        ShowActionMenu(button, [entry]);
+        e.Handled = true;
+    }
+
+    private void ShowActionMenu(FrameworkElement target, IEnumerable<(string Label, Action Run)> actions)
+    {
+        if (actionMenu is not null) actionMenu.IsOpen = false;
+        var menu = new ContextMenu { PlacementTarget = target, Placement = PlacementMode.Bottom };
+        menu.SetResourceReference(BackgroundProperty, "Surface");
+        menu.SetResourceReference(ForegroundProperty, "Ink");
+        foreach (var (label, run) in actions)
+        {
+            var item = new MenuItem { Header = label };
+            item.SetResourceReference(ForegroundProperty, "Ink");
+            item.Click += (_, _) => run();
+            menu.Items.Add(item);
+        }
+        restoringCardFocus = true;
+        try { target.Focus(); }
+        finally { restoringCardFocus = false; }
+        menu.Closed += (_, _) => { if (ReferenceEquals(actionMenu, menu)) actionMenu = null; };
+        actionMenu = menu;
+        menu.IsOpen = true;
+    }
+
+    internal void OpenCard(HubCard card, FrameworkElement item)
+    {
+        if (card.OpenUri is { IsAbsoluteUri: true } uri && uri.Scheme == Uri.UriSchemeHttps)
+        {
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true }); }
+            catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception)
+            { DetailCard = card with { Summary = "无法打开链接，请检查默认浏览器。" }; ShowPage(PanelPage.Card, item); }
+            return;
+        }
+
+        var page = card.Kind switch
+        {
+            CardKind.Notifications => PanelPage.Notifications, CardKind.GitHub => PanelPage.GitHub,
+            CardKind.Usage => PanelPage.Usage, CardKind.System => PanelPage.System, _ => PanelPage.Card
+        };
+        if (page == PanelPage.Card) DetailCard = card;
+        ShowPage(page, item);
+        if (page == PanelPage.Notifications && card.Id != "notifications")
+            Dispatcher.BeginInvoke(() => FindInVisualTree<FrameworkElement>(this, x => x.Tag is AppRow row && row.Key == card.Id)?.BringIntoView(),
+                DispatcherPriority.Loaded);
+    }
+
+    private static T? FindInVisualTree<T>(DependencyObject parent, Func<T, bool> match) where T : DependencyObject
+    {
+        if (parent is T element && match(element)) return element;
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); ++i)
+            if (FindInVisualTree(VisualTreeHelper.GetChild(parent, i), match) is { } found) return found;
+        return null;
+    }
+
+    private void TogglePage(PanelPage page, object sender) =>
+        ShowPage(CurrentPage == page ? PanelPage.Board : page, sender as FrameworkElement);
+
+    private void ShowPage(PanelPage page, FrameworkElement? anchor)
+    {
+        if (CurrentPage == PanelPage.Board && page != PanelPage.Board)
+        {
+            var row = Ancestor<ScrollViewer>(anchor);
+            boardReturn = new(anchor, row, row?.HorizontalOffset ?? 0, BoardScroll.HorizontalOffset, BoardScroll.VerticalOffset);
+        }
+        board.Notifications.Open = page == PanelPage.Notifications;
+        board.GitHub.Open = page == PanelPage.GitHub;
+        board.Usage.Open = page == PanelPage.Usage;
+        board.Monitor.Open = page == PanelPage.System;
+        board.Taskbar.Open = page == PanelPage.Taskbar;
+        CardDetails = page == PanelPage.Card;
+        if (!CardDetails) DetailCard = null;
+        if (page == PanelPage.Board && boardReturn is { } previous)
+        {
+            boardReturn = null;
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (CurrentPage != PanelPage.Board || closing) return;
+                restoringCardFocus = true;
+                try
+                {
+                    if (previous.Focus is { IsVisible: true } focus) focus.Focus();
+                    BoardScroll.ScrollToHorizontalOffset(previous.X);
+                    BoardScroll.ScrollToVerticalOffset(previous.Y);
+                    previous.Row?.ScrollToHorizontalOffset(previous.RowX);
+                }
+                finally { restoringCardFocus = false; }
+            }, DispatcherPriority.Loaded);
+        }
+        else if (page != PanelPage.Board)
+        {
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (CurrentPage != page || closing) return;
+                FindInVisualTree<Button>(this, b => b.IsVisible &&
+                    b.Content is string label && (label == "返回卡片" || label == "返回面板"))?.Focus();
+            }, DispatcherPriority.Loaded);
+        }
+        RefreshVisibleCards();
+    }
+
+    private void GenericBackClick(object sender, RoutedEventArgs e) => ShowPage(PanelPage.Board, null);
+
     private void RefreshVisibleCards()
     {
-        if (closing || !IsVisible) return;
+        if (closing || source is null || !IsVisible) return;
         if (board.Taskbar.Open)
         {
             board.Taskbar.Refresh();
             return;
         }
         _ = board.GitHub.RefreshAsync(false, windowLifetime.Token);
-        if (board.Notifications.Open || board.GitHub.Open) return;
+        if (board.Notifications.Open || board.GitHub.Open || CardDetails) return;
         if (!board.Monitor.Open)
             _ = board.Usage.RefreshAsync(false, windowLifetime.Token);
         if (!board.Usage.Open)
             RefreshSystem();
     }
 
-    private void GitHubClick(object sender, RoutedEventArgs e)
-    {
-        board.Notifications.Open = false;
-        board.GitHub.Open = !board.GitHub.Open;
-        RefreshVisibleCards();
-    }
+    private void GitHubClick(object sender, RoutedEventArgs e) => TogglePage(PanelPage.GitHub, sender);
 
     private async void ReadGitHub(object sender, RoutedEventArgs e) =>
         await board.GitHub.RefreshAsync(true, windowLifetime.Token);
@@ -594,18 +764,14 @@ public partial class HubWindow : Window
             board.GitHub.OpenOriginal(item);
     }
 
-    private void UsageClick(object sender, RoutedEventArgs e)
-    {
-        board.Usage.Open = !board.Usage.Open;
-        RefreshVisibleCards();
-    }
+    private void UsageClick(object sender, RoutedEventArgs e) => TogglePage(PanelPage.Usage, sender);
 
     private async void RefreshUsageClick(object sender, RoutedEventArgs e) =>
         await board.Usage.RefreshAsync(true, windowLifetime.Token);
 
     private async void RefreshSystem()
     {
-        if (closing || sampling || !IsVisible || board.Monitor.Paused || board.Notifications.Open)
+        if (closing || sampling || !IsVisible || board.Monitor.Paused || board.Notifications.Open || CardDetails)
             return;
         sampling = true;
         bool details = board.Monitor.Open;
@@ -631,15 +797,7 @@ public partial class HubWindow : Window
     private void SystemSizeChanged(object sender, SizeChangedEventArgs e) =>
         SystemDetails.Visibility = e.NewSize.Height >= 166 ? Visibility.Visible : Visibility.Collapsed;
 
-    private void TaskbarClick(object sender, RoutedEventArgs e)
-    {
-        board.Notifications.Open = false;
-        board.GitHub.Open = false;
-        board.Usage.Open = false;
-        board.Monitor.Open = false;
-        board.Taskbar.Open = !board.Taskbar.Open;
-        RefreshVisibleCards();
-    }
+    private void TaskbarClick(object sender, RoutedEventArgs e) => TogglePage(PanelPage.Taskbar, sender);
 
     private void TaskbarAppsClick(object sender, RoutedEventArgs e) => board.Taskbar.Selected = null;
 
@@ -653,11 +811,7 @@ public partial class HubWindow : Window
         if (sender is Button { DataContext: DeskWindow window }) board.Taskbar.SwitchTo(window);
     }
 
-    private void SystemClick(object sender, RoutedEventArgs e)
-    {
-        board.Monitor.Open = !board.Monitor.Open;
-        RefreshVisibleCards();
-    }
+    private void SystemClick(object sender, RoutedEventArgs e) => TogglePage(PanelPage.System, sender);
 
     private void PauseClick(object sender, RoutedEventArgs e)
     {
@@ -665,15 +819,8 @@ public partial class HubWindow : Window
         if (!board.Monitor.Paused) RefreshSystem();
     }
 
-    private void NotificationClick(object sender, RoutedEventArgs e)
-    {
-        board.Taskbar.Open = false;
-        board.GitHub.Open = false;
-        board.Usage.Open = false;
-        board.Monitor.Open = false;
-        board.Notifications.Open = !board.Notifications.Open;
-        RefreshVisibleCards();
-    }
+    private void NotificationClick(object sender, RoutedEventArgs e) => TogglePage(PanelPage.Notifications, sender);
+
     private async void ToggleListener(object sender, RoutedEventArgs e)
     {
         if (board.Notifications.Enabled)

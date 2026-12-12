@@ -159,6 +159,11 @@
         </Style>
         <Style x:Key="CardItem" TargetType="ListBoxItem">
             <EventSetter Event="RequestBringIntoView" Handler="CardBringIntoView" />
+            <EventSetter Event="PreviewMouseLeftButtonDown" Handler="CardPointerDown" HandledEventsToo="True" />
+            <EventSetter Event="PreviewMouseMove" Handler="CardPointerMove" HandledEventsToo="True" />
+            <EventSetter Event="PreviewMouseLeftButtonUp" Handler="CardPointerUp" HandledEventsToo="True" />
+            <EventSetter Event="PreviewMouseRightButtonUp" Handler="CardContext" HandledEventsToo="True" />
+            <EventSetter Event="PreviewKeyDown" Handler="CardKeyboard" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             <Setter Property="AutomationProperties.Name" Value="{Binding Title}" />
             <Setter Property="Padding" Value="0" />
@@ -169,6 +174,9 @@
                             <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" />
                         </Border>
                         <ControlTemplate.Triggers>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="FocusBorder" Property="BorderBrush" Value="{DynamicResource Line}" />
+                            </Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True">
                                 <Setter TargetName="FocusBorder" Property="BorderBrush" Value="{DynamicResource Accent}" />
                             </Trigger>
@@ -272,6 +280,9 @@
                                 <Setter Property="Visibility" Value="Collapsed" />
                             </DataTrigger>
                             <DataTrigger Binding="{Binding Taskbar.Open}" Value="True">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding CardDetails, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
                                 <Setter Property="Visibility" Value="Collapsed" />
                             </DataTrigger>
                         </Style.Triggers>
@@ -397,7 +408,7 @@
                             <ItemsControl ItemsSource="{Binding Rows}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Border Padding="10,8" Margin="0,0,0,6" CornerRadius="8" Background="{DynamicResource Surface}">
+                                        <Border Tag="{Binding}" Padding="10,8" Margin="0,0,0,6" CornerRadius="8" Background="{DynamicResource Surface}">
                                             <StackPanel>
                                                 <DockPanel>
                                                     <TextBlock DockPanel.Dock="Right" Text="{Binding Status}" Style="{StaticResource StatusText}" />
@@ -478,7 +489,7 @@
                                             <ItemsControl ItemsSource="{Binding Entries}">
                                                 <ItemsControl.ItemTemplate>
                                                     <DataTemplate>
-                                                        <Button HorizontalAlignment="Stretch" Margin="0,6,0,0" Click="OpenGitHub"
+                                                        <Button HorizontalAlignment="Stretch" Margin="0,6,0,0" Click="OpenGitHub" PreviewMouseRightButtonUp="ActionRowContext"
                                                                 ToolTip="{Binding Link}" AutomationProperties.Name="{Binding Reference}">
                                                             <Button.Template>
                                                                 <ControlTemplate TargetType="Button">
@@ -746,7 +757,7 @@
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Button Click="TaskbarAppClick" HorizontalContentAlignment="Stretch" Width="205"
+                                    <Button Click="TaskbarAppClick" PreviewMouseRightButtonUp="ActionRowContext" HorizontalContentAlignment="Stretch" Width="205"
                                             ToolTip="{Binding Name}" AutomationProperties.Name="{Binding Name}"
                                             Padding="8,7" Margin="0,0,6,6">
                                         <Grid Width="185">
@@ -803,7 +814,7 @@
                             <ItemsControl x:Name="TaskbarWindows" ItemsSource="{Binding Windows}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Button Click="TaskbarWindowClick" Margin="0,0,0,5" Padding="8,5"
+                                        <Button Click="TaskbarWindowClick" PreviewMouseRightButtonUp="ActionRowContext" Margin="0,0,0,5" Padding="8,5"
                                                 ToolTip="{Binding Title}" AutomationProperties.Name="{Binding Title}">
                                             <StackPanel>
                                                 <TextBlock Text="{Binding Title}" TextWrapping="Wrap" MaxHeight="38" TextTrimming="CharacterEllipsis" />
@@ -816,6 +827,30 @@
                         </StackPanel>
                     </Grid>
                 </ScrollViewer>
+            </Grid>
+            <Grid Grid.Row="1" Margin="13,3,13,5"
+                  Visibility="{Binding CardDetails, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource VisibleIf}}">
+                <DockPanel DataContext="{Binding DetailCard, RelativeSource={RelativeSource AncestorType=Window}}">
+                    <DockPanel DockPanel.Dock="Top" Margin="0,1,0,8">
+                        <Button DockPanel.Dock="Right" Content="返回卡片" Click="GenericBackClick" FontSize="11" Padding="7,2" />
+                        <TextBlock Text="{Binding Title}" FontSize="16" FontWeight="SemiBold" />
+                    </DockPanel>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <TextBlock Text="{Binding Summary}" Margin="0,0,0,8" />
+                            <ItemsControl ItemsSource="{Binding Lines}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Margin="0,0,0,7">
+                                            <TextBlock Text="{Binding Label}" Style="{StaticResource StatusText}" />
+                                            <TextBlock Text="{Binding Value}" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </ScrollViewer>
+                </DockPanel>
             </Grid>
             <DockPanel Grid.Row="2" Margin="12,3,12,7">
                 <Button DockPanel.Dock="Right" Content="配色" ToolTip="主题模式与强调色"
