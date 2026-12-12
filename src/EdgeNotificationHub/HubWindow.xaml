@@ -243,6 +243,8 @@
                 <Button DockPanel.Dock="Right" Content="{Binding Notifications.Badge}" Click="NotificationClick"
                         ToolTip="查看通知和管理来源" Foreground="{DynamicResource Accent}"
                         Padding="8,4" Margin="0,0,6,0" VerticalAlignment="Center" />
+                <Button DockPanel.Dock="Right" Content="窗口" Click="TaskbarClick" ToolTip="打开正在运行的应用与窗口"
+                        Margin="0,0,6,0" Padding="7,4" VerticalAlignment="Center" />
                 <Border x:Name="Grip" Background="Transparent" Cursor="SizeAll" Padding="1,0,8,0"
                         ToolTip="拖动标题到显示器边缘" AutomationProperties.Name="面板拖动区"
                         MouseLeftButtonDown="GripPressed">
@@ -267,6 +269,9 @@
                                 <Setter Property="Visibility" Value="Collapsed" />
                             </DataTrigger>
                             <DataTrigger Binding="{Binding GitHub.Open}" Value="True">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Taskbar.Open}" Value="True">
                                 <Setter Property="Visibility" Value="Collapsed" />
                             </DataTrigger>
                         </Style.Triggers>
@@ -709,6 +714,108 @@
                 </ListBox>
                 <TextBlock Grid.Row="4" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"
                            Style="{StaticResource StatusText}" Text="{Binding Empty}" />
+            </Grid>
+            <Grid Grid.Row="1" Margin="13,3,13,5" DataContext="{Binding Taskbar}"
+                  Visibility="{Binding Open, Converter={StaticResource VisibleIf}}">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <DockPanel LastChildFill="True" Margin="0,1,0,8">
+                    <Button DockPanel.Dock="Right" Content="返回面板" Click="TaskbarClick" FontSize="11" Padding="7,2" />
+                    <StackPanel>
+                        <TextBlock Text="正在运行" FontSize="16" FontWeight="SemiBold" />
+                        <TextBlock Text="{Binding Status}" Style="{StaticResource StatusText}" />
+                    </StackPanel>
+                </DockPanel>
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <Grid>
+                        <ItemsControl x:Name="TaskbarApps" ItemsSource="{Binding Apps}">
+                            <ItemsControl.Style>
+                                <Style TargetType="ItemsControl">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Selected}" Value="{x:Null}">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ItemsControl.Style>
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Click="TaskbarAppClick" HorizontalContentAlignment="Stretch" Width="205"
+                                            ToolTip="{Binding Name}" AutomationProperties.Name="{Binding Name}"
+                                            Padding="8,7" Margin="0,0,6,6">
+                                        <Grid Width="185">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Width="27" Height="27" CornerRadius="6" Background="{DynamicResource Surface}"
+                                                    BorderBrush="{DynamicResource Line}" BorderThickness="1" Margin="0,0,7,0">
+                                                <Grid>
+                                                    <Image Source="{Binding Icon}" Width="19" Height="19" />
+                                                    <TextBlock Text="{Binding Badge}" Foreground="{DynamicResource Accent}"
+                                                               FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding Icon}" Value="{x:Null}">
+                                                                        <Setter Property="Visibility" Value="Visible" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                </Grid>
+                                            </Border>
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Text="{Binding Status}" Style="{StaticResource StatusText}" FontSize="10" />
+                                            </StackPanel>
+                                            <TextBlock Grid.Column="2" Text="{Binding Action}" Margin="4,0,0,0" VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource Accent}" FontSize="11" />
+                                        </Grid>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <StackPanel DataContext="{Binding Selected}">
+                            <StackPanel.Style>
+                                <Style TargetType="StackPanel">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding}" Value="{x:Null}">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </StackPanel.Style>
+                            <DockPanel Margin="0,0,0,6">
+                                <Button DockPanel.Dock="Left" Content="‹ 所有应用" Click="TaskbarAppsClick" Padding="7,2" Margin="0,0,8,0" />
+                                <TextBlock Text="{Binding Name}" VerticalAlignment="Center" FontWeight="SemiBold"
+                                           TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                            </DockPanel>
+                            <ItemsControl x:Name="TaskbarWindows" ItemsSource="{Binding Windows}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Click="TaskbarWindowClick" Margin="0,0,0,5" Padding="8,5"
+                                                ToolTip="{Binding Title}" AutomationProperties.Name="{Binding Title}">
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Title}" TextWrapping="Wrap" MaxHeight="38" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Text="{Binding State}" Style="{StaticResource StatusText}" FontSize="11" />
+                                            </StackPanel>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Grid>
+                </ScrollViewer>
             </Grid>
             <DockPanel Grid.Row="2" Margin="12,3,12,7">
                 <Button DockPanel.Dock="Right" Content="配色" ToolTip="主题模式与强调色"

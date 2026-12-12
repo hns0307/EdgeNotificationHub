@@ -15,6 +15,7 @@ internal sealed partial class BoardViewModel : ObservableObject
     public NotificationCenter Notifications { get; }
     public GitHubViewModel GitHub { get; }
     public SystemMonitorViewModel Monitor { get; } = new();
+    public TaskbarViewModel Taskbar { get; } = new();
     public UsageViewModel Usage { get; } = new(new CodexUsageSource(), TimeProvider.System);
 
     public ObservableCollection<SectionViewModel> Sections { get; }
