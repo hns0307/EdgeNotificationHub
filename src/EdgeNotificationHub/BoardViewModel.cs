@@ -1,0 +1,201 @@
+using System.Collections.ObjectModel;
+using System.IO;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Microsoft.Data.Sqlite;
+
+namespace EdgeNotificationHub;
+
+internal sealed partial class BoardViewModel : ObservableObject
+{
+    private readonly LayoutStore store;
+    private readonly Dictionary<string, HubCard> cards;
+    private bool narrow;
+    internal LayoutDocument Document { get; }
+    public NotificationCenter Notifications { get; }
+    public SystemMonitorViewModel Monitor { get; } = new();
+    public UsageViewModel Usage { get; } = new(new CodexUsageSource(), TimeProvider.System);
+
+    public ObservableCollection<SectionViewModel> Sections { get; }
+    public string[] LayoutLabels { get; } = ["自动", "横排", "竖排"];
+
+    [ObservableProperty] private int layoutIndex;
+    [ObservableProperty] private bool horizontal;
+    [ObservableProperty] private bool isBar;
+    [ObservableProperty] private string dockStatus = "浮动";
+    [ObservableProperty] private bool isDocked;
+    [ObservableProperty] private string pinLabel = "固定";
+    [ObservableProperty] private string hotkeyText = "";
+    [ObservableProperty] private string hotkeyStatus = "";
+    [ObservableProperty] private string storageError = "";
+    [ObservableProperty] private bool hotkeyEditorOpen;
+
+    internal BoardViewModel(LayoutDocument document, LayoutStore store, IEnumerable<HubCard> cards,
+        IToastReader? reader = null, TimeProvider? clock = null)
+    {
+        this.store = store;
+        this.cards = cards.ToDictionary(card => card.Id, StringComparer.Ordinal);
+        // Live values bind independently of the stable drag item.
+        this.cards["system"] = new("system", CardKind.System, "系统", "系统状态", "", []);
+        this.cards["quota"] = new("quota", CardKind.Usage, "额度", "Codex 额度", "", []);
+        Document = document;
+        layoutIndex = (int)document.Mode;
+        horizontal = document.Mode != LayoutMode.Vertical;
+        hotkeyText = document.Hotkey.ToString();
+        Sections = new(document.Sections.Select(section => new SectionViewModel(section, this)));
+        Notifications = new NotificationCenter(this, reader, clock);
+        RefreshSections();
+    }
+
+    [RelayCommand]
+    private void AddSection()
+    {
+        var section = new SectionLayout();
+        Document.Sections.Add(section);
+        Sections.Add(new SectionViewModel(section, this));
+        Save();
+    }
+
+    [RelayCommand]
+    private void DeleteSection(SectionViewModel? section)
+    {
+        if (section is null || !Sections.Contains(section))
+            return;
+        Document.RemoveSection(section.Model);
+        Sections.Remove(section);
+        if (Sections.Count == 0)
+            Sections.Add(new SectionViewModel(Document.Sections[0], this));
+        RefreshSections();
+        Save();
+    }
+
+    internal void MoveCard(SectionViewModel source, SectionViewModel target, HubCard card, int index)
+    {
+        // Empty or muted sources retain their slots but have no visible ListBox item.
+        var order = target.Model.Order(Horizontal);
+        int slot = index < target.Cards.Count ? order.IndexOf(target.Cards[index].Id) : order.Count;
+        Document.MoveCard(source.Model, target.Model, card.Id, slot, Horizontal);
+        source.Refresh(cards, Horizontal);
+        if (source != target)
+            target.Refresh(cards, Horizontal);
+        Save();
+    }
+
+    internal SectionViewModel? SourceOf(HubCard card) => Sections.FirstOrDefault(section => section.Cards.Contains(card));
+
+    internal void ReplaceNotifications(IEnumerable<HubCard> snapshot)
+    {
+        foreach (var id in cards.Values.Where(c => c.Kind == CardKind.Notifications).Select(c => c.Id).ToArray())
+            cards.Remove(id);
+
+        // The stage-one notification tile becomes an insertion point in both saved orders.
+        var home = Document.Sections.FirstOrDefault(s => s.Horizontal.Contains("notifications")) ?? Document.Sections[0];
+        bool added = false;
+        foreach (var card in snapshot)
+        {
+            cards.Add(card.Id, card);
+            if (Document.Sections.Any(s => s.Horizontal.Contains(card.Id)))
+                continue;
+            foreach (var order in new[] { home.Horizontal, home.Vertical })
+            {
+                int anchor = order.IndexOf("notifications");
+                order.Insert(anchor < 0 ? order.Count : anchor, card.Id);
+            }
+            added = true;
+        }
+        RefreshSections();
+        if (added)
+            Save();
+    }
+
+    internal void UpdatePlacement(bool compactFloating)
+    {
+        var placement = Document.Placement;
+        IsBar = DockGeometry.IsBar(placement.Edge);
+        narrow = DockGeometry.IsSide(placement.Edge) || (placement.Edge == DockEdge.None && compactFloating);
+        IsDocked = placement.Edge != DockEdge.None;
+        PinLabel = placement.Pinned ? "取消固定" : "固定";
+        DockStatus = placement.Edge switch
+        {
+            DockEdge.Left => "左侧贴边",
+            DockEdge.Top => "顶部贴边",
+            DockEdge.Right => "右侧贴边",
+            DockEdge.Bottom => "底部贴边",
+            _ => "浮动"
+        };
+        if (IsDocked && placement.Pinned)
+            DockStatus += " · 已固定";
+        ApplyOrientation();
+    }
+
+    partial void OnLayoutIndexChanged(int value)
+    {
+        if (value is < 0 or > 2)
+            return;
+        Document.Mode = (LayoutMode)value;
+        ApplyOrientation();
+        Save();
+    }
+
+    internal void Save()
+    {
+        try
+        {
+            store.Save(Document);
+            StorageError = "";
+        }
+        catch (Exception error) when (error is SqliteException or IOException or UnauthorizedAccessException)
+        {
+            StorageError = $"布局未保存。{error.Message}";
+        }
+    }
+
+    private void ApplyOrientation()
+    {
+        bool next = Document.Mode == LayoutMode.Horizontal || (Document.Mode == LayoutMode.Auto && !narrow);
+        if (Horizontal == next)
+            return;
+        Horizontal = next;
+        RefreshSections();
+    }
+
+    private void RefreshSections()
+    {
+        foreach (var section in Sections)
+            section.Refresh(cards, Horizontal);
+    }
+}
+
+internal sealed partial class SectionViewModel(SectionLayout model, BoardViewModel board) : ObservableObject
+{
+    internal SectionLayout Model { get; } = model;
+    public BoardViewModel Board { get; } = board;
+    public ObservableCollection<HubCard> Cards { get; } = [];
+    public string Name
+    {
+        get => Model.Name;
+        set
+        {
+            string name = string.IsNullOrWhiteSpace(value) ? "未命名分区" : value.Trim();
+            if (SetProperty(Model.Name, name, next => Model.Name = next))
+                Board.Save();
+        }
+    }
+
+    internal void Refresh(IReadOnlyDictionary<string, HubCard> available, bool horizontal)
+    {
+        int index = 0;
+        foreach (string id in Model.Order(horizontal))
+        {
+            if (!available.TryGetValue(id, out var card))
+                continue;
+            if (index == Cards.Count)
+                Cards.Add(card);
+            else if (Cards[index] != card)
+                Cards[index] = card;
+            index++;
+        }
+        while (Cards.Count > index)
+            Cards.RemoveAt(Cards.Count - 1);
+    }
+}

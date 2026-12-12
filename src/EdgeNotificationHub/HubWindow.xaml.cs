@@ -1,0 +1,580 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Data;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Threading;
+
+namespace EdgeNotificationHub;
+
+public partial class HubWindow : Window
+{
+    private readonly BoardViewModel board;
+    private readonly DispatcherTimer pointerTimer;
+    private readonly DispatcherTimer notificationTimer = new() { Interval = TimeSpan.FromSeconds(5) };
+    private readonly DispatcherTimer systemTimer = new() { Interval = TimeSpan.FromSeconds(2) };
+    private readonly SystemSampler sampler = new();
+    private readonly CancellationTokenSource windowLifetime = new();
+    private bool sampling;
+    private HwndSource? source;
+    private GlobalHotkey? hotkey;
+    private EdgeStrip? strip;
+    private IReadOnlyList<DisplayArea> displays = [];
+    private DisplayArea? display;
+    private ResizeDrag? resize;
+    private bool moving;
+    private bool updateQueued;
+    private bool closing;
+    private long? pointerLeftAt;
+    private long keepOpenUntil;
+
+    private sealed record ResizeDrag(Thumb Grip, DisplayArea Display, DockEdge Edge, ResizeEdge Handle,
+        PixelRect Start, PixelPoint Origin)
+    {
+        internal PixelRect Preview { get; set; } = Start;
+    }
+
+    internal HubWindow(BoardViewModel board)
+    {
+        this.board = board;
+        InitializeComponent();
+        DataContext = board;
+        pointerTimer = new DispatcherTimer(DispatcherPriority.Input)
+        {
+            Interval = TimeSpan.FromMilliseconds(65)
+        };
+        pointerTimer.Tick += PointerTick;
+        notificationTimer.Tick += async (_, _) => await board.Notifications.TickAsync();
+        systemTimer.Tick += (_, _) => RefreshVisibleCards();
+        IsVisibleChanged += (_, _) =>
+        {
+            if (IsVisible && !closing)
+            {
+                systemTimer.Start();
+                RefreshVisibleCards();
+            }
+            else systemTimer.Stop();
+        };
+    }
+
+    internal void Start()
+    {
+        nint handle = new WindowInteropHelper(this).EnsureHandle();
+        source = HwndSource.FromHwnd(handle);
+        source.AddHook(WindowMessage);
+        hotkey = new GlobalHotkey(handle);
+        bool registered = hotkey.TryChange(board.Document.Hotkey, out string? error);
+        board.HotkeyEditorOpen = !registered;
+        board.HotkeyStatus = error ?? $"全局呼出  {board.Document.Hotkey}";
+        RefreshDisplays();
+        if (board.IsDocked && !board.Document.Placement.Pinned && registered)
+            Collapse();
+        else
+            Reveal(activate: false, graceMilliseconds: registered ? 650 : 8000);
+        pointerTimer.Start();
+        notificationTimer.Start();
+    }
+
+    private nint WindowMessage(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
+    {
+        if (message == NativeWindow.WmHotkey && hotkey?.Matches(wParam) == true)
+        {
+            Dispatcher.BeginInvoke(() => Reveal(activate: true, graceMilliseconds: 2800));
+            handled = true;
+        }
+        else if (message is NativeWindow.WmDpiChanged or NativeWindow.WmDisplayChange ||
+                 (message == NativeWindow.WmSettingChange && wParam is 0 or 47))
+        {
+            if (!updateQueued && !closing)
+            {
+                updateQueued = true;
+                Dispatcher.BeginInvoke(() =>
+                {
+                    updateQueued = false;
+                    if (!moving && !closing)
+                    {
+                        RefreshDisplays();
+                        if (resize is { } drag && drag.Display != display)
+                            drag.Grip.CancelDrag();
+                        UpdateGeometry();
+                    }
+                }, DispatcherPriority.Loaded);
+            }
+        }
+        return 0;
+    }
+
+    private void RefreshDisplays()
+    {
+        displays = NativeWindow.Displays();
+        if (displays.Count > 0)
+        {
+            display = DockGeometry.Resolve(displays, board.Document.Placement.Monitor);
+            var bounds = ExpandedBounds(display);
+            board.UpdatePlacement(bounds.Width < display.Pixels(500));
+            ConfigureResizeGrips(board.Document.Placement.Edge);
+        }
+    }
+
+    private PixelRect ExpandedBounds(DisplayArea target)
+    {
+        var placement = board.Document.Placement;
+        return DockGeometry.Expanded(target, placement, board.Document.Sizes.For(placement.Edge));
+    }
+
+    private PixelRect StripBounds(DisplayArea target)
+    {
+        var placement = board.Document.Placement;
+        return DockGeometry.Strip(target, placement, board.Document.Sizes.For(placement.Edge));
+    }
+
+    private void UpdateGeometry()
+    {
+        if (display is null || source is null)
+            return;
+        if (IsVisible && resize is null)
+            NativeWindow.Place(source.Handle, ExpandedBounds(display), board.IsDocked);
+        if (strip?.IsVisible == true)
+            strip.Place(StripBounds(display));
+    }
+
+    private void Reveal(bool activate, int graceMilliseconds)
+    {
+        if (closing || moving || resize is not null)
+            return;
+
+        pointerLeftAt = null;
+        keepOpenUntil = Environment.TickCount64 + graceMilliseconds;
+        if (!IsVisible)
+        {
+            if (display is not null && source is not null)
+                NativeWindow.Place(source.Handle, ExpandedBounds(display), board.IsDocked);
+            Show();
+        }
+        strip?.Hide();
+        UpdateGeometry();
+        if (activate)
+            Activate();
+    }
+
+    private void Collapse()
+    {
+        if (display is null)
+            return;
+        if (strip is null)
+        {
+            strip = new EdgeStrip();
+            strip.MouseEnter += (_, _) => Reveal(activate: false, graceMilliseconds: 0);
+        }
+        var bounds = StripBounds(display);
+        strip.ShowAt(bounds);
+        Hide();
+        pointerLeftAt = null;
+    }
+
+    private void PointerTick(object? sender, EventArgs e)
+    {
+        if (closing || moving || resize is not null || !board.IsDocked || board.Document.Placement.Pinned ||
+            display is null || !NativeWindow.TryCursor(out var cursor))
+            return;
+        if (!IsVisible)
+        {
+            if (StripBounds(display).Contains(cursor))
+                Reveal(activate: false, graceMilliseconds: 0);
+            return;
+        }
+
+        long now = Environment.TickCount64;
+        if (now < keepOpenUntil || board.Notifications.Busy || ExpandedBounds(display).Contains(cursor) ||
+            IsMouseCaptureWithin || NativeWindow.LeftButtonDown)
+        {
+            pointerLeftAt = null;
+            return;
+        }
+        pointerLeftAt ??= now;
+        if (now - pointerLeftAt >= 650)
+            Collapse();
+    }
+
+    private void GripPressed(object sender, MouseButtonEventArgs e)
+    {
+        if (source is null || resize is not null || e.LeftButton != MouseButtonState.Pressed ||
+            !NativeWindow.TryBounds(source.Handle, out var before))
+            return;
+
+        e.Handled = true;
+        moving = true;
+        try
+        {
+            DragMove();
+        }
+        finally
+        {
+            moving = false;
+        }
+        if (closing || !NativeWindow.TryBounds(source.Handle, out var panel) || panel == before ||
+            !NativeWindow.TryCursor(out var cursor))
+            return;
+
+        displays = NativeWindow.Displays();
+        var target = displays.FirstOrDefault(candidate => candidate.Bounds.Contains(cursor))
+                     ?? displays.FirstOrDefault(candidate => candidate.Primary);
+        if (target is null)
+            return;
+        board.Document.Placement = DockGeometry.FromDrag(target, panel, cursor, board.Document.Placement.Pinned, board.Document.Sizes);
+        RefreshDisplays();
+        UpdateGeometry();
+        pointerLeftAt = null;
+        board.Save();
+    }
+
+    private void ConfigureResizeGrips(DockEdge edge)
+    {
+        var (width, height) = DockGeometry.FreeEdges(edge);
+        bool left = width == ResizeEdge.Left;
+        bool top = height == ResizeEdge.Top;
+        bool changesWidth = !DockGeometry.IsBar(edge);
+        const int space = 10;
+
+        PanelContent.Margin = new Thickness(left ? space : 1, top ? space : 1, left ? 1 : space, top ? 1 : space);
+        CornerResizeGrip.HorizontalAlignment = left ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+        CornerResizeGrip.VerticalAlignment = top ? VerticalAlignment.Top : VerticalAlignment.Bottom;
+        CornerResizeGrip.Cursor = left == top ? Cursors.SizeNWSE : Cursors.SizeNESW;
+        CornerResizeGrip.Tag = width | height;
+
+        EdgeResizeGrip.HorizontalAlignment = changesWidth ? CornerResizeGrip.HorizontalAlignment : HorizontalAlignment.Center;
+        EdgeResizeGrip.VerticalAlignment = changesWidth ? VerticalAlignment.Center : CornerResizeGrip.VerticalAlignment;
+        EdgeResizeGrip.Width = changesWidth ? 9 : 46;
+        EdgeResizeGrip.Height = changesWidth ? 46 : 9;
+        EdgeResizeGrip.Cursor = changesWidth ? Cursors.SizeWE : Cursors.SizeNS;
+        EdgeResizeGrip.Tag = changesWidth ? width : height;
+    }
+
+    private void ResizeStarted(object sender, DragStartedEventArgs e)
+    {
+        if (moving || closing || display is null || source is null ||
+            !NativeWindow.TryBounds(source.Handle, out var bounds) || !NativeWindow.TryCursor(out var cursor) ||
+            sender is not Thumb { Tag: ResizeEdge handle } grip)
+            return;
+
+        resize = new ResizeDrag(grip, display, board.Document.Placement.Edge, handle, bounds, cursor);
+        pointerLeftAt = null;
+    }
+
+    private void ResizeMoved(object sender, DragDeltaEventArgs e)
+    {
+        if (resize is not { } drag || source is null || !NativeWindow.TryCursor(out var cursor))
+            return;
+
+        var delta = new PixelPoint(cursor.X - drag.Origin.X, cursor.Y - drag.Origin.Y);
+        var next = DockGeometry.Resize(drag.Display, drag.Edge, drag.Start, drag.Handle, delta);
+        if (drag.Preview == next)
+            return;
+        drag.Preview = next;
+        NativeWindow.Place(source.Handle, next);
+    }
+
+    private void ResizeCompleted(object sender, DragCompletedEventArgs e)
+    {
+        if (resize is not { } drag)
+            return;
+        resize = null;
+        if (!e.Canceled && drag.Display == display)
+        {
+            // Thumb supplies the final screen-pixel delta, including movement at mouse-up.
+            var delta = new PixelPoint((int)Math.Round(e.HorizontalChange), (int)Math.Round(e.VerticalChange));
+            var final = DockGeometry.Resize(drag.Display, drag.Edge, drag.Start, drag.Handle, delta);
+            if (final != drag.Start)
+            {
+                DockGeometry.SaveResize(drag.Display, board.Document.Placement, board.Document.Sizes, drag.Start, final);
+                board.Save();
+            }
+        }
+        pointerLeftAt = null;
+        RefreshDisplays();
+        UpdateGeometry();
+    }
+
+    protected override void OnPreviewKeyDown(KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape && resize is null && board.Usage.Open)
+        {
+            board.Usage.Open = false;
+            RefreshVisibleCards();
+            e.Handled = true;
+        }
+        if (e.Key == Key.Escape && resize is null && board.Monitor.Open)
+        {
+            board.Monitor.Open = false;
+            e.Handled = true;
+        }
+        if (e.Key == Key.Escape && resize is null && board.Notifications.Open)
+        {
+            board.Notifications.Open = false;
+            e.Handled = true;
+        }
+        if (e.Key == Key.Escape && resize is { } drag)
+        {
+            drag.Grip.CancelDrag();
+            e.Handled = true;
+        }
+        base.OnPreviewKeyDown(e);
+    }
+
+    private void ResetSizeClick(object sender, RoutedEventArgs e)
+    {
+        board.Document.Sizes.Set(board.Document.Placement.Edge, null);
+        RefreshDisplays();
+        UpdateGeometry();
+        board.Save();
+    }
+
+    private void PinClick(object sender, RoutedEventArgs e)
+    {
+        var placement = board.Document.Placement;
+        placement.Pinned = !placement.Pinned;
+        pointerLeftAt = null;
+        RefreshDisplays();
+        board.Save();
+    }
+
+    private void DetachClick(object sender, RoutedEventArgs e)
+    {
+        var placement = board.Document.Placement;
+        placement.Edge = DockEdge.None;
+        placement.Pinned = false;
+        placement.X = placement.Y = 0.5;
+        RefreshDisplays();
+        UpdateGeometry();
+        board.Save();
+    }
+
+    private void HotkeyEditorClick(object sender, RoutedEventArgs e) => board.HotkeyEditorOpen = !board.HotkeyEditorOpen;
+    private void SaveHotkeyClick(object sender, RoutedEventArgs e) => SaveHotkey();
+
+    private void HotkeyEditorKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter)
+            return;
+        SaveHotkey();
+        e.Handled = true;
+    }
+
+    private void SaveHotkey()
+    {
+        if (!HotkeySpec.TryParse(board.HotkeyText, out var next))
+        {
+            board.HotkeyStatus = "此组合不受支持。可试 Ctrl+Alt+Space 或 Ctrl+Shift+F9。";
+            return;
+        }
+        if (!hotkey!.TryChange(next, out string? error))
+        {
+            board.HotkeyStatus = error + (hotkey.Current is { } previous ? $" 当前仍可用 {previous}。" : "");
+            return;
+        }
+        board.Document.Hotkey = next;
+        board.HotkeyText = next.ToString();
+        board.HotkeyStatus = $"全局呼出  {next}";
+        board.Save();
+    }
+
+    private static void CommitSectionName(TextBox box)
+    {
+        BindingExpression? binding = box.GetBindingExpression(TextBox.TextProperty);
+        binding?.UpdateSource();
+        binding?.UpdateTarget();
+    }
+
+    private void SectionNameKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter)
+            return;
+        CommitSectionName((TextBox)sender);
+        e.Handled = true;
+    }
+
+    private void CardRowWheel(object sender, MouseWheelEventArgs e)
+    {
+        var row = (ScrollViewer)sender;
+        double delta = e.Delta / (double)Mouse.MouseWheelDeltaForOneLine * 56;
+        double offset = Math.Clamp(row.HorizontalOffset - delta, 0, row.ScrollableWidth);
+        if (offset != row.HorizontalOffset)
+            row.ScrollToHorizontalOffset(offset);
+        else if (BoardScroll.ScrollableHeight > 0)
+            BoardScroll.ScrollToVerticalOffset(BoardScroll.VerticalOffset - delta);
+        else if (board.IsBar)
+            BoardScroll.ScrollToHorizontalOffset(BoardScroll.HorizontalOffset - delta);
+        e.Handled = true;
+    }
+
+    private void CardBringIntoView(object sender, RequestBringIntoViewEventArgs e)
+    {
+        // Preserve the drop location while the mouse selects a partially visible card.
+        if (board.Horizontal && Mouse.LeftButton == MouseButtonState.Pressed)
+            e.Handled = true;
+    }
+
+    private void RefreshVisibleCards()
+    {
+        if (closing || !IsVisible || board.Notifications.Open) return;
+        if (!board.Monitor.Open)
+            _ = board.Usage.RefreshAsync(false, windowLifetime.Token);
+        if (!board.Usage.Open)
+            RefreshSystem();
+    }
+
+    private void UsageClick(object sender, RoutedEventArgs e)
+    {
+        board.Usage.Open = !board.Usage.Open;
+        RefreshVisibleCards();
+    }
+
+    private async void RefreshUsageClick(object sender, RoutedEventArgs e) =>
+        await board.Usage.RefreshAsync(true, windowLifetime.Token);
+
+    private async void RefreshSystem()
+    {
+        if (closing || sampling || !IsVisible || board.Monitor.Paused || board.Notifications.Open)
+            return;
+        sampling = true;
+        bool details = board.Monitor.Open;
+        try
+        {
+            var sample = await Task.Run(() => sampler.Read(details));
+            if (!closing && IsVisible && board.Monitor.Open == details)
+                board.Monitor.Apply(sample);
+        }
+        catch (Exception)
+        {
+            if (!closing)
+                board.Monitor.Apply(new(null, null, null, "系统状态暂不可用", null, null, false, DateTime.Now));
+        }
+        finally
+        {
+            sampling = false;
+            if (closing) sampler.Dispose();
+            else if (details != board.Monitor.Open) RefreshSystem();
+        }
+    }
+
+    private void SystemSizeChanged(object sender, SizeChangedEventArgs e) =>
+        SystemDetails.Visibility = e.NewSize.Height >= 166 ? Visibility.Visible : Visibility.Collapsed;
+
+    private void SystemClick(object sender, RoutedEventArgs e)
+    {
+        board.Monitor.Open = !board.Monitor.Open;
+        RefreshVisibleCards();
+    }
+
+    private void PauseClick(object sender, RoutedEventArgs e)
+    {
+        board.Monitor.Paused = !board.Monitor.Paused;
+        if (!board.Monitor.Paused) RefreshSystem();
+    }
+
+    private void NotificationClick(object sender, RoutedEventArgs e)
+    {
+        board.Usage.Open = false;
+        board.Monitor.Open = false;
+        board.Notifications.Open = !board.Notifications.Open;
+        RefreshVisibleCards();
+    }
+    private async void ToggleListener(object sender, RoutedEventArgs e)
+    {
+        if (board.Notifications.Enabled)
+            board.Notifications.Stop();
+        else
+            await board.Notifications.EnableAsync();
+    }
+
+    private void ChangeSource(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: AppRow row } button)
+            return;
+        switch (button.Tag)
+        {
+            case "read": board.Notifications.MarkRead(row); break;
+            case "mute": board.Notifications.SetRule(row, TimeSpan.FromHours(1)); break;
+            case "disable": board.Notifications.SetRule(row, null); break;
+            case "restore": board.Notifications.Restore(row); break;
+        }
+    }
+
+    private void ExitClick(object sender, RoutedEventArgs e) => Close();
+
+    protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+    {
+        if (Keyboard.FocusedElement is TextBox { DataContext: SectionViewModel } box)
+            CommitSectionName(box);
+        base.OnClosing(e);
+        if (!e.Cancel)
+            hotkey?.Dispose();
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        closing = true;
+        windowLifetime.Cancel();
+        windowLifetime.Dispose();
+        pointerTimer.Stop();
+        notificationTimer.Stop();
+        systemTimer.Stop();
+        if (!sampling) sampler.Dispose();
+        if (board.Notifications.Enabled)
+            board.Notifications.Stop();
+        strip?.Close();
+        base.OnClosed(e);
+    }
+}
+
+public sealed class HubTemplateSelector : DataTemplateSelector
+{
+    public DataTemplate? Standard { get; set; }
+    public DataTemplate? SystemTile { get; set; }
+    public DataTemplate? UsageTile { get; set; }
+    public override DataTemplate? SelectTemplate(object item, DependencyObject container) =>
+        item switch
+        {
+            HubCard { Id: "system" } => SystemTile,
+            HubCard { Id: "quota" } => UsageTile,
+            _ => Standard
+        };
+}
+
+internal sealed class EdgeStrip : Window
+{
+    private readonly nint handle;
+
+    internal EdgeStrip()
+    {
+        Title = "Edge Notification Hub 边缘细条";
+        WindowStyle = WindowStyle.None;
+        ResizeMode = ResizeMode.NoResize;
+        ShowActivated = false;
+        ShowInTaskbar = false;
+        Background = (Brush)Application.Current.FindResource("Accent");
+        Width = 8;
+        Height = 116;
+        handle = new WindowInteropHelper(this).EnsureHandle();
+        HwndSource.FromHwnd(handle).AddHook(MouseActivation);
+    }
+
+    internal void ShowAt(PixelRect bounds)
+    {
+        Place(bounds);
+        Show();
+        Place(bounds);
+    }
+
+    internal void Place(PixelRect bounds) => NativeWindow.Place(handle, bounds, topmost: true);
+
+    private static nint MouseActivation(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
+    {
+        if (message != NativeWindow.WmMouseActivate)
+            return 0;
+        handled = true;
+        return NativeWindow.MouseNoActivate;
+    }
+}

@@ -1,0 +1,218 @@
+using System.IO;
+using System.Text.Json.Nodes;
+using System.Windows.Interop;
+using EdgeNotificationHub;
+using Microsoft.Data.Sqlite;
+
+internal static partial class Program
+{
+    [STAThread]
+    private static void Main(string[] args)
+    {
+        if (args is ["--live-quota"])
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            var data = new CodexUsageSource().ReadAsync(timeout.Token).GetAwaiter().GetResult();
+            foreach (var window in data.Codex)
+                Console.WriteLine($"Codex {window.Label} {window.Value} {window.ResetText}");
+            Console.WriteLine($"Dot available={data.Dot is not null} read at {DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz}");
+            Require(data.Codex.Length > 0, "No Codex window returned");
+            return;
+        }
+        CheckGeometry();
+        CheckResize();
+        CheckLayout();
+        CheckNotifications().GetAwaiter().GetResult();
+        CheckUsage().GetAwaiter().GetResult();
+        CheckSystem();
+        CheckNativeHotkey();
+        foreach (var display in NativeWindow.Displays())
+            Console.WriteLine($"DISPLAY primary={display.Primary} bounds={display.Bounds} work={display.Work} dpi={display.Dpi}");
+        Console.WriteLine("PASS all Hub checks");
+    }
+
+    private static void CheckGeometry()
+    {
+        var primary = new DisplayArea("primary", true, new(0, 0, 1920, 1080), new(0, 0, 1920, 1032), 96);
+        var portrait = new DisplayArea("portrait", false, new(-1440, -440, 0, 2120), new(-1440, -440, 0, 2050), 144);
+        foreach (DisplayArea display in new[] { primary, portrait })
+        {
+            var work = display.Work;
+            (DockEdge Edge, PixelPoint Point)[] cases =
+            [
+                (DockEdge.Left, new(display.Bounds.Left, work.Top + 400)),
+                (DockEdge.Right, new(display.Bounds.Right - 1, work.Top + 400)),
+                (DockEdge.Top, new(work.Left + 400, display.Bounds.Top)),
+                (DockEdge.Bottom, new(work.Left + 400, display.Bounds.Bottom - 1))
+            ];
+            foreach (var (edge, point) in cases)
+            {
+                var dragged = PixelRect.At(work.Left + 150, work.Top + 250, 350, 400);
+                var placement = DockGeometry.FromDrag(display, dragged, point, false);
+                Require(placement.Edge == edge, $"{display.Id} {edge}: snap");
+                var panel = DockGeometry.Expanded(display, placement);
+                var strip = DockGeometry.Strip(display, placement);
+                Require(Contains(work, panel) && Contains(panel, strip), $"{display.Id} {edge}: containment");
+                Require(DockGeometry.IsSide(edge)
+                    ? panel.Width == display.Pixels(320) && panel.Height == display.Pixels(592)
+                    : panel.Width == display.Pixels(780) && panel.Height == display.Pixels(258),
+                    $"{display.Id} {edge}: compact expanded size");
+                Require((DockGeometry.IsSide(edge) ? strip.Width : strip.Height) == display.Pixels(6), $"{display.Id} {edge}: DPI");
+                Require(edge switch
+                {
+                    DockEdge.Left => strip.Left == work.Left,
+                    DockEdge.Right => strip.Right == work.Right,
+                    DockEdge.Top => strip.Top == work.Top,
+                    _ => strip.Bottom == work.Bottom
+                }, $"{display.Id} {edge}: workspace alignment");
+            }
+        }
+        Require(portrait.Bounds.Contains(new(-1, 500)) && !primary.Bounds.Contains(new(-1, 500)), "portrait side of seam");
+        Require(primary.Bounds.Contains(new(0, 500)) && !portrait.Bounds.Contains(new(0, 500)), "primary side of seam");
+        Require(DockGeometry.Resolve([primary, portrait], "portrait") == portrait, "restore saved monitor");
+        Require(DockGeometry.Resolve([primary], "portrait") == primary, "unplugged monitor fallback");
+        Console.WriteLine("PASS simulated four edges, negative coordinates, mixed DPI, seam and unplug fallback");
+    }
+
+    private static void CheckLayout()
+    {
+        var document = LayoutDocument.CreateDefault();
+        var work = document.Sections[0];
+        var resources = document.Sections[1];
+        document.MoveCard(work, work, "tasks", 3, true);
+        Require(work.Horizontal.SequenceEqual(["notifications", "github", "tasks"]), "horizontal reorder");
+        Require(work.Vertical.SequenceEqual(["tasks", "notifications", "github"]), "independent vertical order");
+        document.MoveCard(work, work, "github", 0, false);
+        Require(work.Vertical.SequenceEqual(["github", "tasks", "notifications"]), "vertical reorder");
+        Require(work.Horizontal.SequenceEqual(["notifications", "github", "tasks"]), "horizontal order survives vertical reorder");
+        var empty = new SectionLayout { Name = "验收分区" };
+        document.Sections.Add(empty);
+        document.MoveCard(work, empty, "github", 0, true);
+        document.MoveCard(resources, empty, "system", 0, true);
+        document.Placement = new() { Edge = DockEdge.Right, Monitor = "portrait", Pinned = true };
+        document.Sizes.Set(DockEdge.Right, new PanelSize(398, 610));
+        document.Sizes.Set(DockEdge.Top, new PanelSize(921, 312));
+        document.Mode = LayoutMode.Vertical;
+        var folder = Path.Combine(Path.GetTempPath(), $"EdgeNotificationHub.Checks.{Guid.NewGuid():N}");
+        var path = Path.Combine(folder, "layout.db");
+        try
+        {
+            new LayoutStore(path).Read();
+            new LayoutStore(path).Save(document);
+            var restored = new LayoutStore(path).Read();
+            var section = restored.Sections[2];
+            Require(section.Name == "验收分区", "saved section");
+            Require(section.Horizontal.SequenceEqual(["system", "github"]), "saved cross-section horizontal order");
+            Require(section.Vertical.SequenceEqual(["github", "system"]), "saved cross-section vertical order");
+            Require(restored.Mode == LayoutMode.Vertical && restored.Placement.Edge == DockEdge.Right &&
+                restored.Placement.Pinned && restored.Placement.Monitor == "portrait", "saved mode and placement");
+            Require(restored.Sizes.For(DockEdge.Left) == new PanelSize(398, 610) &&
+                restored.Sizes.For(DockEdge.Bottom) == new PanelSize(921, 312), "saved independent dock sizes");
+            restored.Sizes.Set(DockEdge.Left, null);
+            Require(restored.Sizes.For(DockEdge.Right) is null &&
+                restored.Sizes.For(DockEdge.Top) == new PanelSize(921, 312), "reset affects only the current shape");
+            restored.RemoveSection(section);
+            Require(restored.Sections[1].Horizontal.SequenceEqual(["quota", "system", "github"]), "delete migrates cards");
+            restored.RemoveSection(restored.Sections[0]);
+            restored.RemoveSection(restored.Sections[0]);
+            Require(restored.Sections.Single().Horizontal.Distinct().Count() == 5, "delete last section preserves cards");
+
+            // Phase 1 profiles created before resize support have no Sizes field.
+            using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = path,
+                Pooling = false
+            }.ToString());
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "SELECT json FROM layout WHERE id = 1;";
+            var original = JsonNode.Parse((string)command.ExecuteScalar()!)!.AsObject();
+            original.Remove("Sizes");
+            command.CommandText = "UPDATE layout SET json = $json WHERE id = 1;";
+            command.Parameters.AddWithValue("$json", original.ToJsonString());
+            command.ExecuteNonQuery();
+            var legacy = new LayoutStore(path).Read();
+            Require(legacy.Sizes.For(DockEdge.Right) is null && legacy.Sizes.For(DockEdge.Top) is null &&
+                legacy.Sections[2].Name == "验收分区", "legacy layout keeps its data and uses default dimensions");
+        }
+        finally
+        {
+            if (File.Exists(path))
+                File.Delete(path);
+            Directory.Delete(folder);
+        }
+        Console.WriteLine("PASS layout model and real SQLite round-trip");
+    }
+
+    private static void CheckResize()
+    {
+        var main = new DisplayArea("main", true, new(0, 0, 3840, 2160), new(0, 0, 3840, 2088), 144);
+        var portrait = new DisplayArea("portrait", false, new(-1920, 0, 0, 3072), new(-1920, 0, -96, 3072), 192);
+        foreach (var display in new[] { main, portrait })
+        {
+            foreach (var edge in new[] { DockEdge.Left, DockEdge.Right, DockEdge.Top, DockEdge.Bottom, DockEdge.None })
+            {
+                var placement = new PanelPlacement { Edge = edge, X = 0.23, Y = 0.31 };
+                var sizes = new PanelSizes();
+                var start = DockGeometry.Expanded(display, placement);
+                var (width, height) = DockGeometry.FreeEdges(edge);
+                int dx = width == ResizeEdge.Left ? -80 : 80;
+                int dy = height == ResizeEdge.Top ? -60 : 60;
+                var after = DockGeometry.Resize(display, edge, start, width | height, new(dx, dy));
+                Require(after.Width == start.Width + 80 && after.Height == start.Height + 60, $"{edge}: corner resizes both axes");
+                Require((width == ResizeEdge.Left ? after.Right == start.Right : after.Left == start.Left) &&
+                    (height == ResizeEdge.Top ? after.Bottom == start.Bottom : after.Top == start.Top), $"{edge}: opposite corner anchored");
+                var edgeOnly = DockGeometry.Resize(display, edge, start, width, new(dx, dy));
+                Require(edgeOnly.Width == start.Width + 80 && edgeOnly.Height == start.Height, $"{edge}: edge resizes one axis");
+                var maximum = DockGeometry.Resize(display, edge, start, width | height, new(dx * 100, dy * 100));
+                var minimum = DockGeometry.Resize(display, edge, start, width | height, new(-dx * 100, -dy * 100));
+                Require(Contains(display.Work, maximum) && Contains(display.Work, minimum) &&
+                    minimum.Width < start.Width && minimum.Height < start.Height, $"{edge}: workspace and minima");
+
+                DockGeometry.SaveResize(display, placement, sizes, start, after);
+                Require(DockGeometry.Expanded(display, placement, sizes.For(edge)) == after, $"{edge}: saved bounds match preview");
+                var other = display == main ? portrait : main;
+                Require(DockGeometry.Expanded(other, placement, sizes.For(edge)).Width ==
+                    other.Pixels(display.Dips(after.Width)), $"{edge}: saved size scales across DPI");
+                if (edge != DockEdge.None)
+                    Require(Contains(after, DockGeometry.Strip(display, placement, sizes.For(edge))), $"{edge}: strip follows resized bounds");
+            }
+        }
+
+        var preferred = new PanelSizes { Side = new PanelSize(1200, 480) };
+        var constrained = new PanelPlacement { Edge = DockEdge.Left };
+        var clipped = DockGeometry.Expanded(portrait, constrained, preferred.Side);
+        var taller = DockGeometry.Resize(portrait, constrained.Edge, clipped, ResizeEdge.Bottom, new(0, 48));
+        DockGeometry.SaveResize(portrait, constrained, preferred, clipped, taller);
+        Require(preferred.Side == new PanelSize(1200, 504), "height adjustment preserves a width clipped by the current monitor");
+        Console.WriteLine("PASS resize anchors, work area limits, independent axes, DPI and persisted bounds");
+    }
+
+    private static void CheckNativeHotkey()
+    {
+        using var owner = new HwndSource(new HwndSourceParameters("Edge Hub checks: owner"));
+        using var candidate = new HwndSource(new HwndSourceParameters("Edge Hub checks: candidate"));
+        using var first = new GlobalHotkey(owner.Handle);
+        using var second = new GlobalHotkey(candidate.Handle);
+        Require(HotkeySpec.TryParse("Ctrl+Alt+Shift+F10", out var occupied), "parse occupied chord");
+        Require(HotkeySpec.TryParse("Ctrl+Alt+Shift+F11", out var existing), "parse existing chord");
+        Require(!HotkeySpec.TryParse("Ctrl+Ctrl+F10", out _), "reject duplicate modifier");
+        Require(first.TryChange(occupied, out var ownerError), ownerError ?? "native register owner");
+        Require(second.TryChange(existing, out var secondError), secondError ?? "native register candidate");
+        Require(!second.TryChange(occupied, out var error) && error?.Contains("已被占用") == true, "native collision");
+        Require(second.Current == existing && second.Matches(1), "previous chord kept");
+        first.Dispose();
+        Require(second.TryChange(occupied, out var changeError), changeError ?? "released chord can be registered");
+        Require(second.Current == occupied && second.Matches(2) && !second.Matches(1), "native switch");
+        Console.WriteLine("PASS Win32 registration, conflict, previous registration and replacement");
+    }
+
+    private static bool Contains(PixelRect outer, PixelRect inner) =>
+        outer.Contains(new(inner.Left, inner.Top)) && outer.Contains(new(inner.Right - 1, inner.Bottom - 1));
+
+    private static void Require(bool result, string message)
+    {
+        if (!result)
+            throw new InvalidOperationException(message);
+    }
+}

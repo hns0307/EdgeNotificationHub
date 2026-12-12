@@ -1,0 +1,107 @@
+namespace EdgeNotificationHub;
+
+internal enum LayoutMode { Auto, Horizontal, Vertical }
+internal enum DockEdge { None, Left, Top, Right, Bottom }
+
+internal sealed class SectionLayout
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string Name { get; set; } = "新分区";
+    public List<string> Horizontal { get; set; } = [];
+    public List<string> Vertical { get; set; } = [];
+
+    internal List<string> Order(bool horizontal) => horizontal ? Horizontal : Vertical;
+}
+
+internal sealed class PanelPlacement
+{
+    public string? Monitor { get; set; }
+    public DockEdge Edge { get; set; }
+    public bool Pinned { get; set; }
+    public double X { get; set; } = 0.5;
+    public double Y { get; set; } = 0.5;
+}
+
+internal readonly record struct PanelSize(double Width, double Height);
+
+internal sealed class PanelSizes
+{
+    public PanelSize? Side { get; set; }
+    public PanelSize? Bar { get; set; }
+    public PanelSize? Floating { get; set; }
+
+    internal PanelSize? For(DockEdge edge) => edge switch
+    {
+        DockEdge.Left or DockEdge.Right => Side,
+        DockEdge.Top or DockEdge.Bottom => Bar,
+        _ => Floating
+    };
+
+    internal void Set(DockEdge edge, PanelSize? size)
+    {
+        if (DockGeometry.IsSide(edge))
+            Side = size;
+        else if (DockGeometry.IsBar(edge))
+            Bar = size;
+        else
+            Floating = size;
+    }
+}
+
+internal sealed class LayoutDocument
+{
+    public int Version { get; set; } = 1;
+    public LayoutMode Mode { get; set; }
+    public List<SectionLayout> Sections { get; set; } = [];
+    public PanelPlacement Placement { get; set; } = new();
+    public PanelSizes Sizes { get; set; } = new();
+    public Dictionary<string, NotificationRule> NotificationRules { get; set; } = new();
+    public HotkeySpec Hotkey { get; set; } = HotkeySpec.Default;
+
+    internal static LayoutDocument CreateDefault() => new()
+    {
+        Sections =
+        [
+            new() { Name = "我的工作", Horizontal = ["tasks", "notifications", "github"], Vertical = ["tasks", "notifications", "github"] },
+            new() { Name = "资源与状态", Horizontal = ["quota", "system"], Vertical = ["quota", "system"] }
+        ]
+    };
+
+    internal void MoveCard(SectionLayout source, SectionLayout target, string card,
+        int insertIndex, bool horizontal)
+    {
+        var sourceOrder = source.Order(horizontal);
+        int oldIndex = sourceOrder.IndexOf(card);
+        if (oldIndex < 0)
+            return;
+
+        var targetOrder = target.Order(horizontal);
+        bool sameSection = ReferenceEquals(source, target);
+        if (sameSection && oldIndex < insertIndex)
+            insertIndex--;
+
+        sourceOrder.RemoveAt(oldIndex);
+        targetOrder.Insert(Math.Clamp(insertIndex, 0, targetOrder.Count), card);
+
+        if (!sameSection)
+        {
+            source.Order(!horizontal).Remove(card);
+            target.Order(!horizontal).Add(card);
+        }
+    }
+
+    internal void RemoveSection(SectionLayout section)
+    {
+        int index = Sections.IndexOf(section);
+        if (index < 0)
+            return;
+
+        Sections.RemoveAt(index);
+        if (Sections.Count == 0)
+            Sections.Add(new SectionLayout { Name = "未分区" });
+
+        var target = Sections[Math.Min(index, Sections.Count - 1)];
+        target.Horizontal.AddRange(section.Horizontal);
+        target.Vertical.AddRange(section.Vertical);
+    }
+}

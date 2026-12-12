@@ -1,0 +1,214 @@
+using System.Security.Cryptography;
+using System.Text;
+using CommunityToolkit.Mvvm.ComponentModel;
+
+namespace EdgeNotificationHub;
+
+internal sealed record NotificationRule(string Name, DateTimeOffset? Until);
+internal sealed record AppRow(string Key, string Name, string Status, bool Visible, bool HasUnread,
+    IReadOnlyList<CardLine> Messages);
+
+internal sealed partial class NotificationCenter : ObservableObject
+{
+    private readonly BoardViewModel board;
+    private readonly IToastReader? reader;
+    private readonly TimeProvider clock;
+    private readonly Dictionary<string, NotificationRule> rules;
+    private readonly HashSet<(string App, uint Id, DateTimeOffset Created)> seen = [];
+    private ToastItem[] items = [];
+    private string Prefix => Demo ? "demo:" : "toast:";
+    private string Key(string app) => Prefix + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(app)));
+    private IEnumerable<KeyValuePair<string, NotificationRule>> CurrentRules =>
+        rules.Where(pair => pair.Key.StartsWith(Prefix, StringComparison.Ordinal));
+
+    public bool Demo => reader is null;
+    public bool Packaged => !Demo;
+    public string Heading => Demo ? "通知 · 演示数据" : "Windows 通知";
+    public string Explanation => Demo
+        ? "便携版仅使用合成通知。可在这里试用静音、关闭与恢复。"
+        : "仅本次运行。开启后，Hub 可读取所有应用在通知中心的消息，约每 5 秒刷新。通知内容只在内存中显示。";
+    [ObservableProperty] private string status = "监听已关闭";
+    [ObservableProperty] private string toggleLabel = "开启只读监听";
+    [ObservableProperty] private string badge = "通知";
+    [ObservableProperty] private IReadOnlyList<AppRow> rows = [];
+    [ObservableProperty] private bool open;
+    internal bool Enabled { get; private set; }
+    internal bool Busy { get; private set; }
+
+    internal NotificationCenter(BoardViewModel board, IToastReader? reader, TimeProvider? clock = null)
+    {
+        this.board = board;
+        this.reader = reader;
+        this.clock = clock ?? TimeProvider.System;
+        rules = board.Document.NotificationRules;
+        if (Demo)
+        {
+            var now = this.clock.GetUtcNow();
+            items = [
+                new("demo.qq", "QQ", 1, now, "项目群有更新"),
+                new("demo.qq", "QQ", 2, now.AddMinutes(-3), "收到一份设计稿"),
+                new("demo.calendar", "日历", 1, now.AddMinutes(-5), "明天 09:30 例会")
+            ];
+        }
+        Render();
+    }
+
+    // Only the explicit button path may ask Windows for access. Never persist consent.
+    internal async Task EnableAsync()
+    {
+        if (reader is null || Busy || Enabled)
+            return;
+        Busy = true;
+        Enabled = true;
+        ToggleLabel = "停止监听";
+        Status = "正在请求 Windows 授权…";
+        try
+        {
+            if (!reader.Supported)
+            {
+                Stop("当前系统不支持通知监听");
+                return;
+            }
+            var result = await reader.RequestAsync();
+            if (!Enabled)
+                return;
+            if (result != ListenerAccess.Allowed)
+            {
+                Stop(result == ListenerAccess.Denied
+                    ? "Windows 已拒绝访问。请检查系统的通知访问权限后再试。"
+                    : "尚未授权，可再次开启");
+                return;
+            }
+            await ReadAsync(initial: true);
+        }
+        catch (Exception error)
+        {
+            Fail(error);
+        }
+        finally { Busy = false; }
+    }
+
+    internal async Task TickAsync()
+    {
+        if (Busy)
+            return;
+        if (!Enabled)
+        {
+            if (CurrentRules.Any(p => p.Value.Until <= clock.GetUtcNow()))
+                Render();
+            return;
+        }
+        Busy = true;
+        try { await ReadAsync(); }
+        catch (Exception error) { Fail(error); }
+        finally { Busy = false; }
+    }
+
+    private async Task ReadAsync(bool initial = false)
+    {
+        if (!CheckAccess())
+            return;
+        var snapshot = await reader!.ReadAsync();
+        if (!Enabled || !CheckAccess())
+            return;
+        var next = snapshot.Where(t => !string.IsNullOrWhiteSpace(t.AppId))
+            .OrderByDescending(t => t.Created).ThenBy(t => t.AppId, StringComparer.Ordinal).ThenBy(t => t.Id)
+            .DistinctBy(t => (t.AppId, t.Id)).ToArray();
+        if (!initial && items.SequenceEqual(next) && CurrentRules.All(p => p.Value.Until is null || p.Value.Until > clock.GetUtcNow()))
+            return;
+        items = next;
+        seen.IntersectWith(items.Select(t => (t.AppId, t.Id, t.Created)));
+        Render();
+    }
+
+    private bool CheckAccess()
+    {
+        if (reader!.Check() == ListenerAccess.Allowed)
+            return true;
+        Stop("通知访问权限已撤销，已停止监听");
+        return false;
+    }
+
+    private void Fail(Exception error)
+    {
+        if (Enabled)
+            Stop(error switch
+            {
+                UnauthorizedAccessException => "Windows 不允许访问通知，已停止监听",
+                NotSupportedException => "当前系统不支持通知监听",
+                _ => "无法读取 Windows 通知，已停止监听。可重新开启。"
+            });
+    }
+
+    internal void Stop(string reason = "监听已关闭")
+    {
+        Enabled = false;
+        ToggleLabel = "开启只读监听";
+        Status = reason;
+        items = [];
+        seen.Clear();
+        Render();
+    }
+
+    internal void SetRule(AppRow row, TimeSpan? duration)
+    {
+        rules[row.Key] = new(row.Name, duration is { } span ? clock.GetUtcNow() + span : null);
+        board.Save();
+        Render();
+    }
+
+    internal void Restore(AppRow row)
+    {
+        rules.Remove(row.Key);
+        board.Save();
+        Render();
+    }
+
+    internal void MarkRead(AppRow row)
+    {
+        foreach (var item in items.Where(t => Key(t.AppId) == row.Key))
+            seen.Add((item.AppId, item.Id, item.Created));
+        Render();
+    }
+
+    private void Render()
+    {
+        var now = clock.GetUtcNow();
+        var expired = CurrentRules.Where(p => p.Value.Until <= now).Select(p => p.Key).ToArray();
+        foreach (string key in expired)
+            rules.Remove(key);
+        if (expired.Length != 0)
+            board.Save();
+
+        List<HubCard> cards = [];
+        List<AppRow> sources = [];
+        int unread = 0;
+        foreach (var group in items.GroupBy(t => t.AppId))
+        {
+            string key = Key(group.Key);
+            if (rules.ContainsKey(key))
+                continue;
+            int count = group.Count(t => !seen.Contains((t.AppId, t.Id, t.Created)));
+            unread += count;
+            string name = group.First().Name;
+            string state = count > 0 ? $"{count} 未读" : "已读";
+            var messages = group.Select(t => new CardLine(t.Created.ToLocalTime().ToString("MM-dd HH:mm"), t.Preview)).ToArray();
+            sources.Add(new(key, name, state, true, count > 0, messages));
+            cards.Add(new(key, CardKind.Notifications, $"通知 · {state}", name,
+                group.First().Preview, messages.Take(4).ToArray(), Demo));
+        }
+        foreach (var (key, rule) in CurrentRules)
+        {
+            string status = rule.Until is { } until ? $"静音至 {until.ToLocalTime():MM-dd HH:mm}" : "已持续关闭";
+            sources.Add(new(key, rule.Name, status, false, false, []));
+        }
+
+        Rows = sources;
+        if (Demo || Enabled)
+            Status = items.Length == 0 ? "已连接 · 暂无通知"
+                : cards.Count == 0 ? "全部来源已静音或关闭" : $"{cards.Count} 个应用 · {unread} 条未读";
+        string label = Demo ? "通知演示" : "通知";
+        Badge = unread > 0 ? $"{label} {unread}" : label;
+        board.ReplaceNotifications(cards);
+    }
+}

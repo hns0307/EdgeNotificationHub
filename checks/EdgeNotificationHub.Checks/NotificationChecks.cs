@@ -1,0 +1,148 @@
+using System.IO;
+using System.Text;
+using EdgeNotificationHub;
+
+internal static partial class Program
+{
+    private sealed class TestClock : TimeProvider
+    {
+        internal DateTimeOffset Now = new(2026, 12, 12, 12, 0, 0, TimeSpan.Zero);
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    private sealed class TestReader : IToastReader
+    {
+        public bool Supported { get; set; } = true;
+        internal ListenerAccess Access = ListenerAccess.Allowed;
+        internal int Requests, Reads, Checks;
+        internal ToastItem[] Items = [];
+        internal Func<Task<IReadOnlyList<ToastItem>>>? Override;
+        public Task<ListenerAccess> RequestAsync()
+        {
+            Requests++;
+            return Task.FromResult(Access);
+        }
+        public ListenerAccess Check()
+        {
+            Checks++;
+            return Access;
+        }
+        public Task<IReadOnlyList<ToastItem>> ReadAsync()
+        {
+            Reads++;
+            return Override?.Invoke() ?? Task.FromResult<IReadOnlyList<ToastItem>>(Items);
+        }
+    }
+
+    private static async Task CheckNotifications()
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, $"notify-{Guid.NewGuid():N}.db");
+        var store = new LayoutStore(path);
+        var clock = new TestClock();
+        var reader = new TestReader();
+        BoardViewModel Start() => new(store.Read(), store, DemoCards.All, reader, clock);
+        static HubCard[] Active(BoardViewModel vm) =>
+            vm.Sections.SelectMany(s => s.Cards).Where(c => c.Kind == CardKind.Notifications).ToArray();
+        try
+        {
+            var board = Start();
+            var center = board.Notifications;
+            await center.TickAsync();
+            Require(!center.Enabled && reader.Requests + reader.Checks + reader.Reads == 0 && Active(board).Length == 0,
+                "startup does not touch listener");
+            reader.Supported = false;
+            await center.EnableAsync();
+            Require(center.Status.Contains("不支持") && reader.Requests == 0, "unsupported");
+            reader.Supported = true;
+            foreach (var denied in new[] { ListenerAccess.Denied, ListenerAccess.Unspecified })
+            {
+                reader.Access = denied;
+                await center.EnableAsync();
+                await center.TickAsync();
+                Require(!center.Enabled && reader.Reads == 0 &&
+                    center.Status.Contains(denied == ListenerAccess.Denied ? "拒绝" : "尚未授权"), "denied or prompt closed");
+            }
+
+            reader.Access = ListenerAccess.Allowed;
+            await center.EnableAsync();
+            Require(center.Enabled && center.Status.Contains("暂无通知"), "allowed empty list");
+            var first = new ToastItem("example.chat", "同名应用", 1, clock.Now, "SYNTHETIC_PRIVATE_SENTINEL");
+            var second = first with { Id = 2, Preview = "another" };
+            var other = first with { AppId = "example.calendar" };
+            reader.Items = [first, first, second, other, other with { AppId = "" }];
+            await center.TickAsync();
+            await center.TickAsync();
+            Require(center.Rows.Count == 2 && center.Badge == "通知 3" && Active(board).All(t => !t.IsDemo),
+                "dedup across snapshots, ID scoped per AUMID, no name guessing");
+            var chat = center.Rows.Single(r => r.Messages.Count == 2);
+            var calendar = center.Rows.Single(r => r.Messages.Count == 1);
+            center.MarkRead(chat);
+            Require(center.Badge == "通知 1", "local read");
+            reader.Items = [first with { Created = clock.Now.AddSeconds(3) }, second, other];
+            await center.TickAsync();
+            Require(center.Badge == "通知 2", "reused ID with a new creation time counts again");
+            var card = Active(board).Single(t => t.Id == chat.Key);
+            board.MoveCard(board.Sections[0], board.Sections[1], card, 1);
+            center.SetRule(chat, TimeSpan.FromHours(1));
+            center.SetRule(calendar, null);
+            Require(Active(board).Length == 0 && center.Badge == "通知" && center.Rows.All(r => r.Messages.Count == 0),
+                "filters suppress cards and badges");
+            var work = board.Sections[0];
+            board.MoveCard(work, work, work.Cards.First(), 2);
+            Require(work.Cards.Select(c => c.Id).SequenceEqual(["github", "tasks"]), "hidden slots do not offset drops");
+            center.Stop();
+            Require(!Encoding.UTF8.GetString(File.ReadAllBytes(path)).Contains("SYNTHETIC_PRIVATE_SENTINEL"),
+                "notification content absent from SQLite");
+            clock.Now = clock.Now.AddMinutes(59);
+            board = Start();
+            center = board.Notifications;
+            Require(!center.Enabled && center.Rows.Count == 2, "SQLite restores rules but never opts in");
+            await center.EnableAsync();
+            Require(Active(board).Length == 0, "mute survives restart");
+            clock.Now = clock.Now.AddMinutes(1);
+            await center.TickAsync();
+            Require(Active(board).Single().Id == chat.Key && board.Sections[1].Cards[1].Id == chat.Key &&
+                center.Badge == "通知 2" && store.Read().NotificationRules.Count == 1, "expiry and saved position, permanent off");
+            center.Restore(calendar);
+            Require(Active(board).Length == 2 && store.Read().NotificationRules.Count == 0, "restore");
+            reader.Items = [];
+            await center.TickAsync();
+            Require(Active(board).Length == 0 && center.Status.Contains("暂无通知"), "removed from system snapshot");
+            reader.Items = [first];
+            await center.TickAsync();
+            reader.Access = ListenerAccess.Denied;
+            int reads = reader.Reads;
+            await center.TickAsync();
+            Require(!center.Enabled && reader.Reads == reads && Active(board).Length == 0 && center.Status.Contains("撤销"),
+                "revocation before read");
+            reader.Access = ListenerAccess.Allowed;
+            reader.Override = () => {
+                reader.Access = ListenerAccess.Denied;
+                return Task.FromResult<IReadOnlyList<ToastItem>>([first]);
+            };
+            await center.EnableAsync();
+            Require(!center.Enabled && center.Rows.Count == 0 && center.Status.Contains("撤销"), "revocation during read");
+            reader.Access = ListenerAccess.Allowed;
+            reader.Override = () => throw new InvalidOperationException(first.Preview);
+            await center.EnableAsync();
+            Require(!center.Enabled && !center.Status.Contains(first.Preview), "sanitized failure");
+            var pending = new TaskCompletionSource<IReadOnlyList<ToastItem>>();
+            reader.Override = () => pending.Task;
+            var refresh = center.EnableAsync();
+            center.Stop();
+            pending.SetResult([first]);
+            await refresh;
+            Require(!center.Enabled && center.Rows.Count == 0, "late result after stop discarded");
+
+            var demo = new BoardViewModel(store.Read(), store, DemoCards.All, null, clock);
+            await demo.Notifications.EnableAsync();
+            Require(!demo.Notifications.Enabled && Active(demo).Length == 2 && Active(demo).All(c => c.IsDemo),
+                "portable demo cannot request access");
+            Console.WriteLine("PASS synthetic Toast access, classification, deduplication, unread, revocation, expiry, restart and privacy");
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+}

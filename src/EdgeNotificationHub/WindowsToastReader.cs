@@ -1,0 +1,87 @@
+using System.Runtime.InteropServices;
+using Windows.ApplicationModel;
+using Windows.Foundation.Metadata;
+using Windows.UI.Notifications;
+using Windows.UI.Notifications.Management;
+
+namespace EdgeNotificationHub;
+
+internal enum ListenerAccess { Allowed, Denied, Unspecified }
+internal sealed record ToastItem(string AppId, string Name, uint Id, DateTimeOffset Created, string Preview);
+
+internal interface IToastReader
+{
+    bool Supported { get; }
+    Task<ListenerAccess> RequestAsync();
+    ListenerAccess Check();
+    Task<IReadOnlyList<ToastItem>> ReadAsync();
+}
+
+internal sealed class WindowsToastReader : IToastReader
+{
+    [DllImport("kernel32.dll")]
+    private static extern int GetCurrentPackageFullName(ref uint length, nint name);
+
+    internal static IToastReader? ForCurrentPackage()
+    {
+        uint length = 0;
+        const int insufficientBuffer = 122;
+        if (GetCurrentPackageFullName(ref length, 0) != insufficientBuffer)
+            return null;
+        return Package.Current.Id.Name == "EdgeNotificationHub.Desktop" ? new WindowsToastReader() : null;
+    }
+
+    public bool Supported => ApiInformation.IsTypePresent("Windows.UI.Notifications.Management.UserNotificationListener");
+
+    private static ListenerAccess Map(UserNotificationListenerAccessStatus access) => access switch
+    {
+        UserNotificationListenerAccessStatus.Allowed => ListenerAccess.Allowed,
+        UserNotificationListenerAccessStatus.Denied => ListenerAccess.Denied,
+        _ => ListenerAccess.Unspecified
+    };
+
+    public async Task<ListenerAccess> RequestAsync() => Map(await UserNotificationListener.Current.RequestAccessAsync());
+    public ListenerAccess Check() => Map(UserNotificationListener.Current.GetAccessStatus());
+
+    public async Task<IReadOnlyList<ToastItem>> ReadAsync()
+    {
+        var items = await UserNotificationListener.Current.GetNotificationsAsync(NotificationKinds.Toast);
+        List<ToastItem> result = [];
+        foreach (var item in items)
+        {
+            try
+            {
+                var app = item.AppInfo;
+                var id = app?.AppUserModelId;
+                if (string.IsNullOrWhiteSpace(id))
+                    continue;
+
+                string name = id;
+                string preview = "无可用文本";
+                try
+                {
+                    if (app!.DisplayInfo.DisplayName is { Length: > 0 } display)
+                        name = display;
+                    var binding = item.Notification.Visual.GetBinding(KnownNotificationBindings.ToastGeneric);
+                    if (binding is not null)
+                    {
+                        string text = string.Join(" · ", binding.GetTextElements().Select(t => t.Text)
+                            .Where(t => !string.IsNullOrWhiteSpace(t)).Take(3)).ReplaceLineEndings(" ");
+                        if (text.Length > 0)
+                            preview = text.Length > 320 ? text[..320] + "…" : text;
+                    }
+                }
+                catch (Exception e) when (e is COMException or ArgumentException or InvalidOperationException)
+                {
+                    // Keep the count when an app does not provide standard Toast text.
+                }
+                result.Add(new(id, name, item.Id, item.CreationTime, preview));
+            }
+            catch (Exception e) when (e is COMException or ArgumentException or InvalidOperationException)
+            {
+                // A single Toast may disappear while Windows is enumerating its metadata.
+            }
+        }
+        return result;
+    }
+}
