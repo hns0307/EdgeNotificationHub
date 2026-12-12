@@ -13,6 +13,11 @@ public partial class HubWindow : Window
 {
     private readonly BoardViewModel board;
     private readonly DispatcherTimer pointerTimer;
+    private readonly DispatcherTimer slideTimer = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(16) };
+    private readonly TranslateTransform slideOffset = new();
+    private EdgeMotion motion;
+    private double slideProgress = 1;
+    private bool collapsing;
     private readonly DispatcherTimer notificationTimer = new() { Interval = TimeSpan.FromSeconds(5) };
     private readonly DispatcherTimer systemTimer = new() { Interval = TimeSpan.FromSeconds(2) };
     private readonly SystemSampler sampler = new();
@@ -42,6 +47,8 @@ public partial class HubWindow : Window
         this.board = board;
         InitializeComponent();
         CreateResizeGrips();
+        DockVisual.RenderTransform = slideOffset;
+        slideTimer.Tick += (_, _) => AdvanceSlide();
         DataContext = board;
         pointerTimer = new DispatcherTimer(DispatcherPriority.Input)
         {
@@ -126,10 +133,10 @@ public partial class HubWindow : Window
         return DockGeometry.Expanded(target, placement, board.Document.Sizes.For(placement.Edge));
     }
 
-    private PixelRect StripBounds(DisplayArea target)
+    private PixelRect StripBounds(DisplayArea target, bool hitArea = false)
     {
         var placement = board.Document.Placement;
-        return DockGeometry.Strip(target, placement, board.Document.Sizes.For(placement.Edge));
+        return DockGeometry.Strip(target, placement, board.Document.Sizes.For(placement.Edge), hitArea);
     }
 
     private void UpdateGeometry()
@@ -153,27 +160,84 @@ public partial class HubWindow : Window
         {
             if (display is not null && source is not null)
                 NativeWindow.Place(source.Handle, ExpandedBounds(display), board.IsDocked);
+            if (!board.IsDocked || board.Document.Placement.Pinned)
+                ApplySlide(1);
             Show();
         }
         strip?.Hide();
         UpdateGeometry();
+        StartSlide(expand: true);
         if (activate)
             Activate();
     }
 
     private void Collapse()
     {
-        if (display is null)
+        if (display is null || collapsing)
             return;
+        pointerLeftAt = null;
+        if (!IsVisible)
+        {
+            ApplySlide(0);
+            FinishCollapse();
+            return;
+        }
+        StartSlide(expand: false);
+    }
+
+    private void StartSlide(bool expand)
+    {
+        double target = expand ? 1 : 0;
+        if (slideTimer.IsEnabled && motion.To == target)
+            return;
+        collapsing = !expand;
+        slideTimer.Stop();
+        if (!SystemParameters.ClientAreaAnimation || !board.IsDocked || slideProgress == target)
+        {
+            ApplySlide(target);
+            if (!expand) FinishCollapse();
+            return;
+        }
+        motion = new EdgeMotion(slideProgress, target, Environment.TickCount64);
+        slideTimer.Start();
+    }
+
+    private void AdvanceSlide()
+    {
+        long now = Environment.TickCount64;
+        ApplySlide(motion.At(now));
+        if (!motion.Finished(now)) return;
+        slideTimer.Stop();
+        if (collapsing) FinishCollapse();
+    }
+
+    private void ApplySlide(double progress)
+    {
+        slideProgress = progress;
+        var (x, y) = EdgeMotion.Offset(board.Document.Placement.Edge, progress);
+        slideOffset.X = x;
+        slideOffset.Y = y;
+        Opacity = progress;
+    }
+
+    private void FinishSlideForInteraction()
+    {
+        collapsing = false;
+        slideTimer.Stop();
+        ApplySlide(1);
+    }
+
+    private void FinishCollapse()
+    {
+        collapsing = false;
+        if (display is null || closing) return;
         if (strip is null)
         {
             strip = new EdgeStrip();
             strip.MouseEnter += (_, _) => Reveal(activate: false, graceMilliseconds: 0);
         }
-        var bounds = StripBounds(display);
-        strip.ShowAt(bounds);
+        strip.ShowAt(StripBounds(display));
         Hide();
-        pointerLeftAt = null;
     }
 
     private void PointerTick(object? sender, EventArgs e)
@@ -183,11 +247,17 @@ public partial class HubWindow : Window
             return;
         if (!IsVisible)
         {
-            if (StripBounds(display).Contains(cursor))
+            if (StripBounds(display, hitArea: true).Contains(cursor))
                 Reveal(activate: false, graceMilliseconds: 0);
             return;
         }
 
+        if (collapsing)
+        {
+            if (ExpandedBounds(display).Contains(cursor))
+                Reveal(activate: false, graceMilliseconds: 0);
+            return;
+        }
         long now = Environment.TickCount64;
         if (now < keepOpenUntil || board.Notifications.Busy || ExpandedBounds(display).Contains(cursor) ||
             IsMouseCaptureWithin || NativeWindow.LeftButtonDown)
@@ -207,6 +277,7 @@ public partial class HubWindow : Window
             return;
 
         e.Handled = true;
+        FinishSlideForInteraction();
         moving = true;
         try
         {
@@ -287,6 +358,7 @@ public partial class HubWindow : Window
             sender is not Thumb { Tag: ResizeEdge handle } grip)
             return;
 
+        FinishSlideForInteraction();
         resize = new ResizeDrag(grip, display, board.Document.Placement.Edge, handle, bounds, cursor);
         pointerLeftAt = null;
     }
@@ -371,6 +443,7 @@ public partial class HubWindow : Window
     {
         var placement = board.Document.Placement;
         placement.Pinned = !placement.Pinned;
+        if (placement.Pinned) FinishSlideForInteraction();
         pointerLeftAt = null;
         RefreshDisplays();
         board.Save();
@@ -379,6 +452,7 @@ public partial class HubWindow : Window
     private void DetachClick(object sender, RoutedEventArgs e)
     {
         var placement = board.Document.Placement;
+        FinishSlideForInteraction();
         placement.Edge = DockEdge.None;
         placement.Pinned = false;
         placement.X = placement.Y = 0.5;
@@ -575,6 +649,7 @@ public partial class HubWindow : Window
         windowLifetime.Cancel();
         windowLifetime.Dispose();
         pointerTimer.Stop();
+        slideTimer.Stop();
         notificationTimer.Stop();
         systemTimer.Stop();
         if (!sampling) sampler.Dispose();
