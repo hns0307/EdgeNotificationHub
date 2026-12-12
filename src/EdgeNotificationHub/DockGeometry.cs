@@ -96,12 +96,13 @@ internal static class DockGeometry
         };
     }
 
-    internal static PixelRect Strip(DisplayArea display, PanelPlacement placement, PanelSize? preferred = null)
+    internal static PixelRect Strip(DisplayArea display, PanelPlacement placement, PanelSize? preferred = null,
+        bool hitArea = false)
     {
         var panel = Expanded(display, placement, preferred);
-        int thickness = display.Pixels(6);
-        int width = Math.Min(display.Pixels(116), panel.Width);
-        int height = Math.Min(display.Pixels(116), panel.Height);
+        int thickness = display.Pixels(hitArea ? 6 : 3);
+        int width = Math.Min(display.Pixels(hitArea ? 116 : 64), panel.Width);
+        int height = Math.Min(display.Pixels(hitArea ? 116 : 64), panel.Height);
         int x = panel.Left + (panel.Width - width) / 2;
         int y = panel.Top + (panel.Height - height) / 2;
         return placement.Edge switch

@@ -20,6 +20,7 @@ internal static partial class Program
             return;
         }
         CheckGeometry();
+        CheckEdgeMotion();
         CheckResize();
         CheckResizeHitTargets();
         CheckLayout();
@@ -87,6 +88,25 @@ internal static partial class Program
         Console.WriteLine("PASS WPF hit targets across all free edges and corners");
     }
 
+    private static void CheckEdgeMotion()
+    {
+        var show = new EdgeMotion(0, 1, 100);
+        Require(show.At(90) == 0 && show.At(280) == 1 && show.Finished(280), "Reveal has bounded endpoints");
+        Require(show.At(140) > show.At(120) && show.At(140) < show.At(200), "Reveal progresses monotonically");
+        double midpoint = show.At(164);
+        var reverse = new EdgeMotion(midpoint, 0, 164);
+        Require(reverse.At(164) == midpoint && reverse.At(175) < midpoint && reverse.At(400) == 0, "Reversal preserves visible position");
+        var collapse = new EdgeMotion(1, 0, 100);
+        double collapsedPartway = collapse.At(172);
+        var reenter = new EdgeMotion(collapsedPartway, 1, 172);
+        Require(reenter.At(172) == collapsedPartway && reenter.At(220) > collapsedPartway && reenter.At(400) == 1,
+            "Reentry into a collapsing window reverses without a jump");
+        Require(EdgeMotion.Offset(DockEdge.Left, 0) == (-24, 0) && EdgeMotion.Offset(DockEdge.Right, 0) == (24, 0) &&
+            EdgeMotion.Offset(DockEdge.Top, 0) == (0, -24) && EdgeMotion.Offset(DockEdge.Bottom, 0) == (0, 24) &&
+            EdgeMotion.Offset(DockEdge.None, 0) == (0, 0) && EdgeMotion.Offset(DockEdge.Left, 1) == (0, 0), "Slide follows each dock edge");
+        Console.WriteLine("PASS compact edge indicator, easing direction and continuous animation reversal");
+    }
+
     private static void CheckGeometry()
     {
         var primary = new DisplayArea("primary", true, new(0, 0, 1920, 1080), new(0, 0, 1920, 1032), 96);
@@ -108,12 +128,16 @@ internal static partial class Program
                 Require(placement.Edge == edge, $"{display.Id} {edge}: snap");
                 var panel = DockGeometry.Expanded(display, placement);
                 var strip = DockGeometry.Strip(display, placement);
+                var trigger = DockGeometry.Strip(display, placement, hitArea: true);
+                Require(Contains(trigger, strip) && Contains(panel, trigger), $"{display.Id} {edge}: compact indicator within retained hit area");
+                Require((DockGeometry.IsSide(edge) ? trigger.Width : trigger.Height) == display.Pixels(6), $"{display.Id} {edge}: trigger DPI");
+                Require((DockGeometry.IsSide(edge) ? strip.Height : strip.Width) == display.Pixels(64), $"{display.Id} {edge}: compact indicator length");
                 Require(Contains(work, panel) && Contains(panel, strip), $"{display.Id} {edge}: containment");
                 Require(DockGeometry.IsSide(edge)
                     ? panel.Width == display.Pixels(320) && panel.Height == display.Pixels(592)
                     : panel.Width == display.Pixels(780) && panel.Height == display.Pixels(258),
                     $"{display.Id} {edge}: compact expanded size");
-                Require((DockGeometry.IsSide(edge) ? strip.Width : strip.Height) == display.Pixels(6), $"{display.Id} {edge}: DPI");
+                Require((DockGeometry.IsSide(edge) ? strip.Width : strip.Height) == display.Pixels(3), $"{display.Id} {edge}: indicator DPI");
                 Require(edge switch
                 {
                     DockEdge.Left => strip.Left == work.Left,

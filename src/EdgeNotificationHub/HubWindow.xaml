@@ -230,7 +230,7 @@
             </Setter>
         </Style>
     </Window.Resources>
-    <Grid>
+    <Grid x:Name="DockVisual" ClipToBounds="True">
         <Border BorderBrush="{StaticResource Line}" BorderThickness="1" IsHitTestVisible="False" />
         <Grid x:Name="PanelContent" Margin="1">
             <Grid.RowDefinitions>
