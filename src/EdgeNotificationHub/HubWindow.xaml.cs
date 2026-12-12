@@ -293,7 +293,10 @@ public partial class HubWindow : Window
         if (strip is null)
         {
             strip = new EdgeStrip();
-            strip.MouseEnter += (_, _) => Reveal(activate: false, graceMilliseconds: 0);
+            strip.MouseEnter += (_, _) =>
+            {
+                if (!NativeWindow.LeftButtonDown) Reveal(activate: false, graceMilliseconds: 0);
+            };
         }
         strip.ShowAt(StripBounds(display));
         Hide();
@@ -306,7 +309,7 @@ public partial class HubWindow : Window
             return;
         if (!IsVisible)
         {
-            if (StripBounds(display, hitArea: true).Contains(cursor))
+            if (!NativeWindow.LeftButtonDown && StripBounds(display, hitArea: true).Contains(cursor))
                 Reveal(activate: false, graceMilliseconds: 0);
             return;
         }
