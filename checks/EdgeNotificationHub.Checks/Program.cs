@@ -9,6 +9,11 @@ internal static partial class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        if (args is ["--extension-smoke", var sample])
+        {
+            CheckExtensionProcess(sample).GetAwaiter().GetResult();
+            return;
+        }
         if (args is ["--live-quota"])
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
@@ -28,6 +33,7 @@ internal static partial class Program
         CheckNotifications().GetAwaiter().GetResult();
         CheckUsage().GetAwaiter().GetResult();
         CheckGitHub().GetAwaiter().GetResult();
+        CheckExtension().GetAwaiter().GetResult();
         CheckSystem();
         CheckNativeHotkey();
         CheckReleaseHotkey();

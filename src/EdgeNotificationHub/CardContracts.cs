@@ -1,6 +1,6 @@
 namespace EdgeNotificationHub;
 
-public enum CardKind { Tasks, Notifications, Usage, GitHub, System }
+public enum CardKind { Tasks, Notifications, Usage, GitHub, System, Extension }
 
 public sealed record CardLine(string Label, string Value);
 
