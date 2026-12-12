@@ -860,11 +860,21 @@ public partial class HubWindow : Window
         RefreshVisibleCards();
     }
 
+    private async void TodoToggle(object sender, RoutedEventArgs e) => await board.Todo.Toggle();
+    private async void TodoRefresh(object sender, RoutedEventArgs e) => await board.Todo.Sync(force: true);
+    private async void TodoAdd(object sender, RoutedEventArgs e) => await board.Todo.Sync(force: true, add: true);
+    private async void TodoComplete(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: TodoRow task }) await board.Todo.Sync(force: true, complete: task.Id);
+    }
+
     private void GenericBackClick(object sender, RoutedEventArgs e) => ShowPage(PanelPage.Board, null);
 
     private void RefreshVisibleCards()
     {
         if (closing || source is null || !IsVisible) return;
+        if (CardDetails && DetailCard?.Kind == CardKind.Tasks && board.Todo.Enabled)
+            _ = board.Todo.Sync();
         if (board.Taskbar.Open)
         {
             board.Taskbar.Refresh();
@@ -985,6 +995,7 @@ public partial class HubWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         closing = true;
+        board.Todo.Stop();
         windowLifetime.Cancel();
         windowLifetime.Dispose();
         pointerTimer.Stop();
@@ -1003,12 +1014,14 @@ public partial class HubWindow : Window
 public sealed class HubTemplateSelector : DataTemplateSelector
 {
     public DataTemplate? Standard { get; set; }
+    public DataTemplate? TodoTile { get; set; }
     public DataTemplate? SystemTile { get; set; }
     public DataTemplate? UsageTile { get; set; }
     public DataTemplate? GitHubTile { get; set; }
     public override DataTemplate? SelectTemplate(object item, DependencyObject container) =>
         item switch
         {
+            HubCard { Id: "tasks" } => TodoTile,
             HubCard { Id: "system" } => SystemTile,
             HubCard { Id: "quota" } => UsageTile,
             HubCard { Id: "github" } => GitHubTile,

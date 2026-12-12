@@ -16,6 +16,7 @@ internal sealed partial class BoardViewModel : ObservableObject
     public GitHubViewModel GitHub { get; }
     public SystemMonitorViewModel Monitor { get; } = new();
     public TaskbarViewModel Taskbar { get; } = new();
+    public TodoBoard Todo { get; }
     public UsageViewModel Usage { get; } = new(new CodexUsageSource(), TimeProvider.System);
 
     public ObservableCollection<SectionViewModel> Sections { get; }
@@ -37,6 +38,7 @@ internal sealed partial class BoardViewModel : ObservableObject
         IToastReader? reader = null, TimeProvider? clock = null)
     {
         this.store = store;
+        Todo = new(this);
         this.cards = cards.ToDictionary(card => card.Id, StringComparer.Ordinal);
         // Live values bind independently of the stable drag item.
         this.cards["system"] = new("system", CardKind.System, "系统", "系统状态", "", []);
