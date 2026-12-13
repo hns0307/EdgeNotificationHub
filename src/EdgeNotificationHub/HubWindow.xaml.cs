@@ -59,9 +59,9 @@ public partial class HubWindow : Window
         nameof(CardDetails), typeof(bool), typeof(HubWindow), new PropertyMetadata(false));
     public bool CardDetails { get => (bool)GetValue(CardDetailsProperty); private set => SetValue(CardDetailsProperty, value); }
 
-    private enum PanelPage { Board, Notifications, GitHub, Usage, System, Taskbar, Card }
+    private enum PanelPage { Board, Settings, Notifications, GitHub, Usage, System, Taskbar, Card }
     private sealed record BoardReturn(FrameworkElement? Focus, ScrollViewer? Row, double RowX, double X, double Y);
-    private PanelPage CurrentPage => board.Notifications.Open ? PanelPage.Notifications : board.GitHub.Open ? PanelPage.GitHub :
+    private PanelPage CurrentPage => board.SettingsOpen ? PanelPage.Settings : board.Notifications.Open ? PanelPage.Notifications : board.GitHub.Open ? PanelPage.GitHub :
         board.Usage.Open ? PanelPage.Usage : board.Monitor.Open ? PanelPage.System :
         board.Taskbar.Open ? PanelPage.Taskbar : CardDetails ? PanelPage.Card : PanelPage.Board;
 
@@ -75,6 +75,8 @@ public partial class HubWindow : Window
     {
         this.board = board;
         InitializeComponent();
+        Deactivated += (_, _) => FinishRecording(null);
+        Binding.AddTargetUpdatedHandler(this, CardUpdated);
         CreateResizeGrips();
         DockVisual.RenderTransform = slideOffset;
         slideTimer.Tick += (_, _) => AdvanceSlide();
@@ -110,7 +112,11 @@ public partial class HubWindow : Window
         hotkey = new GlobalHotkey(handle);
         rawShortcut = new RawShortcutInput(handle);
         bool registered = ConfigureHotkey(board.Document.Hotkey, board.Document.HotkeyTrigger, out string? error);
-        board.HotkeyEditorOpen = !registered;
+        if (!registered)
+        {
+            ShowPage(PanelPage.Settings, SettingsButton);
+            Dispatcher.BeginInvoke(() => HotkeyInput.BringIntoView(), DispatcherPriority.Loaded);
+        }
         board.HotkeyStatus = error ?? HotkeyStatus(board.Document.Hotkey, activeHotkeyTrigger);
         RefreshDisplays();
         if (board.IsDocked && !board.Document.Placement.Pinned && registered)
@@ -120,20 +126,25 @@ public partial class HubWindow : Window
         pointerTimer.Start();
         themeTimer.Start();
         notificationTimer.Start();
+        _ = board.Notifications.ResumeAsync();
     }
 
     private nint WindowMessage(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
     {
         if (message == NativeWindow.WmHotkey && hotkey?.Matches(wParam) == true)
         {
-            if (activeHotkeyTrigger == HotkeyTrigger.Press && !recordingHotkey)
+            // RegisterHotKey may swallow the keydown even when the editor has focus.
+            if (recordingHotkey && HotkeyInput.IsKeyboardFocused && hotkey.Current is { } held)
+                FinishRecording(held);
+            else if (activeHotkeyTrigger == HotkeyTrigger.Press && !recordingHotkey)
                 DispatchHotkey();
             handled = true;
         }
         else if (message == RawShortcutInput.InputMessage && rawShortcut is { Enabled: true } &&
                  hotkey?.Current is { } configured && activeHotkeyTrigger == HotkeyTrigger.Release)
         {
-            if (rawShortcut.Process(lParam, configured) && !recordingHotkey) DispatchHotkey();
+            if (recordingHotkey) rawShortcut.Reset();
+            else if (rawShortcut.Process(lParam, configured)) DispatchHotkey();
             // Leave WM_INPUT unhandled so Windows can release the raw input packet.
         }
         else if (message == RawShortcutInput.DeviceChangeMessage)
@@ -311,7 +322,7 @@ public partial class HubWindow : Window
 
     private void PointerTick(object? sender, EventArgs e)
     {
-        if (closing || moving || resize is not null || themeDialogOpen || extensionPromptOpen || displayDialogOpen || actionMenu?.IsOpen == true || !board.IsDocked || board.Document.Placement.Pinned ||
+        if (closing || moving || resize is not null || cardDrag is not null || board.SettingsOpen || themeDialogOpen || extensionPromptOpen || displayDialogOpen || actionMenu?.IsOpen == true || !board.IsDocked || board.Document.Placement.Pinned ||
             display is null || !NativeWindow.TryCursor(out var cursor))
             return;
         if (!IsVisible)
@@ -470,7 +481,7 @@ public partial class HubWindow : Window
 
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
-        if (recordingHotkey)
+        if (recordingHotkey && HotkeyInput.IsKeyboardFocused)
         {
             RecordHotkeyKey(e);
             return;
@@ -555,16 +566,6 @@ public partial class HubWindow : Window
         board.Save();
     }
 
-    private void PinClick(object sender, RoutedEventArgs e)
-    {
-        var placement = board.Document.Placement;
-        placement.Pinned = !placement.Pinned;
-        if (placement.Pinned) FinishSlideForInteraction();
-        pointerLeftAt = null;
-        RefreshDisplays();
-        board.Save();
-    }
-
     private void DetachClick(object sender, RoutedEventArgs e)
     {
         var placement = board.Document.Placement;
@@ -577,11 +578,17 @@ public partial class HubWindow : Window
         board.Save();
     }
 
-    private void ExtensionSettingsClick(object sender, RoutedEventArgs e)
+    private void SettingsClick(object sender, RoutedEventArgs e)
     {
-        board.HotkeyEditorOpen = false;
-        recordingHotkey = false;
-        board.Extensions.EditorOpen = !board.Extensions.EditorOpen;
+        FinishSlideForInteraction();
+        ShowPage(PanelPage.Settings, SettingsButton);
+        SettingsScroll.ScrollToTop();
+    }
+
+    private void SettingsTodoClick(object sender, RoutedEventArgs e)
+    {
+        var task = board.Sections.SelectMany(section => section.Cards).FirstOrDefault(card => card.Id == "tasks");
+        if (task is not null) OpenCard(task, (FrameworkElement)sender);
     }
 
     private async void ChooseExtensionClick(object sender, RoutedEventArgs e)
@@ -607,47 +614,69 @@ public partial class HubWindow : Window
     private async void RefreshExtensionClick(object sender, RoutedEventArgs e) => await board.Extensions.Refresh();
     private void StopExtensionClick(object sender, RoutedEventArgs e) => board.Extensions.Stop();
 
-    private void HotkeyEditorClick(object sender, RoutedEventArgs e)
-    {
-        board.Extensions.EditorOpen = false;
-        board.HotkeyEditorOpen = !board.HotkeyEditorOpen;
-        if (!board.HotkeyEditorOpen) recordingHotkey = false;
-    }
-
     private void SaveHotkeyClick(object sender, RoutedEventArgs e) => SaveHotkey();
+
+    private string beforeRecording = "";
 
     private void RecordHotkeyClick(object sender, RoutedEventArgs e)
     {
+        if (!HotkeyInput.Focus()) return;
+        beforeRecording = board.HotkeyText;
         recordingHotkey = true;
-        HotkeyInput.Focus();
-        board.HotkeyStatus = "请按下快捷键，Esc 取消；没有反应的 Fn 不可录制。";
+        HotkeyInput.IsReadOnly = true;
+        rawShortcut?.Reset();
+        board.HotkeyText = "请按键…";
+        board.HotkeyStatus = "按下组合键或功能键，Esc 取消。无法识别的 Fn 不会录入。";
+    }
+
+    private void HotkeyLostFocus(object sender, KeyboardFocusChangedEventArgs e) => FinishRecording(null);
+
+    private void FinishRecording(HotkeySpec? choice)
+    {
+        if (!recordingHotkey) return;
+        recordingHotkey = false;
+        HotkeyInput.IsReadOnly = false;
+        rawShortcut?.Reset();
+        board.HotkeyText = choice?.ToString() ?? beforeRecording;
+        board.HotkeyStatus = choice is null ? "已取消录入，原绑定不变。" : $"已录入 {choice}，请保存后生效。";
+    }
+
+    private void CancelHotkeyClick(object sender, RoutedEventArgs e)
+    {
+        FinishRecording(null);
+        board.HotkeyText = board.Document.Hotkey.ToString();
+        board.HotkeyOnRelease = board.Document.HotkeyTrigger == HotkeyTrigger.Release;
+        board.HotkeyStatus = hotkey?.Current is { } active ? HotkeyStatus(active, activeHotkeyTrigger) : "已取消，当前没有可用绑定。";
+    }
+
+    private void DefaultHotkeyClick(object sender, RoutedEventArgs e)
+    {
+        FinishRecording(null);
+        board.HotkeyText = HotkeySpec.Default.ToString();
+        board.HotkeyStatus = "已填入默认组合，触发方式不变。请保存后生效。";
     }
 
     private void RecordHotkeyKey(KeyEventArgs e)
     {
         e.Handled = true;
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
-        if (key == Key.Escape)
-        {
-            recordingHotkey = false;
-            board.HotkeyStatus = hotkey?.Current is { } active ? HotkeyStatus(active, activeHotkeyTrigger) : "已取消录制";
-            return;
-        }
-        if (key is Key.LeftAlt or Key.RightAlt or Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin)
-            return;
+        if (key == Key.Escape) { FinishRecording(null); return; }
         if (e.IsRepeat) return;
         var mods = Keyboard.Modifiers;
         uint mask = (mods.HasFlag(ModifierKeys.Alt) ? HotkeySpec.Alt : 0) | (mods.HasFlag(ModifierKeys.Control) ? HotkeySpec.Ctrl : 0) |
             (mods.HasFlag(ModifierKeys.Shift) ? HotkeySpec.Shift : 0) | (mods.HasFlag(ModifierKeys.Windows) ? HotkeySpec.Win : 0);
+        if (key is Key.LeftAlt or Key.RightAlt or Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin)
+        {
+            board.HotkeyText = new HotkeySpec(mask, 0).ModifierPrefix + "…";
+            return;
+        }
         var choice = new HotkeySpec(mask, (uint)KeyInterop.VirtualKeyFromKey(key));
         if (!HotkeySpec.TryParse(choice.ToString(), out var resolved) || resolved != choice)
         {
             board.HotkeyStatus = "此键不能用作全局快捷键。请换组合，或按 Esc 取消。";
             return;
         }
-        board.HotkeyText = choice.ToString();
-        recordingHotkey = false;
-        board.HotkeyStatus = $"已录制 {choice}，请选择触发方式并保存。";
+        FinishRecording(choice);
     }
 
     private void HotkeyEditorKeyDown(object sender, KeyEventArgs e)
@@ -660,7 +689,7 @@ public partial class HubWindow : Window
 
     private void SaveHotkey()
     {
-        recordingHotkey = false;
+        FinishRecording(null);
         if (!HotkeySpec.TryParse(board.HotkeyText, out var next))
         {
             board.HotkeyStatus = board.HotkeyText.Trim().Equals("Fn", StringComparison.OrdinalIgnoreCase)
@@ -731,6 +760,7 @@ public partial class HubWindow : Window
     private void CardPointerDown(object sender, MouseButtonEventArgs e)
     {
         cardGesture.Clear();
+        if (Ancestor<Thumb>(e.OriginalSource as DependencyObject) is not null) return;
         if (sender is ListBoxItem item && item.Content is HubCard &&
             Ancestor<ButtonBase>(e.OriginalSource as DependencyObject) is null)
             cardGesture.Arm(item, e.GetPosition(this));
@@ -763,6 +793,7 @@ public partial class HubWindow : Window
     private void CardContext(object sender, MouseButtonEventArgs e)
     {
         cardGesture.Clear();
+        if (cardDrag is not null || Ancestor<Thumb>(e.OriginalSource as DependencyObject) is not null) return;
         if (sender is not ListBoxItem { Content: HubCard card } item) return;
         ShowCardMenu(card, item);
         e.Handled = true;
@@ -777,6 +808,7 @@ public partial class HubWindow : Window
             if (sourceRow.HasUnread) actions.Add(("设为已读", () => board.Notifications.MarkRead(sourceRow)));
             actions.Add(("静音 1 小时", () => board.Notifications.SetRule(sourceRow, TimeSpan.FromHours(1))));
         }
+        actions.Add(("恢复卡片默认尺寸", () => ResetCard(item, card)));
         ShowActionMenu(item, actions);
     }
 
@@ -856,13 +888,17 @@ public partial class HubWindow : Window
             var row = Ancestor<ScrollViewer>(anchor);
             boardReturn = new(anchor, row, row?.HorizontalOffset ?? 0, BoardScroll.HorizontalOffset, BoardScroll.VerticalOffset);
         }
+        board.SettingsOpen = page == PanelPage.Settings;
+        if (!board.SettingsOpen) FinishRecording(null);
+        pointerLeftAt = null;
         board.Notifications.Open = page == PanelPage.Notifications;
         board.GitHub.Open = page == PanelPage.GitHub;
+        if (!board.GitHub.Open) GitHubSecret.Clear();
         board.Usage.Open = page == PanelPage.Usage;
         board.Monitor.Open = page == PanelPage.System;
         board.Taskbar.Open = page == PanelPage.Taskbar;
         CardDetails = page == PanelPage.Card;
-        if (!CardDetails) DetailCard = null;
+        if (!CardDetails) { DetailCard = null; TodoSecret.Clear(); }
         if (page == PanelPage.Board && boardReturn is { } previous)
         {
             boardReturn = null;
@@ -892,11 +928,26 @@ public partial class HubWindow : Window
         RefreshVisibleCards();
     }
 
+    private async void TodoToggle(object sender, RoutedEventArgs e)
+    {
+        var pending = board.Todo.Toggle(TodoSecret.Password);
+        TodoSecret.Clear();
+        await pending;
+    }
+    private async void TodoRefresh(object sender, RoutedEventArgs e) => await board.Todo.Sync(force: true);
+    private async void TodoAdd(object sender, RoutedEventArgs e) => await board.Todo.Sync(force: true, add: true);
+    private async void TodoComplete(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: TodoRow task }) await board.Todo.Sync(force: true, complete: task.Id);
+    }
+
     private void GenericBackClick(object sender, RoutedEventArgs e) => ShowPage(PanelPage.Board, null);
 
     private void RefreshVisibleCards()
     {
         if (closing || source is null || !IsVisible) return;
+        if (board.Todo.Enabled)
+            _ = board.Todo.Sync();
         if (board.Taskbar.Open)
         {
             board.Taskbar.Refresh();
@@ -912,10 +963,30 @@ public partial class HubWindow : Window
 
     private void GitHubClick(object sender, RoutedEventArgs e) => TogglePage(PanelPage.GitHub, sender);
 
-    private async void ReadGitHub(object sender, RoutedEventArgs e) =>
+    private void GitHubTokenPage(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+                "https://github.com/settings/tokens/new?scopes=notifications&description=EdgeNotificationHub") { UseShellExecute = true });
+        }
+        catch (Exception) { board.GitHub.Status = "请在 GitHub 设置的 Developer settings → Personal access tokens → Tokens (classic) 新建令牌。"; }
+    }
+
+    private async void ConnectGitHub(object sender, RoutedEventArgs e)
+    {
+        var pending = board.GitHub.ConnectAsync(GitHubSecret.Password, windowLifetime.Token);
+        GitHubSecret.Clear();
+        await pending;
+    }
+
+    private async void ReadGitHub(object sender, RoutedEventArgs e)
+    {
+        GitHubSecret.Clear();
         await board.GitHub.RefreshAsync(true, windowLifetime.Token);
+    }
     private void StopGitHub(object sender, RoutedEventArgs e) => board.GitHub.Stop();
-    private void PreviewGitHub(object sender, RoutedEventArgs e) => board.GitHub.Preview();
+    private void PreviewGitHub(object sender, RoutedEventArgs e) { GitHubSecret.Clear(); board.GitHub.Preview(); }
     private void OpenGitHub(object sender, RoutedEventArgs e)
     {
         if (sender is Button { DataContext: GitHubThread item })
@@ -979,10 +1050,13 @@ public partial class HubWindow : Window
 
     private void NotificationClick(object sender, RoutedEventArgs e) => TogglePage(PanelPage.Notifications, sender);
 
+    private void SendProbe(object sender, RoutedEventArgs e) =>
+        board.Notifications.SendProbe(WindowsToastReader.SendProbe);
+
     private async void ToggleListener(object sender, RoutedEventArgs e)
     {
         if (board.Notifications.Enabled)
-            board.Notifications.Stop();
+            board.Notifications.StopByUser();
         else
             await board.Notifications.EnableAsync();
     }
@@ -1018,6 +1092,8 @@ public partial class HubWindow : Window
     {
         closing = true;
         board.Extensions.Stop();
+        board.GitHub.Stop();
+        board.Todo.Stop();
         windowLifetime.Cancel();
         windowLifetime.Dispose();
         pointerTimer.Stop();
@@ -1036,12 +1112,14 @@ public partial class HubWindow : Window
 public sealed class HubTemplateSelector : DataTemplateSelector
 {
     public DataTemplate? Standard { get; set; }
+    public DataTemplate? TodoTile { get; set; }
     public DataTemplate? SystemTile { get; set; }
     public DataTemplate? UsageTile { get; set; }
     public DataTemplate? GitHubTile { get; set; }
     public override DataTemplate? SelectTemplate(object item, DependencyObject container) =>
         item switch
         {
+            HubCard { Id: "tasks" } => TodoTile,
             HubCard { Id: "system" } => SystemTile,
             HubCard { Id: "quota" } => UsageTile,
             HubCard { Id: "github" } => GitHubTile,
@@ -1061,8 +1139,8 @@ internal sealed class EdgeStrip : Window
         ShowActivated = false;
         ShowInTaskbar = false;
         SetResourceReference(BackgroundProperty, "Accent");
-        Width = 8;
-        Height = 116;
+        Width = 2;
+        Height = 16;
         handle = new WindowInteropHelper(this).EnsureHandle();
         HwndSource.FromHwnd(handle).AddHook(MouseActivation);
     }

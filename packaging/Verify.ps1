@@ -1,7 +1,9 @@
+param([string]$OutputRoot)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$portable = Join-Path $root 'artifacts\win-x64'
-$file = Join-Path $root 'artifacts\EdgeNotificationHub-0.5.0-x64-unsigned.msix'
+if (!$OutputRoot) { $OutputRoot = Join-Path $root 'artifacts' }
+$portable = Join-Path $OutputRoot 'win-x64'
+$file = Join-Path $OutputRoot 'EdgeNotificationHub-0.5.3-x64-unsigned.msix'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip = [IO.Compression.ZipFile]::OpenRead($file)
 try {
@@ -16,14 +18,15 @@ try {
     $caps = @($manifest.Package.Capabilities.ChildNodes | ForEach-Object { $_.GetAttribute('Name') } | Sort-Object)
     if (($caps -join ',') -cne 'runFullTrust,userNotificationListener') { throw 'Unexpected capabilities' }
     if ($zip.GetEntry('AppxSignature.p7x')) { throw 'Expected unsigned build' }
-    foreach ($name in @('tools/gh.exe','licenses/GitHub-CLI-LICENSE.txt','EdgeNotificationHub.exe','EdgeNotificationHub.dll','WinRT.Runtime.dll','Microsoft.Windows.SDK.NET.dll',
+    if ($zip.GetEntry('tools/gh.exe')) { throw 'Unexpected bundled CLI' }
+    foreach ($name in @('licenses/GitHub-CLI-LICENSE.txt','EdgeNotificationHub.exe','EdgeNotificationHub.dll','WinRT.Runtime.dll','Microsoft.Windows.SDK.NET.dll',
                          'THIRD-PARTY-NOTICES.md','Assets/Icon.png','Assets/Tile.png','Assets/Store.png','AppxBlockMap.xml')) {
         if (!$zip.GetEntry($name)) { throw "Missing $name" }
     }
     $count = 0
     foreach ($entry in $zip.Entries) {
         $name = [Uri]::UnescapeDataString($entry.FullName)
-        if ($name -match '(^/|\\|\.\.|:|\.db($|-)|\.pfx$|\.p12$|\.key$)') { throw "Unexpected entry $name" }
+        if ($name -match '(^/|\\|\.\.|:|todoist\.project\.json$|\.db($|-)|\.pfx$|\.p12$|\.key$)') { throw "Unexpected entry $name" }
         if ($name -in @('AppxManifest.xml','AppxBlockMap.xml','[Content_Types].xml','Assets/Icon.png','Assets/Tile.png','Assets/Store.png')) { continue }
         $stream = $entry.Open()
         try { $hash = (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash } finally { $stream.Dispose() }

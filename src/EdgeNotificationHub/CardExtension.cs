@@ -127,7 +127,6 @@ internal sealed partial class ExtensionBoard(BoardViewModel board) : ObservableO
     private string? executable;
     private CancellationTokenSource? running;
     [ObservableProperty] private bool enabled;
-    [ObservableProperty] private bool editorOpen;
     [ObservableProperty] private bool busy;
     [ObservableProperty] private string status = "只运行你信任的独立扩展。打开应用后需要重新选择。";
 

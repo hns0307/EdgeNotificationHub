@@ -39,12 +39,36 @@ internal sealed partial class NotificationCenter : ObservableObject
     public string Heading => Demo ? "通知 · 演示数据" : "Windows 通知";
     public string Explanation => Demo
         ? "便携版仅使用合成通知。可在这里试用静音、关闭与恢复。"
-        : "仅本次运行。开启后，Hub 可读取所有应用在通知中心的消息，约每 5 秒刷新。通知内容只在内存中显示。";
+        : "开启后，Hub 每 5 秒读取所有应用的通知，仅在内存中显示。下次启动有权限时自动监听。点「停止监听」可取消自动恢复。";
     [ObservableProperty] private string status = "监听已关闭";
     [ObservableProperty] private string toggleLabel = "开启只读监听";
     [ObservableProperty] private string badge = "通知";
     [ObservableProperty] private IReadOnlyList<AppRow> rows = [];
     [ObservableProperty] private bool open;
+    [ObservableProperty] private bool canProbe;
+    [ObservableProperty] private string probeStatus = "";
+    private string? pendingProbe;
+    private DateTimeOffset probeDeadline;
+
+    internal void SendProbe(Action<string> send)
+    {
+        if (!CanProbe || !Enabled || Busy) return;
+        try
+        {
+            if (!CheckAccess()) return;
+            var marker = "Hub-" + Guid.NewGuid().ToString("N")[..12];
+            send(marker);
+            pendingProbe = marker;
+            probeDeadline = clock.GetUtcNow().AddSeconds(25);
+            ProbeStatus = $"等待通知中心回传 {marker}…";
+            CanProbe = false;
+        }
+        catch (Exception)
+        {
+            ProbeStatus = "无法发送，请检查 Windows 是否允许 Hub 显示通知。";
+        }
+    }
+
     internal bool Enabled { get; private set; }
     internal bool Busy { get; private set; }
 
@@ -66,15 +90,33 @@ internal sealed partial class NotificationCenter : ObservableObject
         Render();
     }
 
-    // Only the explicit button path may ask Windows for access. Never persist consent.
-    internal async Task EnableAsync()
+    // Older profiles have no preference. Only resume when Windows already grants access.
+    internal Task ResumeAsync() => board.Document.ResumeNotifications == false
+        ? Task.CompletedTask : StartAsync(interactive: false);
+
+    internal Task EnableAsync() => StartAsync(interactive: true);
+
+    private void Remember(bool resume)
+    {
+        if (board.Document.ResumeNotifications == resume) return;
+        board.Document.ResumeNotifications = resume;
+        board.Save();
+    }
+
+    internal void StopByUser()
+    {
+        Stop();
+        Remember(false);
+    }
+
+    private async Task StartAsync(bool interactive)
     {
         if (reader is null || Busy || Enabled)
             return;
         Busy = true;
         Enabled = true;
         ToggleLabel = "停止监听";
-        Status = "正在请求 Windows 授权…";
+        Status = interactive ? "正在请求 Windows 授权…" : "正在检查通知访问权限…";
         try
         {
             if (!reader.Supported)
@@ -82,17 +124,19 @@ internal sealed partial class NotificationCenter : ObservableObject
                 Stop("当前系统不支持通知监听");
                 return;
             }
-            var result = await reader.RequestAsync();
+            var result = interactive ? await reader.RequestAsync() : reader.Check();
             if (!Enabled)
                 return;
             if (result != ListenerAccess.Allowed)
             {
+                if (board.Document.ResumeNotifications == true) Remember(false);
                 Stop(result == ListenerAccess.Denied
                     ? "Windows 已拒绝访问。请检查系统的通知访问权限后再试。"
-                    : "尚未授权，可再次开启");
+                    : "尚未授权，点「开启只读监听」授权");
                 return;
             }
             await ReadAsync(initial: true);
+            if (Enabled) Remember(true);
         }
         catch (Exception error)
         {
@@ -127,6 +171,17 @@ internal sealed partial class NotificationCenter : ObservableObject
         var next = snapshot.Where(t => !string.IsNullOrWhiteSpace(t.AppId))
             .OrderByDescending(t => t.Created).ThenBy(t => t.AppId, StringComparer.Ordinal).ThenBy(t => t.Id)
             .DistinctBy(t => (t.AppId, t.Id)).ToArray();
+        if (initial) CanProbe = true;
+        if (pendingProbe is { } probe)
+        {
+            bool received = next.Any(t => t.Preview.Contains(probe, StringComparison.Ordinal));
+            if (received || clock.GetUtcNow() >= probeDeadline)
+            {
+                ProbeStatus = received ? $"已从通知中心读回 {probe}" : "未收到测试通知，请检查系统通知设置。";
+                pendingProbe = null;
+                CanProbe = true;
+            }
+        }
         if (!initial && items.SequenceEqual(next) && CurrentRules.All(p => p.Value.Until is null || p.Value.Until > clock.GetUtcNow()))
             return;
         items = next;
@@ -139,6 +194,7 @@ internal sealed partial class NotificationCenter : ObservableObject
         if (reader!.Check() == ListenerAccess.Allowed)
             return true;
         Stop("通知访问权限已撤销，已停止监听");
+        Remember(false);
         return false;
     }
 
@@ -156,6 +212,9 @@ internal sealed partial class NotificationCenter : ObservableObject
     internal void Stop(string reason = "监听已关闭")
     {
         Enabled = false;
+        CanProbe = false;
+        pendingProbe = null;
+        ProbeStatus = "";
         ToggleLabel = "开启只读监听";
         Status = reason;
         items = [];

@@ -54,9 +54,14 @@ internal sealed class LayoutDocument
     public LayoutMode Mode { get; set; }
     public List<SectionLayout> Sections { get; set; } = [];
     public PanelPlacement Placement { get; set; } = new();
+    public Dictionary<string, PanelSize> HorizontalCards { get; set; } = [];
+    public Dictionary<string, PanelSize> VerticalCards { get; set; } = [];
+    internal Dictionary<string, PanelSize> CardSizes(bool horizontal) => horizontal ? HorizontalCards : VerticalCards;
     public PanelSizes Sizes { get; set; } = new();
     public ThemePreferences Theme { get; set; } = new();
     public WindowLook WindowLook { get; set; } = new();
+    public TodoCache Todo { get; set; } = new();
+    public bool? ResumeNotifications { get; set; }
     public Dictionary<string, NotificationRule> NotificationRules { get; set; } = new();
     public HotkeySpec Hotkey { get; set; } = HotkeySpec.Default;
     public HotkeyTrigger HotkeyTrigger { get; set; }

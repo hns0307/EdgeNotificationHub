@@ -1,3 +1,4 @@
+param([string]$OutputRoot, [switch]$Baseline)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $tools = Join-Path $PSScriptRoot 'Tools.proj'
@@ -9,11 +10,17 @@ if (!(Test-Path -LiteralPath $makeAppx)) { throw 'MakeAppx not found' }
 
 # Only publish output from this invocation enters the MSIX. No profiles or extra user files.
 $stage = Join-Path $PSScriptRoot ('obj\stage-' + [Guid]::NewGuid().ToString('N'))
-$portable = Join-Path $root 'artifacts\win-x64'
-$package = Join-Path $root 'artifacts\EdgeNotificationHub-0.5.0-x64-unsigned.msix'
-& (Join-Path $PSScriptRoot 'PrepareGitHubCli.ps1')
+if (!$OutputRoot) { $OutputRoot = Join-Path $root 'artifacts' }
+$portable = Join-Path $OutputRoot 'win-x64'
+$package = Join-Path $OutputRoot 'EdgeNotificationHub-0.5.3-x64-unsigned.msix'
+if (Test-Path (Join-Path $portable 'tools/gh.exe')) { throw 'Previous CLI payload detected. Choose a fresh -OutputRoot.' }
 dotnet publish (Join-Path $root 'src\EdgeNotificationHub') -c Release -r win-x64 --self-contained true -p:NuGetAudit=false -o $stage
 if ($LASTEXITCODE) { throw 'Publish failed' }
+if (!$Baseline) {
+    $symbols = Join-Path $OutputRoot 'symbols'
+    New-Item -ItemType Directory -Force -Path $symbols | Out-Null
+    Get-ChildItem $stage -File -Filter '*.pdb' | Move-Item -Destination $symbols -Force
+}
 New-Item -ItemType Directory -Force -Path $portable | Out-Null
 Get-ChildItem -LiteralPath $stage | Copy-Item -Destination $portable -Recurse -Force
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'AppxManifest.xml') -Destination $stage
@@ -37,4 +44,4 @@ foreach ($entry in @{ Store=50; Tile=150; Icon=44 }.GetEnumerator()) {
 & $makeAppx pack /d $stage /p $package /o
 if ($LASTEXITCODE) { throw 'MakeAppx pack failed' }
 Write-Output $package
-& (Join-Path $PSScriptRoot 'Verify.ps1')
+& (Join-Path $PSScriptRoot 'Verify.ps1') -OutputRoot $OutputRoot

@@ -29,9 +29,21 @@ internal sealed class GitHubSource : IGitHubSource
         @"\Ahttps://api\.github\.com/repos/(" + Repo + @")/(issues|pulls)/([1-9][0-9]*)\z",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
+    // Only an explicit CLI selection can start gh. Never search the working directory.
+    internal static string? LocalCli()
+    {
+        foreach (var path in new[] {
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "GitHub CLI", "gh.exe"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "GitHub CLI", "gh.exe"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WinGet", "Links", "gh.exe")
+        })
+            if (Path.IsPathFullyQualified(path) && File.Exists(path)) return path;
+        return null;
+    }
+
     internal static ProcessStartInfo Request(int page)
     {
-        var command = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "tools", "gh.exe"))
+        var command = new ProcessStartInfo(LocalCli() ?? "")
         {
             RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true,
             UseShellExecute = false, CreateNoWindow = true, StandardOutputEncoding = Encoding.UTF8,
@@ -58,11 +70,14 @@ internal sealed class GitHubSource : IGitHubSource
         try
         {
             var response = child.StandardOutput.ReadToEndAsync(token);
-            var discard = child.StandardError.BaseStream.CopyToAsync(Stream.Null, token);
+            var discard = child.StandardError.ReadToEndAsync(token);
             await Task.WhenAll(response, discard, child.WaitForExitAsync(token)).ConfigureAwait(false);
-            if (child.ExitCode == 4 || response.Result.StartsWith("HTTP/", StringComparison.Ordinal) &&
-                Regex.IsMatch(response.Result, @"\AHTTP/\S+ (401|403)\b"))
-                throw new UnauthorizedAccessException();
+            var status = Regex.Match(response.Result, @"\AHTTP/\S+ (\d{3})\b");
+            if (status.Success)
+                GitHubFailure.Check(int.Parse(status.Groups[1].Value), response.Result.Split(["\r\n\r\n", "\n\n"], 2, StringSplitOptions.None)[0]);
+            if (child.ExitCode == 4 || (child.ExitCode != 0 &&
+                Regex.IsMatch(discard.Result, @"(?i)gh auth login|not logged in|authentication required")))
+                throw new GitHubFailure(GitHubProblem.Login);
             if (child.ExitCode != 0) throw new IOException();
             return ParsePage(response.Result);
         }
@@ -87,7 +102,12 @@ internal sealed class GitHubSource : IGitHubSource
                 int.TryParse(header.AsSpan(header.IndexOf(':') + 1), out int seconds))
                 interval = Math.Max(interval, seconds);
         }
-        using var json = JsonDocument.Parse(reader.ReadToEnd());
+        return ParseBody(reader.ReadToEnd(), more, interval);
+    }
+
+    internal static GitHubPage ParseBody(string body, bool more, int interval)
+    {
+        using var json = JsonDocument.Parse(body);
         List<GitHubThread> threads = [];
         foreach (var item in json.RootElement.EnumerateArray())
         {

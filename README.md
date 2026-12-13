@@ -1,6 +1,12 @@
 # Edge Notification Hub
 
-Windows 11 x64 的独立 WPF 贴边面板。便携版和 MSIX 版均可查看本机系统状态、Codex 剩余额度和 GitHub 通知。Windows 通知在便携版使用演示数据，在 MSIX 版需手动开启并授权。待办仍为演示。
+Windows 11 x64 的独立 WPF 贴边面板。便携版和 MSIX 版均可查看本机系统状态、Codex 剩余额度和 GitHub 通知。Windows 通知在便携版使用演示数据。MSIX 版首次需手动授权，之后启动 Hub 自动恢复。点「停止监听」后重启保持关闭。项目待办可按下文配置 Todoist。
+
+## 安装版与便携版
+
+普通 x64 安装包 `EdgeNotificationHub-0.5.3-Setup-x64.exe` 自带 .NET 10，安装到当前用户目录，开始菜单入口为 Edge Notification Hub (Desktop)。桌面快捷方式可选，不会开机自启。此测试版未签名，不要绕过系统安全警告。升级或卸载前请退出普通版。卸载仅移除程序和快捷方式，默认保留用户布局。真实 Windows 通知请继续使用签名 MSIX。
+
+在装有 Inno Setup 7.1.1 和 .NET 10 SDK 的 Windows x64 上使用 PowerShell 7 构建。运行 `./packaging/New-Setup.ps1 -Compiler 'ISCC.exe 的绝对路径'`。产物和 SHA-256 记录位于 `artifacts/release`。脚本使用独立发布目录，默认不覆盖同名安装包。附加 `-Baseline` 生成同功能的普通压缩对照包。
 
 ## 启动
 
@@ -15,7 +21,6 @@ Windows 11 x64 的独立 WPF 贴边面板。便携版和 MSIX 版均可查看本
 使用 .NET 10 SDK 从源码启动或重新发布：
 
 ```powershell
-.\packaging\PrepareGitHubCli.ps1
 dotnet run --project .\src\EdgeNotificationHub
 dotnet publish .\src\EdgeNotificationHub -c Release -r win-x64 --self-contained true -o .\artifacts\win-x64
 ```
@@ -24,17 +29,19 @@ dotnet publish .\src\EdgeNotificationHub -c Release -r win-x64 --self-contained 
 
 在「我的工作」分区横向滚动到 GitHub 卡，点「查看」。也可以从右上角「通知演示」或「通知」进入 GitHub。点「公开示例」可直接试用两个仓库的分组和网页跳转，不读取个人数据。点「停止」退出示例。
 
-点「开始读取」使用 GitHub CLI 对 github.com 的现有授权，仅本次运行有效。没有授权时，可自行在项目根目录运行下方命令，在浏览器中核对权限并授权，然后回卡片点「重试」。无需向 Hub 粘贴凭据。移动便携版时请包含 tools 目录。
+在「设置 → 通知与集成 → GitHub」点「打开令牌页面」，在 github.com 新建有期限的经典个人访问令牌，只选 notifications。GitHub 此接口不支持细粒度令牌。把令牌填入 Hub 密码框，点「连接并读取」。应用仅使用 GET，拒绝重定向。停止或退出后不再保留令牌。请勿把凭据发给其他人或写进仓库。可在 GitHub 的 Tokens (classic) 中撤销。
+
+已有官方 GitHub CLI 的用户也可选择「使用本机 CLI」，支持 Program Files 或当前用户 Programs 下的 GitHub CLI 目录。授权由本机 gh 管理，Hub 不读取其凭据文件。若需要可自行在终端运行
 
 ```powershell
-.\artifacts\win-x64\tools\gh.exe auth login --hostname github.com --web --scopes notifications
+gh auth login --hostname github.com --web --scopes notifications
 ```
 
 - 仅 GET 未读通知。按仓库分组，按最近更新排序。最多读取前 10 页（每页 50 条），仅显示能确认原始链接的 Issue 和 PR。展开时按 GitHub 的刷新间隔检查，最短 60 秒。「停止」清除内存里的收件箱，不退出 GitHub 账号。
-- 点标题在默认浏览器打开 github.com 原页面。Hub 不调用标记已读、评论、订阅、创建待办或其他写入接口。登录后的网页自身可能更新 GitHub 已读状态。Hub 不保存通知内容，也不直接读取凭据。
+- 点标题在默认浏览器打开 github.com 原页面。Hub 不调用标记已读、评论、订阅、创建待办或其他写入接口。登录后的网页自身可能更新 GitHub 已读状态。Hub 不保存通知内容，也不保存密钥。
 - GitHub 的计数单位是讨论线程。同一仓库、同一编号只计一次。Windows 只读监听同时开启时，能从 GitHub 来源、邮件标题或浏览器通知中明确识别的重复项归到 GitHub 卡。不会只按标题或单个编号合并。聊天转发、信息不足、引用多个目标时保留原通知。停止或读取失败后，仍在 Windows 通知中心的消息恢复显示，沿用本地静音规则。
 
-接口与权限参考 [GitHub 通知 API](https://docs.github.com/en/rest/activity/notifications#list-notifications-for-the-authenticated-user) 和 [GitHub CLI 登录](https://cli.github.com/manual/gh_auth_login)。GitHub CLI 为官方 [2.107.0 Windows x64](https://github.com/cli/cli/releases/tag/v2.107.0) 便携程序，随包附带 MIT 声明，构建时校验 SHA-256。
+接口与权限参考 [GitHub 通知 API](https://docs.github.com/en/rest/activity/notifications#list-notifications-for-the-authenticated-user) 和 [GitHub CLI 登录](https://cli.github.com/manual/gh_auth_login)。新版不再捆绑或自动下载 GitHub CLI。旧版发布目录仍有 gh.exe 时，请指定全新的输出目录。
 
 ## 额度
 
@@ -45,6 +52,15 @@ dotnet publish .\src\EdgeNotificationHub -c Release -r win-x64 --self-contained 
 - 卡片页或额度详情页展开时，首次读取后约每 5 分钟刷新，遇到更早的重置时间会提前重读。收起时不发起新请求。查询失败会隐藏旧数值、注明上次成功时间并约一分钟后重试。不在 SQLite 保存额度或原始响应。
 
 接口说明见 [OpenAI Codex App Server](https://developers.openai.com/codex/app-server/)。
+
+## Todoist 待办（试验）
+
+1. 将 `todoist.project.example.json` 复制成不跟踪的 `todoist.project.json`，填写 Todoist 稳定项目 ID 和仓库 `OWNER/REPO`。源码版在项目根目录放配置；便携版放在启动脚本旁或 App 目录，也可通过 `HUB_TODOIST_CONFIG` 指向本机非仓库配置。
+2. 打开「项目待办」，在密码框输入 Todoist API 令牌，点「开始同步」。令牌仅在当前同步会话使用，停止后需重新输入。留空则使用已有的 `HUB_TODOIST_TOKEN` 环境变量。不要把凭据写进配置、代码、命令记录或聊天。每次启动默认关闭；停止会隐藏数据，但不会撤销已发往服务的修改。
+3. 启用后，面板可见时约每两分钟检查一次，收起期间暂停，下次展开时按需续传。使用 Todoist 的 Sync API 游标；接口返回账号任务增量，Hub 只展示及缓存所选项目的未完成任务。不保存其他项目、凭据或整个响应。首次联测宜用仅存放测试任务的账号。
+4. Hub 可新增和完成任务；Codex 可用仓库内的 `edge-hub-todoist` Skill 操作同一个项目。任务使用 Todoist ID，GitHub Issue 用规范链接关联。不承诺实时推送或墙钟提醒。
+5. 停用时先点「停止同步」，退出后移除本机环境变量和项目映射，并在 Todoist 端撤销授权或轮换密钥。停止仅隐藏缓存。服务返回 401/403 后 Hub 会清除当前布局内的待办缓存与游标。
+6. 已在私人测试项目实测 Hub 与项目级 Skill 双向新增、读回、完成及 Skill 改名后的增量刷新。删除、重启续传与离线恢复仅通过模拟服务测试。若 Todoist 拒绝授权或邮箱未验证，需在 Todoist 处理，不应重试写操作；SQLite 中仅保留获准启用后上次成功读取的当前项目缓存。
 
 ## 应用与窗口
 
@@ -66,9 +82,9 @@ dotnet publish .\src\EdgeNotificationHub -c Release -r win-x64 --self-contained 
 ## 通知试用
 
 - **直接试用**。在便携 EXE 右上角点「通知演示」，初始有 QQ 两条、日历一条。可设为已读、静音 1 小时或持续关闭。在同一页点「恢复显示」可立即撤销规则。点「返回卡片」或按 Esc 返回。便携入口不会请求通知权限。
-- **MSIX 构件**。`artifacts\EdgeNotificationHub-0.5.0-x64-unsigned.msix` 未签名，不能直接作为受信任安装包试用。待具备与清单发布者匹配的受信任签名、获准安装并有无私人数据的隔离 Windows 11 环境后，再按下方步骤验收。无需改动日常使用的电脑。
+- **MSIX 构件**。`artifacts\release-0.5.3\EdgeNotificationHub-0.5.3-x64-unsigned.msix` 未签名，不能直接作为受信任安装包试用。本地测试可在构建后运行 `./packaging/Sign-LocalTest.ps1 -OutputRoot $out` 生成单独的签名副本。脚本不自动授信或安装。见 [签名安装与自检](docs/windows-notification-test.md)。
 
-1. 从开始菜单启动已签名安装的 Edge Notification Hub。打开「通知」应显示「监听已关闭」。只有点击「开启只读监听」才请求 Windows 授权。拒绝或关闭提示后应停止读取，不自动重试。
+1. 从开始菜单启动已签名安装的 Edge Notification Hub。打开「通知」可查看监听状态。未授权时不会自动请求，已有授权且未手动停止时自动恢复。只有点击「开启只读监听」才请求 Windows 授权。拒绝或关闭提示后应停止读取，不自动重试。
 2. 在隔离测试账户允许访问，由两个测试应用各发送带唯一测试编号的合成 Toast，等待约 5 秒。检查来源、消息、计数及连续刷新无重复。系统通知中心清除一条测试消息后，Hub 应同步减少。
 3. 在 Hub 静音一个来源、持续关闭另一个来源，确认 Windows 通知中心仍保留测试消息。重启后监听应保持关闭，规则仍可恢复。重新开启后检查静音到期。在隔离环境撤权后，下一轮检查应移除消息并显示撤权提示。
 
@@ -80,33 +96,36 @@ SQLite 保存卡位的应用标识摘要、过滤规则对应的应用名与到�
 
 ```powershell
 $env:NUGET_PACKAGES = Join-Path (Get-Location) '.nuget'
-.\packaging\Publish.ps1
-.\packaging\Verify.ps1
+$out = Join-Path (Get-Location) 'artifacts/release-0.5.3'
+.\packaging\Publish.ps1 -OutputRoot $out
+.\packaging\Verify.ps1 -OutputRoot $out
+.\packaging\New-SimplePortableZip.ps1 -OutputRoot $out
 ```
 
 实现参考 [微软通知监听指南](https://learn.microsoft.com/en-us/windows/apps/develop/notifications/app-notifications/notification-listener) 和 [MSIX 桌面应用清单](https://learn.microsoft.com/en-us/windows/msix/desktop/desktop-to-uwp-manual-conversion)。
 
 ## 配色
 
-在面板底部点「配色」，可选择跟随 Windows、浅色或深色，并选预设强调色或填入 #RRGGBB。更改立即预览；保存后在下次启动恢复，取消不会覆盖原设置。「恢复默认」回到跟随系统和默认强调色，再点保存。强调色会针对背景微调明暗，Windows 高对比度开启时优先使用系统配色。
+在面板底部点「设置」→「主题与强调色」，可选择跟随 Windows、浅色或深色，并选预设强调色或填入 #RRGGBB。更改立即预览；保存后在下次启动恢复，取消不会覆盖原设置。「恢复默认」回到跟随系统和默认强调色，再点保存。强调色会针对背景微调明暗，Windows 高对比度开启时优先使用系统配色。
 
 默认视觉以 [Windows Fluent 色彩](https://learn.microsoft.com/en-us/windows/apps/design/style/color) 和 [WPF UI 主题](https://github.com/lepoco/wpfui/blob/main/docs/documentation/themes.md) 为参考：中性的背景、分层卡面与少量高亮，不引入它们的代码或素材。
 
 ## 操作
 
-- 拖动面板标题到目标显示器的上、下、左、右边缘后松开。窄竖栏默认 320 × 592 DIP，矮横栏默认 780 × 258 DIP。移出约 650 毫秒后收起，鼠标碰到 Hub 贴屏那条边的任意位置即可展开。细条只作提示；感应范围跟随 Hub 的位置与尺寸，不覆盖整条屏幕边缘，也不拦截其他窗口点击；展开和收起沿贴边方向滑动，跟随 Windows 动画设置。面板按目标屏幕的工作区定位。有任务栏占用工作区时，请在工作区与任务栏的交界处找细条。
-- 默认按 `Ctrl+Alt+Space` 呼出面板。打开「快捷键」可录制或输入组合，并选按下或松开触发。松开模式下，按住主键期间另按别的键会取消触发；长按不连发。保存遇到占用时保留原组合。普通打字键须带修饰键；Fn 通常没有 Windows 可识别的按键事件，录不到时可改选 F13 等可识别按键。松开监听不记录键入内容。
-- 「固定」仅让贴边面板保持展开。「显示」可独立设置是否置顶，以及 55%–100% 的窗口不透明度。滑动时即时预览，保存后重启恢复。「解除贴边」回到浮动位置，「退出」关闭程序。
-- 展开后，拖动未贴屏的边可调整宽度或高度，拖动可用的角可同时调整两者。浮动窗口支持四边四角。贴边的一侧保持对齐当前屏幕的工作区。窄竖栏、矮横栏和浮动窗口分别记住尺寸，重启后恢复。点击右下角「默认尺寸」可恢复当前外形的默认大小。
-- 点击「＋ 分区」新增。直接编辑分区名，按 Enter 或离开输入框保存。删除分区时，卡片移到相邻分区。删除最后一个分区时，卡片移入「未分区」。
+- 拖动面板标题到目标显示器的上、下、左、右边缘后松开。窄竖栏默认 320 × 592 DIP，矮横栏默认 780 × 258 DIP。移出约 650 毫秒后收起，鼠标碰到 Hub 贴屏那条边的任意位置即可展开。16 × 2 DIP 的短线只作提示；感应范围跟随 Hub 的位置与尺寸，不覆盖整条屏幕边缘，也不拦截其他窗口点击；展开和收起沿贴边方向滑动，跟随 Windows 动画设置。面板按目标屏幕的工作区定位。有任务栏占用工作区时，请在工作区与任务栏的交界处找细条。
+- 默认按 `Ctrl+Alt+Space` 呼出面板。进入「设置」的快捷键区域点「录入快捷键」并按下实际键位，也可输入组合。Esc 或移开焦点取消正在进行的录入，点「取消」撤回草稿。「恢复默认」填入默认组合，点击「保存快捷键」才应用，并选按下或松开触发。松开模式下，按住主键期间另按别的键会取消触发；长按不连发。保存遇到占用时保留原组合。普通打字键须带修饰键；Fn 通常没有 Windows 可识别的按键事件，录不到时可改选 F13 等可识别按键。松开监听不记录键入内容。
+- 在「设置」→「固定、置顶与透明度」中勾选固定展开即可暂停自动隐藏。还可独立设置是否置顶，以及 55%–100% 的窗口不透明度。滑动时即时预览，保存后重启恢复。「解除贴边」回到浮动位置，「退出」关闭程序。
+- 展开后，拖动未贴屏的边可调整宽度或高度，拖动可用的角可同时调整两者。浮动窗口支持四边四角。贴边的一侧保持对齐当前屏幕的工作区。窄竖栏、矮横栏和浮动窗口分别记住尺寸，重启后恢复。点击「设置」→「恢复当前窗口尺寸」可恢复当前外形的默认大小。
+- 进入「设置」→「卡片与分区」，点击「＋ 新增分区」。直接编辑分区名，按 Enter 或离开输入框保存。删除分区时，卡片移到相邻分区。删除最后一个分区时，卡片移入「未分区」。
 - 左键单击卡片直接打开默认内容；右键选中并显示可用操作，不自动打开。按 Esc 可返回原列表位置；键盘 Enter 打开选中卡，菜单键或 Shift+F10 显示操作。
+- 拖动卡片右边、底边或右下角调整单卡尺寸。横排和竖排分别记忆，右键「恢复卡片默认尺寸」仅重置当前排列。
 - 拖卡面可在同区排序，也可拖到别的分区，包括空白分区。横排和竖排各自记录手动顺序，共用分区归属。跨区时，另一种排列中的该卡放在目标分区末尾。「自动」在窄竖栏使用竖排，在矮横栏使用横排。
 - 卡片显示紧凑摘要，悬停可以看详情。横排卡片可以用滚轮或滚动条浏览。矮横栏中的分区并排放置，分区较多时可用面板底部滚动条继续浏览。
 - 拔掉面板所在的显示器时，Hub 用同一侧边缘回退到主屏。原显示器恢复且设备标识可识别时，可恢复原先的贴边位置。
 
 ## 自定义卡片
 
-点「扩展」选择已信任的独立 EXE。示例、编译方法和安全边界见 [卡片扩展协议](docs/card-extensions.md)。
+进入「设置」底部的扩展区域，选择已信任的独立 EXE。示例、编译方法和安全边界见 [卡片扩展协议](docs/card-extensions.md)。
 
 ## 后续接口
 
@@ -115,7 +134,7 @@ $env:NUGET_PACKAGES = Join-Path (Get-Location) '.nuget'
 | 接入项 | 后续实现边界 |
 | --- | --- |
 | Todoist 与 Dot | Hub 和项目级 Codex Skill 共用 Todoist 项目与任务 ID，并关联稳定的仓库和 Issue ID。Hub 按游标增量同步，Skill 定义操作方式。Dot 待验包括关机后读取云端截止项、改期或完成抑制过时提醒、同一截止时间去重。 |
-| Windows 通知 | 待验证签名安装与真实 Toast 链路。有可靠来源字段后再开放更细分类。 |
+| Windows 通知 | 本地签名安装与启动已验证。真实 Toast、撤权及多来源仍需单独验收。有可靠来源字段后再开放更细分类。 |
 | 额度 | Codex App Server 已接入。Dot 独立日额度待有真实来源后验证。 |
 | GitHub | 已接入只读通知。待有账号授权与签名安装环境后联测真实 Windows 通知。 |
 | 系统 | 内置只读视图已接入。Argus 和 OpenTaskbar 仍为可选的后续入口。 |

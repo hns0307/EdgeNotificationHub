@@ -9,6 +9,11 @@ internal static partial class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        if (args is ["--notifications"])
+        {
+            CheckNotifications().GetAwaiter().GetResult();
+            return;
+        }
         if (args is ["--extension-smoke", var sample])
         {
             CheckExtensionProcess(sample).GetAwaiter().GetResult();
@@ -34,6 +39,8 @@ internal static partial class Program
         CheckUsage().GetAwaiter().GetResult();
         CheckGitHub().GetAwaiter().GetResult();
         CheckExtension().GetAwaiter().GetResult();
+        CheckTodo().GetAwaiter().GetResult();
+        CheckReminderPolicy().GetAwaiter().GetResult();
         CheckSystem();
         CheckNativeHotkey();
         CheckReleaseHotkey();
@@ -94,6 +101,8 @@ internal static partial class Program
             CheckThemePreview(app, window);
             CheckTaskbar(window, board);
             CheckCardInteraction(window, board);
+            CheckCardSizing(window, board);
+            CheckSettings(window, board);
             CheckWindowLook(window, board);
         }
         finally { window.Close(); }
@@ -142,6 +151,14 @@ internal static partial class Program
         Console.WriteLine("PASS independent pin/topmost/opacity, visibility floor and live settings preview");
     }
 
+    private static T? Find<T>(System.Windows.DependencyObject p, Func<T, bool> filter) where T : System.Windows.DependencyObject
+    {
+        if (p is T match && filter(match)) return match;
+        for (int i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(p); i++)
+            if (Find(System.Windows.Media.VisualTreeHelper.GetChild(p, i), filter) is { } found) return found;
+        return null;
+    }
+
     private static void CheckCardInteraction(HubWindow hub, BoardViewModel board)
     {
         var gesture = new CardGesture();
@@ -157,13 +174,6 @@ internal static partial class Program
         gesture.Clear();
         Require(!gesture.Release(first, new(10, 10), 4, 4), "right-click or cancelled gesture doesn't trigger a left click");
 
-        static T? Find<T>(System.Windows.DependencyObject p, Func<T, bool> filter) where T : System.Windows.DependencyObject
-        {
-            if (p is T match && filter(match)) return match;
-            for (int i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(p); i++)
-                if (Find(System.Windows.Media.VisualTreeHelper.GetChild(p, i), filter) is { } found) return found;
-            return null;
-        }
         static void Pump()
         {
             var frame = new System.Windows.Threading.DispatcherFrame();
@@ -351,13 +361,13 @@ internal static partial class Program
                 Require(trigger.Contains(beginning) && trigger.Contains(ending) && !trigger.Contains(before) && !trigger.Contains(after),
                     $"{display.Id} {edge}: both ends trigger, adjacent exterior does not");
                 Require((DockGeometry.IsSide(edge) ? trigger.Width : trigger.Height) == display.Pixels(6), $"{display.Id} {edge}: trigger DPI");
-                Require((DockGeometry.IsSide(edge) ? strip.Height : strip.Width) == display.Pixels(64), $"{display.Id} {edge}: compact indicator length");
+                Require((DockGeometry.IsSide(edge) ? strip.Height : strip.Width) == display.Pixels(16), $"{display.Id} {edge}: compact indicator length");
                 Require(Contains(work, panel) && Contains(panel, strip), $"{display.Id} {edge}: containment");
                 Require(DockGeometry.IsSide(edge)
                     ? panel.Width == display.Pixels(320) && panel.Height == display.Pixels(592)
                     : panel.Width == display.Pixels(780) && panel.Height == display.Pixels(258),
                     $"{display.Id} {edge}: compact expanded size");
-                Require((DockGeometry.IsSide(edge) ? strip.Width : strip.Height) == display.Pixels(3), $"{display.Id} {edge}: indicator DPI");
+                Require((DockGeometry.IsSide(edge) ? strip.Width : strip.Height) == display.Pixels(2), $"{display.Id} {edge}: indicator DPI");
                 Require(edge switch
                 {
                     DockEdge.Left => strip.Left == work.Left,
@@ -371,6 +381,16 @@ internal static partial class Program
         Require(primary.Bounds.Contains(new(0, 500)) && !portrait.Bounds.Contains(new(0, 500)), "primary side of seam");
         Require(DockGeometry.Resolve([primary, portrait], "portrait") == portrait, "restore saved monitor");
         Require(DockGeometry.Resolve([primary], "portrait") == primary, "unplugged monitor fallback");
+        foreach (var side in new[] { DockEdge.Left, DockEdge.Right, DockEdge.Top, DockEdge.Bottom })
+        {
+            var saved = new PanelPlacement { Monitor = portrait.Id, Edge = side, X = .73, Y = .27 };
+            var original = DockGeometry.Expanded(portrait, saved);
+            var fallback = DockGeometry.Expanded(DockGeometry.Resolve([primary], saved.Monitor), saved);
+            Require(fallback.Left >= primary.Work.Left && fallback.Top >= primary.Work.Top &&
+                fallback.Right <= primary.Work.Right && fallback.Bottom <= primary.Work.Bottom, "fallback stays visible");
+            Require(DockGeometry.Expanded(DockGeometry.Resolve([portrait, primary], saved.Monitor), saved) == original,
+                "reconnected portrait restores saved edge and offset");
+        }
         Console.WriteLine("PASS simulated four edges, negative coordinates, mixed DPI, seam and unplug fallback");
     }
 
@@ -401,8 +421,12 @@ internal static partial class Program
         try
         {
             new LayoutStore(path).Read();
+            document.HorizontalCards["tasks"] = new(222, 123);
+            document.VerticalCards["tasks"] = new(203, 157);
             new LayoutStore(path).Save(document);
             var restored = new LayoutStore(path).Read();
+            Require(restored.HorizontalCards["tasks"] == new PanelSize(222, 123) &&
+                restored.VerticalCards["tasks"] == new PanelSize(203, 157), "both card dimensions survive SQLite reload");
             Require(restored.Theme == document.Theme, "theme settings persisted in SQLite");
             Require(restored.HotkeyTrigger == HotkeyTrigger.Release, "release mode persisted in SQLite");
             Require(restored.WindowLook == document.WindowLook, "topmost and opacity persisted in SQLite");
@@ -434,11 +458,13 @@ internal static partial class Program
             command.CommandText = "SELECT json FROM layout WHERE id = 1;";
             var original = JsonNode.Parse((string)command.ExecuteScalar()!)!.AsObject();
             original.Remove("Sizes");
+            original.Remove("HorizontalCards");
+            original.Remove("VerticalCards");
             command.CommandText = "UPDATE layout SET json = $json WHERE id = 1;";
             command.Parameters.AddWithValue("$json", original.ToJsonString());
             command.ExecuteNonQuery();
             var legacy = new LayoutStore(path).Read();
-            Require(legacy.Sizes.For(DockEdge.Right) is null && legacy.Sizes.For(DockEdge.Top) is null &&
+            Require(legacy.HorizontalCards.Count == 0 && legacy.VerticalCards.Count == 0 && legacy.Sizes.For(DockEdge.Right) is null && legacy.Sizes.For(DockEdge.Top) is null &&
                 legacy.Sections[2].Name == "验收分区", "legacy layout keeps its data and uses default dimensions");
         }
         finally

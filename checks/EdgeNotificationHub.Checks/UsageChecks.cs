@@ -87,6 +87,14 @@ internal static partial class Program
         pending.SetResult(snapshot);
         await read;
         Require(fake.Calls == 7 && vm.CanRefresh, "no concurrent reads");
+        fake.Result = () => Task.FromResult(new UsageSnapshot(snapshot.Codex, new("1 天", 44, clock.Now.AddSeconds(2)), false));
+        await vm.RefreshAsync(true, default);
+        Require(vm.DotValue.Contains("44%") && vm.DotReset.Contains("重置"), "independent Dot reset");
+        var previous = await fake.ReadAsync(default);
+        fake.Result = () => Task.FromResult(previous);
+        clock.Now = clock.Now.AddSeconds(3);
+        await vm.RefreshAsync(false, default);
+        Require(vm.DotValue == "暂不可用" && vm.DotReset == "" && vm.Windows.Length > 0, "expired Dot leaves Codex intact");
         Console.WriteLine("PASS quota handshake, multi-window remaining, independent Dot, reset, refresh, error and offline handling");
     }
 }
