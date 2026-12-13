@@ -25,6 +25,8 @@ dotnet run --project .\src\EdgeNotificationHub
 dotnet publish .\src\EdgeNotificationHub -c Release -r win-x64 --self-contained true -o .\artifacts\win-x64
 ```
 
+布局版本不兼容或数据损坏时，可以退出并用 `--profile` 选择其他数据库，也可以打开临时默认布局。临时布局不自动恢复通知监听，退出后不保留本次修改，原数据库会保留。
+
 ## GitHub 通知
 
 在「我的工作」分区横向滚动到 GitHub 卡，点「查看」。也可以从右上角「通知演示」或「通知」进入 GitHub。点「公开示例」可直接试用两个仓库的分组和网页跳转，不读取个人数据。点「停止」退出示例。
@@ -39,7 +41,7 @@ gh auth login --hostname github.com --web --scopes notifications
 
 - 仅 GET 未读通知。按仓库分组，按最近更新排序。最多读取前 10 页（每页 50 条），仅显示能确认原始链接的 Issue 和 PR。展开时按 GitHub 的刷新间隔检查，最短 60 秒。「停止」清除内存里的收件箱，不退出 GitHub 账号。
 - 点标题在默认浏览器打开 github.com 原页面。Hub 不调用标记已读、评论、订阅、创建待办或其他写入接口。登录后的网页自身可能更新 GitHub 已读状态。Hub 不保存通知内容，也不保存密钥。
-- GitHub 的计数单位是讨论线程。同一仓库、同一编号只计一次。Windows 只读监听同时开启时，能从 GitHub 来源、邮件标题或浏览器通知中明确识别的重复项归到 GitHub 卡。不会只按标题或单个编号合并。聊天转发、信息不足、引用多个目标时保留原通知。停止或读取失败后，仍在 Windows 通知中心的消息恢复显示，沿用本地静音规则。
+- GitHub 的计数单位是讨论线程。同一仓库、同一编号只计一次。Windows 只读监听同时开启时，能从 GitHub 来源、邮件标题或浏览器通知中明确识别的重复项归到 GitHub 卡。不会只按标题或单个编号合并。浏览器消息需要有明确的 github.com 站点标签或仅含原始链接。聊天正文嵌入链接、信息不足、引用多个目标时保留原通知。停止或读取失败后，仍在 Windows 通知中心的消息恢复显示，沿用本地静音规则。
 
 接口与权限参考 [GitHub 通知 API](https://docs.github.com/en/rest/activity/notifications#list-notifications-for-the-authenticated-user) 和 [GitHub CLI 登录](https://cli.github.com/manual/gh_auth_login)。新版不再捆绑或自动下载 GitHub CLI。旧版发布目录仍有 gh.exe 时，请指定全新的输出目录。
 
@@ -61,6 +63,10 @@ gh auth login --hostname github.com --web --scopes notifications
 4. Hub 可新增和完成任务；Codex 可用仓库内的 `edge-hub-todoist` Skill 操作同一个项目。任务使用 Todoist ID，GitHub Issue 用规范链接关联。不承诺实时推送或墙钟提醒。
 5. 停用时先点「停止同步」，退出后移除本机环境变量和项目映射，并在 Todoist 端撤销授权或轮换密钥。停止仅隐藏缓存。服务返回 401/403 后 Hub 会清除当前布局内的待办缓存与游标。
 6. 已在私人测试项目实测 Hub 与项目级 Skill 双向新增、读回、完成及 Skill 改名后的增量刷新。删除、重启续传与离线恢复仅通过模拟服务测试。若 Todoist 拒绝授权或邮箱未验证，需在 Todoist 处理，不应重试写操作；SQLite 中仅保留获准启用后上次成功读取的当前项目缓存。
+
+开始同步后，面板显示本次目标项目和仓库。点击新增时即确定标题和 Issue，提交期间可继续编辑下一条。目标映射或凭据变化时，Hub 会停止同步并保留草稿，重新连接后请核对目标再提交。
+
+缓存和游标按凭据、项目与仓库隔离。布局中存储以令牌为密钥、以项目和仓库为输入的 HMAC-SHA256 摘要，不保存令牌。原凭据可以离线查看已缓存的任务。更换令牌、变更映射或首次从旧版升级时，需要联网完成一次全量读取。
 
 ## 应用与窗口
 
@@ -92,6 +98,8 @@ gh auth login --hostname github.com --web --scopes notifications
 
 SQLite 保存卡位的应用标识摘要、过滤规则对应的应用名与到期时间。消息原文和已读状态仅在内存中使用，停止、撤权或退出时清除。不写原文日志、不上传、不读取聊天记录、不对系统通知执行写入或清理操作。演示与真实来源的规则相互独立。
 
+布局数据库被占用时，Hub 会立即停止监听或隐藏未授权的任务，在数据库旁写入空的 `.edgehub-stop.pending` 或 `.edgehub-clear.pending` 文件。重启时优先应用这些标记，写入成功后自动移除。若目录也不可写，页脚会提示重启后可能失效。请恢复写入权限并等待提示消失。
+
 使用 PowerShell 7 在项目根目录重建便携版和未签名包，或单独检查现有包。打包使用 NuGet 还原的微软 MakeAppx，无安装或签名步骤。
 
 ```powershell
@@ -103,6 +111,10 @@ $out = Join-Path (Get-Location) 'artifacts/release-0.5.3'
 ```
 
 实现参考 [微软通知监听指南](https://learn.microsoft.com/en-us/windows/apps/develop/notifications/app-notifications/notification-listener) 和 [MSIX 桌面应用清单](https://learn.microsoft.com/en-us/windows/msix/desktop/desktop-to-uwp-manual-conversion)。
+
+便携 ZIP 脚本会使用同一输出目录的未签名 MSIX，逐一比对文件路径和 SHA-256。多余、缺失或内容不同的文件都会中止打包。目录有遗留文件时，换用新的 `-OutputRoot` 重新发布。
+
+在 Windows x64 上执行 `dotnet run --project ./checks/EdgeNotificationHub.Checks -c Release` 运行应用检查。使用 PowerShell 7 执行 `./checks/PortableZipChecks.ps1` 运行独立的 ZIP 回归检查，测试只使用临时目录和模拟包。
 
 ## 配色
 
