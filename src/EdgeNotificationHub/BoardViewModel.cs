@@ -30,6 +30,16 @@ internal sealed partial class BoardViewModel : ObservableObject
     [ObservableProperty] private bool isDocked;
     [ObservableProperty] private string hotkeyText = "";
     [ObservableProperty] private string hotkeyStatus = "";
+    public string[] ShortcutKeys => Document.Hotkey.ToString().Split('+');
+    public string ShortcutAction => Document.HotkeyTrigger == HotkeyTrigger.Release ? "松开呼出" : "按下呼出";
+
+    internal void ShowSavedShortcut()
+    {
+        HotkeyStatus = "";
+        OnPropertyChanged(nameof(ShortcutKeys));
+        OnPropertyChanged(nameof(ShortcutAction));
+    }
+
     [ObservableProperty] private bool hotkeyOnRelease;
     [ObservableProperty] private string storageError = "";
     [ObservableProperty] private bool settingsOpen;
@@ -222,6 +232,7 @@ internal sealed partial class SectionViewModel(SectionLayout model, BoardViewMod
     internal SectionLayout Model { get; } = model;
     public BoardViewModel Board { get; } = board;
     public ObservableCollection<HubCard> Cards { get; } = [];
+    public bool HasMeters => Cards.Any(card => card.Kind is CardKind.Usage or CardKind.System);
     public string Name
     {
         get => Model.Name;
@@ -235,6 +246,7 @@ internal sealed partial class SectionViewModel(SectionLayout model, BoardViewMod
 
     internal void Refresh(IReadOnlyDictionary<string, HubCard> available, bool horizontal)
     {
+        bool hadMeters = HasMeters;
         int index = 0;
         foreach (string id in Model.Order(horizontal))
         {
@@ -248,5 +260,6 @@ internal sealed partial class SectionViewModel(SectionLayout model, BoardViewMod
         }
         while (Cards.Count > index)
             Cards.RemoveAt(Cards.Count - 1);
+        if (HasMeters != hadMeters) OnPropertyChanged(nameof(HasMeters));
     }
 }

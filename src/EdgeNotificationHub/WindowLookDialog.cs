@@ -39,15 +39,21 @@ internal sealed class WindowLookDialog : Window
         var stack = new StackPanel { Margin = new(22, 17, 22, 19) };
         Content = stack;
         stack.Children.Add(new TextBlock { Text = "显示", FontSize = 21, FontWeight = FontWeights.SemiBold });
+        void AddHint(string text)
+        {
+            var hint = new TextBlock { Text = text };
+            hint.SetResourceReference(StyleProperty, "StatusText");
+            stack.Children.Add(hint);
+        }
         pin.IsEnabled = docked;
         pin.IsChecked = pinned;
         topmost.IsChecked = original.Topmost;
         pin.SetResourceReference(ForegroundProperty, "Ink");
         topmost.SetResourceReference(ForegroundProperty, "Ink");
         stack.Children.Add(pin);
-        stack.Children.Add(new TextBlock { Text = docked ? "固定时，移开鼠标也不会收起。" : "贴边后才能选择是否固定展开。" });
+        AddHint(docked ? "固定时，移开鼠标也不会收起。" : "贴边后才能选择是否固定展开。");
         stack.Children.Add(topmost);
-        stack.Children.Add(new TextBlock { Text = "仅改变窗口层级，不影响自动收起。" });
+        AddHint("仅改变窗口层级，不影响自动收起。");
 
         opacity.Value = original.ClampedOpacity;
         AutomationProperties.SetName(opacity, "窗口不透明度");
@@ -57,7 +63,7 @@ internal sealed class WindowLookDialog : Window
         opacity.ValueChanged += (_, _) => { DescribeOpacity(); preview((int)Math.Round(opacity.Value)); };
         stack.Children.Add(opacityTitle);
         stack.Children.Add(opacity);
-        stack.Children.Add(new TextBlock { Text = "调整会即时预览；保存到本地设置。设置窗口始终清晰可读。" });
+        AddHint("调整时可即时预览，设置窗口始终保持清晰。");
 
         var footer = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new(0, 15, 0, 0) };
         stack.Children.Add(footer);
@@ -67,6 +73,7 @@ internal sealed class WindowLookDialog : Window
         footer.Children.Add(new Button { Content = "取消", IsCancel = true, Margin = new(0, 0, 8, 0) });
         var save = new Button { Content = "保存", IsDefault = true, MinWidth = 72 };
         save.Click += (_, _) => DialogResult = true;
+        save.SetResourceReference(StyleProperty, "PrimaryButton");
         footer.Children.Add(save);
     }
 }

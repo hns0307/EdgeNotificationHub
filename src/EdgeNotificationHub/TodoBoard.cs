@@ -118,12 +118,12 @@ internal sealed partial class TodoBoard(
     [ObservableProperty] private string destination = "";
     [ObservableProperty] private bool enabled;
     [ObservableProperty] private bool ready;
-    [ObservableProperty] private string status = "待办同步关闭。配置后可手动开启。";
+    [ObservableProperty] private string status = "配置后可手动开启同步";
     [ObservableProperty] private string title = "";
     [ObservableProperty] private string issue = "";
     [ObservableProperty] private TodoRow[] rows = [];
     public string ToggleText => Enabled ? "停止同步" : "开始同步";
-    public string CardSummary => Enabled ? $"{Rows.Length} 项 · 查看同步状态" : "Todoist 同步未开启";
+    public string CardSummary => Enabled ? $"{Rows.Length} 项未完成" : "Todoist 未同步";
 
     partial void OnEnabledChanged(bool value)
     {

@@ -1,7 +1,9 @@
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
+using System.Windows.Shapes;
 
 namespace EdgeNotificationHub;
 
@@ -31,12 +33,14 @@ internal sealed class ThemeDialog : Window
         var stack = new StackPanel { Margin = new(22, 17, 22, 19) };
         Content = stack;
         stack.Children.Add(new TextBlock { Text = "外观", FontSize = 21, FontWeight = FontWeights.SemiBold });
-        stack.Children.Add(new TextBlock { Text = "更改会即时预览，保存后在下次启动恢复。", Margin = new(0, 4, 0, 13) });
-        var modes = new WrapPanel();
+        var description = new TextBlock { Text = "更改会即时预览，保存后在下次启动恢复。", Margin = new(0, 4, 0, 15) };
+        description.SetResourceReference(StyleProperty, "StatusText");
+        stack.Children.Add(description);
+        var modes = new UniformGrid { Rows = 1 };
         stack.Children.Add(modes);
         foreach (var radio in new[] { system, light, dark })
         {
-            radio.Margin = new(0, 0, 17, 0);
+            radio.Margin = new(0, 0, 6, 0);
             radio.SetResourceReference(ForegroundProperty, "Ink");
             modes.Children.Add(radio);
         }
@@ -51,11 +55,18 @@ internal sealed class ThemeDialog : Window
         stack.Children.Add(presets);
         foreach (var (label, color) in new[] { ("蓝", "#4776C8"), ("紫", "#8C56C9"), ("金", "#E69F3B"), ("玫瑰", "#CA5F79") })
         {
-            var button = new Button { Content = label, MinWidth = 45, Margin = new(0, 0, 6, 0) };
+            var swatch = new StackPanel { Orientation = Orientation.Horizontal };
+            swatch.Children.Add(new Ellipse
+            {
+                Width = 14, Height = 14, Margin = new(0, 0, 6, 0),
+                Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString(color))
+            });
+            swatch.Children.Add(new TextBlock { Text = label });
+            var button = new Button { Content = swatch, ToolTip = color, Margin = new(0, 0, 6, 0) };
+            AutomationProperties.SetName(button, label + "色");
             button.Click += (_, _) => accent.Text = color;
             presets.Children.Add(button);
         }
-        feedback.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
         stack.Children.Add(feedback);
         var footer = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new(0, 14, 0, 0) };
         stack.Children.Add(footer);
@@ -63,6 +74,7 @@ internal sealed class ThemeDialog : Window
         reset.Click += (_, _) => { system.IsChecked = true; accent.Clear(); Preview(); };
         footer.Children.Add(reset);
         footer.Children.Add(new Button { Content = "取消", IsCancel = true, Margin = new(0, 0, 8, 0) });
+        save.SetResourceReference(StyleProperty, "PrimaryButton");
         footer.Children.Add(save);
         save.Click += (_, _) => { if (Preview()) DialogResult = true; };
         foreach (var radio in new[] { system, light, dark })
@@ -76,11 +88,13 @@ internal sealed class ThemeDialog : Window
         string text = accent.Text.Trim();
         if (text.Length != 0 && !HubTheme.TryAccent(text, out _))
         {
+            feedback.SetResourceReference(TextBlock.ForegroundProperty, "Warning");
             feedback.Text = "输入 #RRGGBB（例如 #4776C8），或留空。";
             save.IsEnabled = false;
             return false;
         }
         save.IsEnabled = true;
+        feedback.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
         feedback.Text = "强调色会按背景微调亮度，确保文字清晰。";
         Selection = new(light.IsChecked == true ? HubThemeMode.Light : dark.IsChecked == true ? HubThemeMode.Dark : HubThemeMode.System,
             text.Length == 0 ? null : text.ToUpperInvariant());

@@ -5,6 +5,15 @@ using System.Windows.Data;
 
 namespace EdgeNotificationHub;
 
+internal static class CardSizing
+{
+    internal const int MinimumWorkWidth = 112;
+    internal static int MinimumHeight(HubCard card, bool horizontal) =>
+        horizontal || card.Kind is CardKind.System or CardKind.Usage ? 90 : 59;
+    internal static int MinimumWidth(HubCard card, bool horizontal) =>
+        !horizontal || card.Kind is CardKind.System or CardKind.Usage ? 150 : MinimumWorkWidth;
+}
+
 public partial class HubWindow
 {
     private sealed record CardDrag(Thumb Grip, ListBoxItem Item, HubCard Card, bool Horizontal);
@@ -25,7 +34,7 @@ public partial class HubWindow
         {
             if (size.Width > 0)
             {
-                item.Width = Math.Max(150, size.Width);
+                item.Width = Math.Max(CardSizing.MinimumWidth(card, board.Horizontal), size.Width);
                 item.HorizontalAlignment = HorizontalAlignment.Left;
             }
             else
@@ -33,7 +42,8 @@ public partial class HubWindow
                 item.ClearValue(WidthProperty);
                 item.ClearValue(HorizontalAlignmentProperty);
             }
-            item.Height = size.Height > 0 ? Math.Clamp(size.Height, 90, 480) : double.NaN;
+            if (size.Height > 0) item.Height = Math.Clamp(size.Height, CardSizing.MinimumHeight(card, board.Horizontal), 480);
+            else item.ClearValue(HeightProperty);
         }
         else
         {
@@ -66,10 +76,14 @@ public partial class HubWindow
         if (drag.Grip.Tag is "Width" or "Both")
         {
             item.HorizontalAlignment = HorizontalAlignment.Left;
-            item.Width = Math.Clamp(item.ActualWidth + e.HorizontalChange, Math.Min(150, item.MaxWidth), item.MaxWidth);
+            double minimum = Math.Min(CardSizing.MinimumWidth(drag.Card, drag.Horizontal), item.MaxWidth);
+            item.Width = Math.Clamp(item.ActualWidth + e.HorizontalChange, minimum, item.MaxWidth);
         }
         if (drag.Grip.Tag is "Height" or "Both")
-            item.Height = Math.Clamp(item.ActualHeight + e.VerticalChange, 90, Math.Clamp(BoardScroll.ViewportHeight, 90, 480));
+        {
+            int minimum = CardSizing.MinimumHeight(drag.Card, drag.Horizontal);
+            item.Height = Math.Clamp(item.ActualHeight + e.VerticalChange, minimum, Math.Clamp(BoardScroll.ViewportHeight, minimum, 480));
+        }
         e.Handled = true;
     }
 

@@ -43,6 +43,7 @@ internal sealed partial class NotificationCenter : ObservableObject
     [ObservableProperty] private string status = "监听已关闭";
     [ObservableProperty] private string toggleLabel = "开启只读监听";
     [ObservableProperty] private string badge = "通知";
+    [ObservableProperty] private int unreadCount;
     [ObservableProperty] private IReadOnlyList<AppRow> rows = [];
     [ObservableProperty] private bool open;
     [ObservableProperty] private bool canProbe;
@@ -268,7 +269,7 @@ internal sealed partial class NotificationCenter : ObservableObject
             var messages = group.Select(t => new CardLine(t.Created.ToLocalTime().ToString("MM-dd HH:mm"), t.Preview)).ToArray();
             sources.Add(new(key, name, state, true, count > 0, messages));
             cards.Add(new(key, CardKind.Notifications, $"通知 · {state}", name,
-                group.First().Preview, messages.Take(4).ToArray(), Demo));
+                group.First().Preview, messages.Take(4).ToArray(), Demo) { UnreadCount = count });
         }
         foreach (var (key, rule) in CurrentRules)
         {
@@ -283,6 +284,7 @@ internal sealed partial class NotificationCenter : ObservableObject
                 : cards.Count == 0 ? "全部来源已静音或关闭" : $"{cards.Count} 个应用 · {unread} 条未读";
         if (merged > 0 && merged < items.Length) Status += $" · 已合并 {merged} 条 GitHub 通知";
         string label = Demo ? "通知演示" : "通知";
+        UnreadCount = unread;
         Badge = unread > 0 ? $"{label} {unread}" : label;
         board.ReplaceNotifications(cards);
     }

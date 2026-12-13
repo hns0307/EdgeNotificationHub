@@ -53,6 +53,7 @@ internal static partial class Program
     {
         var app = new App();
         app.InitializeComponent();
+        HubTheme.Apply(app.Resources, new());
         var board = new BoardViewModel(LayoutDocument.CreateDefault(),
             new LayoutStore(Path.Combine(Path.GetTempPath(), $"Hub-hit-{Guid.NewGuid():N}.db")), DemoCards.All);
         board.Notifications.Open = true;
@@ -486,8 +487,10 @@ internal static partial class Program
         {
             var palette = HubTheme.Palette(new(mode, input), true);
             foreach (var key in new[] { "Ink", "Muted", "Accent", "Warning" })
-            foreach (var surface in new[] { "Panel", "Surface", "Card" })
+            foreach (var surface in new[] { "Panel", "Surface", "Card", "AccentTint" })
                 Require(HubTheme.Contrast(palette[key], palette[surface]) >= 4.5, $"{mode} {input}: {key} contrast against {surface}");
+            Require(HubTheme.Contrast(palette["OnAccent"], palette["Accent"]) >= 4.5,
+                $"{mode} {input}: primary button text contrast");
         }
         Console.WriteLine("PASS theme defaults, custom color validation, contrast and persisted settings");
     }

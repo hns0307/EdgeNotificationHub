@@ -23,29 +23,43 @@ internal static class HubTheme
     internal static IReadOnlyDictionary<string, Color> Palette(ThemePreferences preferences, bool systemLight)
     {
         bool light = preferences.Mode switch { HubThemeMode.Light => true, HubThemeMode.Dark => false, _ => systemLight };
-        string[] values = light
-            ? ["#17212F", "#465467", "#1D50A0", "#EEF1F6", "#F8FAFE", "#FFFFFF", "#A4ADBA", "#962F17"]
-            : ["#F2F5FA", "#ADB9CC", "#A9C8FF", "#131820", "#1B2330", "#232D3C", "#637187", "#FFC1AC"];
-        string[] keys = ["Ink", "Muted", "Accent", "Panel", "Surface", "Card", "Line", "Warning"];
-        var result = keys.Zip(values).ToDictionary(pair => pair.First, pair => (Color)ColorConverter.ConvertFromString(pair.Second));
-        if (TryAccent(preferences.Accent, out var chosen))
+        Color Pick(string day, string night) => (Color)ColorConverter.ConvertFromString(light ? day : night);
+        var result = new Dictionary<string, Color>
         {
-            // Accents are also used as text; tint toward the contrasting end until readable on all host surfaces.
-            Color end = light ? Colors.Black : Colors.White;
-            var surfaces = new[] { result["Panel"], result["Card"], result["Surface"] };
-            for (int i = 0; i <= 100; i++)
-            {
-                double blend = i / 100.0;
-                byte Mix(byte original, byte target) => (byte)Math.Round(original * (1 - blend) + target * blend);
-                var candidate = Color.FromRgb(Mix(chosen.R, end.R), Mix(chosen.G, end.G), Mix(chosen.B, end.B));
-                if (surfaces.All(surface => Contrast(candidate, surface) >= 4.5))
-                {
-                    result["Accent"] = candidate;
-                    break;
-                }
-            }
+            ["Ink"] = Pick("#1A1A1A", "#FFFFFF"),
+            ["Muted"] = Pick("#5E5E5E", "#C2C2C2"),
+            ["Panel"] = Pick("#F3F3F3", "#202020"),
+            ["Surface"] = Pick("#E8E8E8", "#3B3B3B"),
+            ["Card"] = Pick("#FBFBFB", "#2B2B2B"),
+            ["Line"] = Pick("#E4E4E4", "#393939"),
+            ["Outline"] = Pick("#828282", "#8C8C8C"),
+            ["Warning"] = Pick("#B12B43", "#FFB6BA"),
+            ["Coral"] = Pick("#D64F3E", "#FF927F"),
+            ["Teal"] = Pick("#00836F", "#4AD6B2"),
+            ["Violet"] = Pick("#8251CF", "#BB9AF8")
+        };
+
+        var accent = TryAccent(preferences.Accent, out var chosen) ? chosen : Pick("#0067C0", "#60CDFF");
+        var end = light ? Colors.Black : Colors.White;
+        var surfaces = new[] { result["Panel"], result["Card"], result["Surface"] };
+        // Check the tinted button background too, including when the user chooses a custom color.
+        for (int step = 0; step <= 100; step++)
+        {
+            var candidate = Mix(accent, end, step / 100.0);
+            var tint = Mix(result["Card"], candidate, light ? 0.08 : 0.12);
+            if (Contrast(candidate, tint) < 4.5 || surfaces.Any(bg => Contrast(candidate, bg) < 4.5)) continue;
+            result["Accent"] = candidate;
+            result["AccentTint"] = tint;
+            result["OnAccent"] = light ? Colors.White : result["Panel"];
+            break;
         }
         return result;
+    }
+
+    private static Color Mix(Color a, Color b, double ratio)
+    {
+        byte Channel(byte x, byte y) => (byte)Math.Round(x + (y - x) * ratio);
+        return Color.FromRgb(Channel(a.R, b.R), Channel(a.G, b.G), Channel(a.B, b.B));
     }
 
     internal static double Contrast(Color a, Color b)
@@ -75,15 +89,33 @@ internal static class HubTheme
 
     internal static void Apply(ResourceDictionary resources, ThemePreferences preferences)
     {
+        bool systemLight = ReadSystemLight();
+        // Load WPF's Fluent controls without changing the chrome of our borderless docked windows.
+        const string root = "pack://application:,,,/PresentationFramework.Fluent;component/Themes/Fluent.";
+        bool light = preferences.Mode == HubThemeMode.Light || preferences.Mode == HubThemeMode.System && systemLight;
+        string variant = SystemParameters.HighContrast ? "HC" : light ? "Light" : "Dark";
+        var source = new Uri($"{root}{variant}.xaml");
+        var merged = resources.MergedDictionaries;
+        if (merged.Count == 0 || merged[0].Source?.OriginalString.StartsWith(root, StringComparison.Ordinal) != true)
+            merged.Insert(0, new ResourceDictionary { Source = source });
+        else if (merged[0].Source != source)
+            merged[0] = new ResourceDictionary { Source = source };
+
         IReadOnlyDictionary<string, Color> colors = SystemParameters.HighContrast
             ? new Dictionary<string, Color>
             {
                 ["Ink"] = SystemColors.WindowTextColor, ["Muted"] = SystemColors.WindowTextColor,
-                ["Accent"] = SystemColors.HotTrackColor, ["Panel"] = SystemColors.WindowColor,
+                ["Accent"] = Contrast(SystemColors.HotTrackColor, SystemColors.WindowColor) >= 4.5
+                    ? SystemColors.HotTrackColor : SystemColors.WindowTextColor,
+                ["OnAccent"] = SystemColors.WindowColor,
+                ["AccentTint"] = SystemColors.WindowColor, ["Panel"] = SystemColors.WindowColor,
+                ["Outline"] = SystemColors.WindowTextColor, ["Teal"] = SystemColors.WindowTextColor,
+                ["Violet"] = SystemColors.WindowTextColor,
+                ["Coral"] = SystemColors.WindowTextColor,
                 ["Surface"] = SystemColors.WindowColor, ["Card"] = SystemColors.WindowColor,
                 ["Line"] = SystemColors.WindowTextColor, ["Warning"] = SystemColors.WindowTextColor
             }
-            : Palette(preferences, ReadSystemLight());
+            : Palette(preferences, systemLight);
         foreach (var (key, color) in colors)
         {
             if (resources[key] is SolidColorBrush old && old.Color == color) continue;
