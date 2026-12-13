@@ -170,8 +170,34 @@
                 </DataTrigger>
             </Style.Triggers>
         </Style>
+        <Style x:Key="CardGrip" TargetType="Thumb">
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="dnd:DragDrop.DragSourceIgnore" Value="True" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Thumb">
+                        <Border Background="Transparent">
+                            <Border x:Name="Indicator" CornerRadius="2" Margin="2" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Indicator" Property="Background" Value="{DynamicResource Accent}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <EventSetter Event="DragStarted" Handler="CardSizeStart" />
+            <EventSetter Event="DragDelta" Handler="CardSizeDelta" />
+            <EventSetter Event="DragCompleted" Handler="CardSizeEnd" />
+        </Style>
         <Style x:Key="CardItem" TargetType="ListBoxItem">
             <EventSetter Event="RequestBringIntoView" Handler="CardBringIntoView" />
+            <EventSetter Event="Loaded" Handler="CardLoaded" />
+            <Setter Property="Tag" Value="{Binding DataContext.Board.Horizontal, RelativeSource={RelativeSource AncestorType=ListBox}, NotifyOnTargetUpdated=True}" />
+            <Setter Property="MaxWidth" Value="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=ListBox}}" />
+            <Setter Property="VerticalAlignment" Value="Top" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
             <EventSetter Event="PreviewMouseLeftButtonDown" Handler="CardPointerDown" HandledEventsToo="True" />
             <EventSetter Event="PreviewMouseMove" Handler="CardPointerMove" HandledEventsToo="True" />
             <EventSetter Event="PreviewMouseLeftButtonUp" Handler="CardPointerUp" HandledEventsToo="True" />
@@ -183,9 +209,14 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ListBoxItem">
-                        <Border x:Name="FocusBorder" BorderThickness="1" BorderBrush="Transparent" CornerRadius="8">
-                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" />
-                        </Border>
+                        <Grid ClipToBounds="True">
+                            <Border x:Name="FocusBorder" BorderThickness="1" BorderBrush="Transparent" CornerRadius="8">
+                                <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" />
+                            </Border>
+                            <Thumb Style="{StaticResource CardGrip}" Tag="Width" Cursor="SizeWE" Width="7" HorizontalAlignment="Right" Margin="0,2,0,12" ToolTip="调整卡片宽度" />
+                            <Thumb Style="{StaticResource CardGrip}" Tag="Height" Cursor="SizeNS" Height="7" VerticalAlignment="Bottom" Margin="2,0,12,0" ToolTip="调整卡片高度" />
+                            <Thumb Style="{StaticResource CardGrip}" Tag="Both" Cursor="SizeNWSE" Width="12" Height="12" HorizontalAlignment="Right" VerticalAlignment="Bottom" ToolTip="调整卡片大小 · 右键卡片可重置" />
+                        </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsSelected" Value="True">
                                 <Setter TargetName="FocusBorder" Property="BorderBrush" Value="{DynamicResource Line}" />

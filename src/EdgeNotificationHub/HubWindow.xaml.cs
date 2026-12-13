@@ -75,6 +75,7 @@ public partial class HubWindow : Window
     {
         this.board = board;
         InitializeComponent();
+        Binding.AddTargetUpdatedHandler(this, CardUpdated);
         CreateResizeGrips();
         DockVisual.RenderTransform = slideOffset;
         slideTimer.Tick += (_, _) => AdvanceSlide();
@@ -311,7 +312,7 @@ public partial class HubWindow : Window
 
     private void PointerTick(object? sender, EventArgs e)
     {
-        if (closing || moving || resize is not null || themeDialogOpen || extensionPromptOpen || displayDialogOpen || actionMenu?.IsOpen == true || !board.IsDocked || board.Document.Placement.Pinned ||
+        if (closing || moving || resize is not null || cardDrag is not null || themeDialogOpen || extensionPromptOpen || displayDialogOpen || actionMenu?.IsOpen == true || !board.IsDocked || board.Document.Placement.Pinned ||
             display is null || !NativeWindow.TryCursor(out var cursor))
             return;
         if (!IsVisible)
@@ -731,6 +732,7 @@ public partial class HubWindow : Window
     private void CardPointerDown(object sender, MouseButtonEventArgs e)
     {
         cardGesture.Clear();
+        if (Ancestor<Thumb>(e.OriginalSource as DependencyObject) is not null) return;
         if (sender is ListBoxItem item && item.Content is HubCard &&
             Ancestor<ButtonBase>(e.OriginalSource as DependencyObject) is null)
             cardGesture.Arm(item, e.GetPosition(this));
@@ -763,6 +765,7 @@ public partial class HubWindow : Window
     private void CardContext(object sender, MouseButtonEventArgs e)
     {
         cardGesture.Clear();
+        if (cardDrag is not null || Ancestor<Thumb>(e.OriginalSource as DependencyObject) is not null) return;
         if (sender is not ListBoxItem { Content: HubCard card } item) return;
         ShowCardMenu(card, item);
         e.Handled = true;
@@ -777,6 +780,7 @@ public partial class HubWindow : Window
             if (sourceRow.HasUnread) actions.Add(("设为已读", () => board.Notifications.MarkRead(sourceRow)));
             actions.Add(("静音 1 小时", () => board.Notifications.SetRule(sourceRow, TimeSpan.FromHours(1))));
         }
+        actions.Add(("恢复卡片默认尺寸", () => ResetCard(item, card)));
         ShowActionMenu(item, actions);
     }
 
