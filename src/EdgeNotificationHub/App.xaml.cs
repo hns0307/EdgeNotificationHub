@@ -49,6 +49,8 @@ public partial class App : Application
             var panel = new HubWindow(board);
             MainWindow = panel;
             panel.Start();
+            if (e.Args.Length == 0 && !store.Temporary)
+                panel.RestoreGitHub(new GitHubVault(Path.Combine(Path.GetDirectoryName(path)!, "github.dpapi")));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or SqliteException or JsonException or ArgumentException)
         {

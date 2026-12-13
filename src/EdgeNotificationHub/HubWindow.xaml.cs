@@ -988,7 +988,10 @@ public partial class HubWindow : Window
         GitHubSecret.Clear();
         await board.GitHub.RefreshAsync(true, windowLifetime.Token);
     }
-    private void StopGitHub(object sender, RoutedEventArgs e) => board.GitHub.Stop();
+    internal void RestoreGitHub(GitHubVault vault) =>
+        _ = board.GitHub.RestoreAsync(vault, windowLifetime.Token);
+
+    private void StopGitHub(object sender, RoutedEventArgs e) => board.GitHub.Forget();
     private void PreviewGitHub(object sender, RoutedEventArgs e) { GitHubSecret.Clear(); board.GitHub.Preview(); }
     private void OpenGitHub(object sender, RoutedEventArgs e)
     {

@@ -30,7 +30,7 @@ internal static partial class Program
         var row = (ListBox)ItemsControl.ItemsControlFromItemContainer(quota);
         Require(Math.Abs(quota.ActualWidth - system.ActualWidth) < 1 &&
             Math.Abs(quota.ActualWidth + system.ActualWidth - row.ActualWidth) < 2,
-            "the two default resource cards share the available row");
+            $"the two default resource cards share the available row ({quota.ActualWidth} + {system.ActualWidth} of {row.ActualWidth}, dpi {System.Windows.Media.VisualTreeHelper.GetDpi(row).DpiScaleX})");
         var item = Current();
         var work = ItemsControl.ItemsControlFromItemContainer(item);
         var scroll = Find<ScrollViewer>(work, _ => true)!;

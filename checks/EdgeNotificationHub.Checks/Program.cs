@@ -9,6 +9,11 @@ internal static partial class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        if (args is ["--github"])
+        {
+            CheckGitHub().GetAwaiter().GetResult();
+            return;
+        }
         if (args is ["--notifications"])
         {
             CheckNotifications().GetAwaiter().GetResult();

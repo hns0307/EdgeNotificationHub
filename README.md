@@ -38,7 +38,7 @@ dotnet publish .\src\EdgeNotificationHub -c Release -r win-x64 --self-contained 
 
 在「我的工作」分区找到 GitHub 卡，点「查看」或右箭头。卡片较多时可以横向滚动。也可以从右上角「通知演示」或「通知」进入 GitHub。点「公开示例」可直接试用两个仓库的分组和网页跳转，不读取个人数据。点「停止」退出示例。
 
-在「设置 → 通知与集成 → GitHub」点「打开令牌页面」，在 github.com 新建有期限的经典个人访问令牌，只选 notifications。GitHub 此接口不支持细粒度令牌。把令牌填入 Hub 密码框，点「连接并读取」。应用仅使用 GET，拒绝重定向。停止或退出后不再保留令牌。请勿把凭据发给其他人或写进仓库。可在 GitHub 的 Tokens (classic) 中撤销。
+在「设置 → 通知与集成 → GitHub」点「打开令牌页面」，在 github.com 新建有期限的经典个人访问令牌，只选 notifications。GitHub 此接口不支持细粒度令牌。把令牌填入 Hub 密码框，点「连接并读取」。应用仅使用 GET，拒绝重定向。默认布局首次读取成功后使用 Windows DPAPI（当前用户）加密保存至布局目录 github.dpapi，正常退出后下次启动自动连接。同一 Windows 用户下的其他程序也可能解密，请勿共用账户。临时布局和 --profile 不保存也不自动读取。点「停止并清除授权」删除本机副本，令牌过期后需重新输入。请勿把凭据发给其他人或写进仓库。可在 GitHub 的 Tokens (classic) 中撤销。
 
 已有官方 GitHub CLI 的用户也可选择「使用本机 CLI」，支持 Program Files 或当前用户 Programs 下的 GitHub CLI 目录。授权由本机 gh 管理，Hub 不读取其凭据文件。若需要可自行在终端运行
 
@@ -47,7 +47,7 @@ gh auth login --hostname github.com --web --scopes notifications
 ```
 
 - 仅 GET 未读通知。按仓库分组，按最近更新排序。最多读取前 10 页（每页 50 条），仅显示能确认原始链接的 Issue 和 PR。展开时按 GitHub 的刷新间隔检查，最短 60 秒。「停止」清除内存里的收件箱，不退出 GitHub 账号。
-- 点标题在默认浏览器打开 github.com 原页面。Hub 不调用标记已读、评论、订阅、创建待办或其他写入接口。登录后的网页自身可能更新 GitHub 已读状态。Hub 不保存通知内容，也不保存密钥。
+- 点标题在默认浏览器打开 github.com 原页面。Hub 不调用标记已读、评论、订阅、创建待办或其他写入接口。登录后的网页自身可能更新 GitHub 已读状态。Hub 不保存 GitHub 通知内容。
 - GitHub 的计数单位是讨论线程。同一仓库、同一编号只计一次。Windows 只读监听同时开启时，能从 GitHub 来源、邮件标题或浏览器通知中明确识别的重复项归到 GitHub 卡。不会只按标题或单个编号合并。浏览器消息需要有明确的 github.com 站点标签或仅含原始链接。聊天正文嵌入链接、信息不足、引用多个目标时保留原通知。停止或读取失败后，仍在 Windows 通知中心的消息恢复显示，沿用本地静音规则。
 
 接口与权限参考 [GitHub 通知 API](https://docs.github.com/en/rest/activity/notifications#list-notifications-for-the-authenticated-user) 和 [GitHub CLI 登录](https://cli.github.com/manual/gh_auth_login)。新版不再捆绑或自动下载 GitHub CLI。旧版发布目录仍有 gh.exe 时，请指定全新的输出目录。
