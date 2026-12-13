@@ -1,6 +1,9 @@
 using System.IO;
 using System.Text;
 using EdgeNotificationHub;
+using Microsoft.Data.Sqlite;
+using System.Net;
+using System.Net.Http;
 
 internal static partial class Program
 {
@@ -34,8 +37,96 @@ internal static partial class Program
         }
     }
 
+    private static async Task CheckPrivacyWrites()
+    {
+        var folder = Directory.CreateTempSubdirectory("HubPrivacy-");
+        string path = Path.Combine(folder.FullName, "layout.db");
+        try
+        {
+            var store = new LayoutStore(path);
+            var reader = new TestReader();
+            var board = new BoardViewModel(store.Read(), store, DemoCards.All, reader);
+            await board.Notifications.EnableAsync();
+            var handler = new DelayedTodo();
+            using var client = new HttpClient(handler);
+            var todo = new TodoBoard(board, client, () => (new("p", "example/hub"), "test"));
+            await todo.Toggle();
+            Require(store.Read().ResumeNotifications == true && store.Read().Todo.Rows.Count == 1, "persist initial data");
+            using var other = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
+            other.Open();
+            using (var writeLock = other.BeginTransaction())
+            {
+                board.Notifications.StopByUser();
+                handler.Code = HttpStatusCode.Forbidden;
+                await todo.Sync(force: true);
+                Require(!board.Notifications.Enabled && !todo.Enabled && todo.Rows.Length == 0 &&
+                    board.StorageError.Contains("停止监听") && board.StorageError.Contains("清除待办"), "both pending changes visible");
+                board.RetryPendingSave();
+                Require(board.StorageError.Length > 0, "locked retry keeps warning");
+                writeLock.Rollback();
+            }
+
+            // Simulate exiting before the next timer tick, with Windows access still granted.
+            var fresh = new LayoutStore(path);
+            var restarted = new BoardViewModel(fresh.Read(), fresh, DemoCards.All, reader);
+            await restarted.Notifications.ResumeAsync();
+            Require(!restarted.Notifications.Enabled && restarted.Document.Todo.Rows.Count == 0 &&
+                restarted.Document.Todo.Cursor == "*" && fresh.Pending != PrivacyChange.None, "privacy survives locked shutdown");
+            restarted.RetryPendingSave();
+            var saved = new LayoutStore(path).Read();
+            Require(fresh.Pending == PrivacyChange.None && saved.ResumeNotifications == false &&
+                saved.Todo.Rows.Count == 0 && saved.Todo.Cursor == "*" &&
+                !folder.EnumerateFiles("*.pending").Any(), "retry commits privacy changes and removes markers");
+            await restarted.Notifications.EnableAsync();
+            Require(fresh.Read().ResumeNotifications == true, "explicit consent can re-enable after recovery");
+            Console.WriteLine("PASS locked SQLite stop and purge, restart, recovery and re-enable");
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
+    private static void CheckLayoutRecovery()
+    {
+        var folder = Directory.CreateTempSubdirectory("HubRecovery-");
+        string path = Path.Combine(folder.FullName, "layout.db");
+        try
+        {
+            var store = new LayoutStore(path);
+            store.Save(store.Read());
+            using var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
+            db.Open();
+            using var replace = db.CreateCommand();
+            replace.CommandText = "UPDATE layout SET json=$json";
+            using var read = db.CreateCommand();
+            read.CommandText = "SELECT json FROM layout";
+            foreach (string json in new[] {
+                "{", """{"Version":2,"Sections":[{}]}""", """{"Sections":[]}""",
+                """{"Sections":null}""", """{"Sections":[null]}""", """{"Sections":[{"Horizontal":null}]}""",
+                """{"Sections":[{"Vertical":[null]}]}""", """{"Sections":[{}],"Placement":{"Edge":9}}""",
+                """{"Sections":[{}],"Todo":{"Rows":null}}"""
+            })
+            {
+                replace.Parameters.Clear();
+                replace.Parameters.AddWithValue("$json", json);
+                replace.ExecuteNonQuery();
+                var recovery = new LayoutStore(path);
+                Require(recovery.ReadForStartup(() => false) is null, "may decline temporary layout");
+                var layout = recovery.ReadForStartup(() => true)!;
+                var board = new BoardViewModel(layout, recovery, DemoCards.All);
+                Require(recovery.Temporary && layout.ResumeNotifications == false && board.Sections.Count == 2 &&
+                    !board.Save() && (string)read.ExecuteScalar()! == json, "recover without overwriting invalid layout");
+            }
+            replace.Parameters["$json"].Value = """{"Sections":[{"Name":"legacy"}]}""";
+            replace.ExecuteNonQuery();
+            Require(store.ReadForStartup(() => false)?.Sections.Single().Name == "legacy", "old missing fields still work");
+            Console.WriteLine("PASS invalid, null and future layout recovery preserves original data");
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
     private static async Task CheckNotifications()
     {
+        CheckLayoutRecovery();
+        await CheckPrivacyWrites();
         var path = Path.Combine(AppContext.BaseDirectory, $"notify-{Guid.NewGuid():N}.db");
         var store = new LayoutStore(path);
         var clock = new TestClock();

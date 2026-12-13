@@ -1,4 +1,4 @@
-param([string]$OutputRoot)
+param([string]$OutputRoot, [switch]$PassThru)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 if (!$OutputRoot) { $OutputRoot = Join-Path $root 'artifacts' }
@@ -23,18 +23,33 @@ try {
                          'THIRD-PARTY-NOTICES.md','Assets/Icon.png','Assets/Tile.png','Assets/Store.png','AppxBlockMap.xml')) {
         if (!$zip.GetEntry($name)) { throw "Missing $name" }
     }
-    $count = 0
+    # Match both directions. Only files verified against the fresh MSIX can enter the portable ZIP.
+    $remaining = [Collections.Generic.Dictionary[string,IO.FileInfo]]::new([StringComparer]::OrdinalIgnoreCase)
+    $portable = (Get-Item -LiteralPath $portable).FullName
+    foreach ($item in Get-ChildItem -LiteralPath $portable -Force -Recurse) {
+        if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Unexpected link $item" }
+        if (!$item.PSIsContainer) {
+            $relative = [IO.Path]::GetRelativePath($portable, $item.FullName).Replace('\','/')
+            $remaining.Add($relative, $item)
+        }
+    }
+    $verified = [Collections.Generic.List[IO.FileInfo]]::new()
     foreach ($entry in $zip.Entries) {
         $name = [Uri]::UnescapeDataString($entry.FullName)
         if ($name -match '(^/|\\|\.\.|:|todoist\.project\.json$|\.db($|-)|\.pfx$|\.p12$|\.key$)') { throw "Unexpected entry $name" }
         if ($name -in @('AppxManifest.xml','AppxBlockMap.xml','[Content_Types].xml','Assets/Icon.png','Assets/Tile.png','Assets/Store.png')) { continue }
+        if (!$remaining.ContainsKey($name)) { throw "Missing or duplicate portable file $name" }
         $stream = $entry.Open()
         try { $hash = (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash } finally { $stream.Dispose() }
-        if ($hash -ne (Get-FileHash -LiteralPath (Join-Path $portable $name) -Algorithm SHA256).Hash) {
+        if ($hash -ne (Get-FileHash -LiteralPath $remaining[$name].FullName -Algorithm SHA256).Hash) {
             throw "Mismatched file $name"
         }
-        $count++
+        $verified.Add($remaining[$name])
+        [void]$remaining.Remove($name)
     }
+    if ($remaining.Count) { throw "Unexpected portable files: $($remaining.Keys -join ', '). Choose a fresh -OutputRoot." }
+    if ($PassThru) { return $verified }
+    $count = $verified.Count
     Write-Output "PASS unsigned MSIX manifest, capabilities, entry point, $count identical portable payload files"
 } finally { $zip.Dispose() }
 Get-FileHash -LiteralPath $file -Algorithm SHA256 | Format-List Hash,Path

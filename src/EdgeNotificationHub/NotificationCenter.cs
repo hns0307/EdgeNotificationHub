@@ -100,7 +100,7 @@ internal sealed partial class NotificationCenter : ObservableObject
     {
         if (board.Document.ResumeNotifications == resume) return;
         board.Document.ResumeNotifications = resume;
-        board.Save();
+        board.Save(resume ? PrivacyChange.None : PrivacyChange.StopListener);
     }
 
     internal void StopByUser()

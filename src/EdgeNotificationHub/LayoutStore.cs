@@ -4,6 +4,9 @@ using Microsoft.Data.Sqlite;
 
 namespace EdgeNotificationHub;
 
+[Flags]
+internal enum PrivacyChange { None = 0, StopListener = 1, ClearTodo = 2 }
+
 internal sealed class LayoutStore(string path)
 {
     private readonly string connectionString = new SqliteConnectionStringBuilder
@@ -12,6 +15,41 @@ internal sealed class LayoutStore(string path)
         DefaultTimeout = 2,
         Pooling = false
     }.ToString();
+
+    private string StopMarker => path + ".edgehub-stop.pending";
+    private string ClearMarker => path + ".edgehub-clear.pending";
+    internal PrivacyChange Pending { get; private set; }
+
+    // A locked database must not undo an opt-out on the next launch. The empty
+    // sidecars contain no user data and are retired only after a successful commit.
+    internal void RecordPending(PrivacyChange change)
+    {
+        Pending |= change;
+        if (change.HasFlag(PrivacyChange.StopListener)) Mark(StopMarker);
+        if (change.HasFlag(PrivacyChange.ClearTodo)) Mark(ClearMarker);
+    }
+
+    private static void Mark(string file)
+    {
+        using var marker = File.Open(file, FileMode.OpenOrCreate, FileAccess.Write);
+        if (marker.Length != 0) throw new IOException("隐私标记文件已被占用。");
+    }
+
+    internal bool Temporary { get; private set; }
+
+    internal LayoutDocument? ReadForStartup(Func<bool> useTemporary)
+    {
+        try { return Read(); }
+        catch (Exception error) when (error is InvalidDataException or JsonException or
+            SqliteException { SqliteErrorCode: 11 or 26 }) // SQLITE_CORRUPT, SQLITE_NOTADB
+        {
+            if (!useTemporary()) return null;
+            Temporary = true;
+            var fallback = LayoutDocument.CreateDefault();
+            fallback.ResumeNotifications = false;
+            return fallback;
+        }
+    }
 
     internal LayoutDocument Read()
     {
@@ -23,17 +61,37 @@ internal sealed class LayoutStore(string path)
             """;
         command.ExecuteNonQuery();
         command.CommandText = "SELECT json FROM layout WHERE id = 1;";
-        if (command.ExecuteScalar() is not string json)
-            return LayoutDocument.CreateDefault();
-
-        var document = JsonSerializer.Deserialize<LayoutDocument>(json);
-        if (document is null || document.Version != 1 || document.Sections.Count == 0)
-            throw new InvalidDataException("本地布局版本无法读取。");
+        var document = command.ExecuteScalar() is string json
+            ? JsonSerializer.Deserialize<LayoutDocument>(json) : LayoutDocument.CreateDefault();
+        // Missing fields in older layouts retain their property initializers.
+        // Explicit nulls can bypass those defaults during deserialization.
+        if (document is null || document.Version != 1 || document.Sections is not { Count: > 0 } ||
+            document.Sections.Any(section => section is null || section.Horizontal is null || section.Vertical is null ||
+                section.Horizontal.Any(string.IsNullOrWhiteSpace) || section.Vertical.Any(string.IsNullOrWhiteSpace)) ||
+            document.Placement is null || !Enum.IsDefined(document.Placement.Edge) || !Enum.IsDefined(document.Mode) ||
+            document.Sizes is null || document.HorizontalCards is null || document.VerticalCards is null ||
+            document.NotificationRules is null || document.NotificationRules.Values.Any(rule => rule is null) ||
+            document.Todo?.Rows is null || document.Todo.Cursor is null ||
+            document.Todo.Rows.Values.Any(row => row is null || row.Id is null || row.Name is null ||
+                row.Due is null || row.Issue is null))
+            throw new InvalidDataException("本地布局版本或内容无法读取。");
+        Pending = PrivacyChange.None;
+        if (File.Exists(StopMarker))
+        {
+            Pending |= PrivacyChange.StopListener;
+            document.ResumeNotifications = false;
+        }
+        if (File.Exists(ClearMarker))
+        {
+            Pending |= PrivacyChange.ClearTodo;
+            document.Todo = new();
+        }
         return document;
     }
 
     internal void Save(LayoutDocument document)
     {
+        if (Temporary) throw new InvalidOperationException("临时布局不能覆盖原始数据库。");
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
@@ -41,7 +99,21 @@ internal sealed class LayoutStore(string path)
             ON CONFLICT(id) DO UPDATE SET json = excluded.json;
             """;
         command.Parameters.AddWithValue("$json", JsonSerializer.Serialize(document));
+        // Microsoft.Data.Sqlite retries busy commands synchronously. Acquire the
+        // write lock without waiting, and let the dispatcher retry a fresh snapshot.
+        var db = connection.Handle!;
+        SqliteException.ThrowExceptionForRC(SQLitePCL.raw.sqlite3_exec(db, "BEGIN EXCLUSIVE"), db);
         command.ExecuteNonQuery();
+        SqliteException.ThrowExceptionForRC(SQLitePCL.raw.sqlite3_exec(db, "COMMIT"), db);
+
+        if (Pending.HasFlag(PrivacyChange.StopListener)) Retire(StopMarker);
+        if (Pending.HasFlag(PrivacyChange.ClearTodo)) Retire(ClearMarker);
+        Pending = PrivacyChange.None;
+    }
+
+    private static void Retire(string file)
+    {
+        if (File.Exists(file) && new FileInfo(file).Length == 0) File.Delete(file);
     }
 
     private SqliteConnection Open()

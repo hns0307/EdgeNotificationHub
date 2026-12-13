@@ -36,7 +36,14 @@ public partial class App : Application
             }
 
             var store = new LayoutStore(path);
-            var layout = store.Read();
+            var layout = store.ReadForStartup(() => MessageBox.Show(
+                "布局已损坏或版本不兼容。是否使用临时默认布局？原数据库将保留，本次更改不会保存。也可退出并用 --profile 选择其他布局。",
+                "Edge Notification Hub", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes);
+            if (layout is null)
+            {
+                Shutdown(1);
+                return;
+            }
             HubTheme.Apply(Resources, layout.Theme ?? new());
             var board = new BoardViewModel(layout, store, DemoCards.All, WindowsToastReader.ForCurrentPackage());
             var panel = new HubWindow(board);

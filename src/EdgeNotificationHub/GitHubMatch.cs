@@ -14,6 +14,7 @@ internal static class GitHubMatch
     private static readonly Regex Mail = new(@"\[" + Repo + @"\].{0,300}?\(#" + Number + @"\)",
         Options, TimeSpan.FromMilliseconds(40));
 
+    private static readonly Regex Mention = new(@"#" + Number, Options, TimeSpan.FromMilliseconds(40));
     private static readonly Regex Sender = new(@"(?:^|[^a-z0-9])github(?:$|[^a-z0-9])", Options, TimeSpan.FromMilliseconds(40));
     private static readonly Regex MailClient = new(@"Outlook|Thunderbird|WindowsCommunicationsApps|Gmail|邮件",
         Options, TimeSpan.FromMilliseconds(40));
@@ -26,9 +27,20 @@ internal static class GitHubMatch
         if (Sender.IsMatch(source) ||
             (MailClient.IsMatch(source) && (text.Contains("@github.com", StringComparison.OrdinalIgnoreCase) ||
                 text.StartsWith('[') || text.StartsWith("Re: [", StringComparison.OrdinalIgnoreCase))) ||
-            (Browser.IsMatch(source) && text.Contains("github.com", StringComparison.OrdinalIgnoreCase)))
+            (Browser.IsMatch(source) && IsGitHubBrowserText(text)))
             return Identify(text);
         return null;
+    }
+
+    // A browser can also be the host for chat. A link embedded in prose
+    // is insufficient evidence that the notification came from GitHub.
+    private static bool IsGitHubBrowserText(string text)
+    {
+        string value = text.Trim();
+        return value.StartsWith("github.com · ", StringComparison.OrdinalIgnoreCase) ||
+            value.EndsWith(" · github.com", StringComparison.OrdinalIgnoreCase) ||
+            (value.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase) &&
+             !value.Any(char.IsWhiteSpace));
     }
 
     internal static string? Identify(string text)
@@ -39,7 +51,10 @@ internal static class GitHubMatch
             var keys = Explicit.Matches(text).Concat(Mail.Matches(text))
                 .Select(m => m.Groups["repo"].Value + "#" + m.Groups["number"].Value)
                 .Distinct(StringComparer.OrdinalIgnoreCase).Take(2).ToArray();
-            return keys.Length == 1 ? keys[0] : null;
+            if (keys.Length != 1) return null;
+            // A GitHub email title can itself contain an earlier "(#123)".
+            string number = keys[0][(keys[0].LastIndexOf('#') + 1)..];
+            return Mention.Matches(text).All(m => m.Groups["number"].Value == number) ? keys[0] : null;
         }
         catch (RegexMatchTimeoutException) { return null; }
     }

@@ -91,7 +91,11 @@ public partial class HubWindow : Window
         {
             if (!themeDialogOpen) HubTheme.Apply(Application.Current.Resources, board.Document.Theme ?? new());
         };
-        notificationTimer.Tick += async (_, _) => await board.Notifications.TickAsync();
+        notificationTimer.Tick += async (_, _) =>
+        {
+            board.RetryPendingSave();
+            await board.Notifications.TickAsync();
+        };
         systemTimer.Tick += (_, _) => RefreshVisibleCards();
         IsVisibleChanged += (_, _) =>
         {
