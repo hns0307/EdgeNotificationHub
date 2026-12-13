@@ -84,8 +84,48 @@ internal static partial class Program
         finally { folder.Delete(recursive: true); }
     }
 
+    private static void CheckLayoutRecovery()
+    {
+        var folder = Directory.CreateTempSubdirectory("HubRecovery-");
+        string path = Path.Combine(folder.FullName, "layout.db");
+        try
+        {
+            var store = new LayoutStore(path);
+            store.Save(store.Read());
+            using var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
+            db.Open();
+            using var replace = db.CreateCommand();
+            replace.CommandText = "UPDATE layout SET json=$json";
+            using var read = db.CreateCommand();
+            read.CommandText = "SELECT json FROM layout";
+            foreach (string json in new[] {
+                "{", """{"Version":2,"Sections":[{}]}""", """{"Sections":[]}""",
+                """{"Sections":null}""", """{"Sections":[null]}""", """{"Sections":[{"Horizontal":null}]}""",
+                """{"Sections":[{"Vertical":[null]}]}""", """{"Sections":[{}],"Placement":{"Edge":9}}""",
+                """{"Sections":[{}],"Todo":{"Rows":null}}"""
+            })
+            {
+                replace.Parameters.Clear();
+                replace.Parameters.AddWithValue("$json", json);
+                replace.ExecuteNonQuery();
+                var recovery = new LayoutStore(path);
+                Require(recovery.ReadForStartup(() => false) is null, "may decline temporary layout");
+                var layout = recovery.ReadForStartup(() => true)!;
+                var board = new BoardViewModel(layout, recovery, DemoCards.All);
+                Require(recovery.Temporary && layout.ResumeNotifications == false && board.Sections.Count == 2 &&
+                    !board.Save() && (string)read.ExecuteScalar()! == json, "recover without overwriting invalid layout");
+            }
+            replace.Parameters["$json"].Value = """{"Sections":[{"Name":"legacy"}]}""";
+            replace.ExecuteNonQuery();
+            Require(store.ReadForStartup(() => false)?.Sections.Single().Name == "legacy", "old missing fields still work");
+            Console.WriteLine("PASS invalid, null and future layout recovery preserves original data");
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
     private static async Task CheckNotifications()
     {
+        CheckLayoutRecovery();
         await CheckPrivacyWrites();
         var path = Path.Combine(AppContext.BaseDirectory, $"notify-{Guid.NewGuid():N}.db");
         var store = new LayoutStore(path);

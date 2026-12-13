@@ -38,6 +38,7 @@ internal sealed partial class BoardViewModel : ObservableObject
         IToastReader? reader = null, TimeProvider? clock = null)
     {
         this.store = store;
+        if (store.Temporary) StorageError = "临时布局，退出后不保存更改。";
         Extensions = new(this);
         Todo = new(this);
         this.cards = cards.ToDictionary(card => card.Id, StringComparer.Ordinal);
@@ -165,11 +166,12 @@ internal sealed partial class BoardViewModel : ObservableObject
 
     internal void RetryPendingSave()
     {
-        if (StorageError.Length != 0 || store.Pending != PrivacyChange.None) Save();
+        if (!store.Temporary && (StorageError.Length != 0 || store.Pending != PrivacyChange.None)) Save();
     }
 
     internal bool Save(PrivacyChange change = PrivacyChange.None)
     {
+        if (store.Temporary) return false;
         try
         {
             store.Save(Document);
