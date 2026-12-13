@@ -1,6 +1,9 @@
 using System.IO;
 using System.Text;
 using EdgeNotificationHub;
+using Microsoft.Data.Sqlite;
+using System.Net;
+using System.Net.Http;
 
 internal static partial class Program
 {
@@ -34,8 +37,56 @@ internal static partial class Program
         }
     }
 
+    private static async Task CheckPrivacyWrites()
+    {
+        var folder = Directory.CreateTempSubdirectory("HubPrivacy-");
+        string path = Path.Combine(folder.FullName, "layout.db");
+        try
+        {
+            var store = new LayoutStore(path);
+            var reader = new TestReader();
+            var board = new BoardViewModel(store.Read(), store, DemoCards.All, reader);
+            await board.Notifications.EnableAsync();
+            var handler = new DelayedTodo();
+            using var client = new HttpClient(handler);
+            var todo = new TodoBoard(board, client, () => (new("p", "example/hub"), "test"));
+            await todo.Toggle();
+            Require(store.Read().ResumeNotifications == true && store.Read().Todo.Rows.Count == 1, "persist initial data");
+            using var other = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
+            other.Open();
+            using (var writeLock = other.BeginTransaction())
+            {
+                board.Notifications.StopByUser();
+                handler.Code = HttpStatusCode.Forbidden;
+                await todo.Sync(force: true);
+                Require(!board.Notifications.Enabled && !todo.Enabled && todo.Rows.Length == 0 &&
+                    board.StorageError.Contains("停止监听") && board.StorageError.Contains("清除待办"), "both pending changes visible");
+                board.RetryPendingSave();
+                Require(board.StorageError.Length > 0, "locked retry keeps warning");
+                writeLock.Rollback();
+            }
+
+            // Simulate exiting before the next timer tick, with Windows access still granted.
+            var fresh = new LayoutStore(path);
+            var restarted = new BoardViewModel(fresh.Read(), fresh, DemoCards.All, reader);
+            await restarted.Notifications.ResumeAsync();
+            Require(!restarted.Notifications.Enabled && restarted.Document.Todo.Rows.Count == 0 &&
+                restarted.Document.Todo.Cursor == "*" && fresh.Pending != PrivacyChange.None, "privacy survives locked shutdown");
+            restarted.RetryPendingSave();
+            var saved = new LayoutStore(path).Read();
+            Require(fresh.Pending == PrivacyChange.None && saved.ResumeNotifications == false &&
+                saved.Todo.Rows.Count == 0 && saved.Todo.Cursor == "*" &&
+                !folder.EnumerateFiles("*.pending").Any(), "retry commits privacy changes and removes markers");
+            await restarted.Notifications.EnableAsync();
+            Require(fresh.Read().ResumeNotifications == true, "explicit consent can re-enable after recovery");
+            Console.WriteLine("PASS locked SQLite stop and purge, restart, recovery and re-enable");
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
     private static async Task CheckNotifications()
     {
+        await CheckPrivacyWrites();
         var path = Path.Combine(AppContext.BaseDirectory, $"notify-{Guid.NewGuid():N}.db");
         var store = new LayoutStore(path);
         var clock = new TestClock();

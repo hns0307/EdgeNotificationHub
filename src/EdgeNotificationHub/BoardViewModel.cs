@@ -163,16 +163,39 @@ internal sealed partial class BoardViewModel : ObservableObject
         Save();
     }
 
-    internal void Save()
+    internal void RetryPendingSave()
+    {
+        if (StorageError.Length != 0 || store.Pending != PrivacyChange.None) Save();
+    }
+
+    internal bool Save(PrivacyChange change = PrivacyChange.None)
     {
         try
         {
             store.Save(Document);
             StorageError = "";
+            return true;
         }
         catch (Exception error) when (error is SqliteException or IOException or UnauthorizedAccessException)
         {
-            StorageError = $"布局未保存。{error.Message}";
+            var pending = change | store.Pending;
+            if (pending == PrivacyChange.None)
+                StorageError = $"布局未保存，将重试。{error.Message}";
+            else
+            {
+                string action = (pending.HasFlag(PrivacyChange.StopListener) ? "停止监听 " : "") +
+                    (pending.HasFlag(PrivacyChange.ClearTodo) ? "清除待办缓存 " : "");
+                try
+                {
+                    store.RecordPending(pending);
+                    StorageError = $"{action}已记录，等待重试写入数据库。";
+                }
+                catch (Exception markerError) when (markerError is IOException or UnauthorizedAccessException)
+                {
+                    StorageError = $"{action}未保存，重启可能失效。请检查磁盘权限，将自动重试。";
+                }
+            }
+            return false;
         }
     }
 

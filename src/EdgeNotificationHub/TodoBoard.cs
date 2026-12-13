@@ -249,7 +249,7 @@ internal sealed partial class TodoBoard(
             {
                 HideCachedRows();
                 board.Document.Todo = new();
-                board.Save();
+                board.Save(PrivacyChange.ClearTodo);
                 Status = "Todoist 未授权，或账号尚未验证邮箱。同步已停止。";
                 StopWithoutReplacingStatus();
             }
