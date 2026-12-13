@@ -4,7 +4,7 @@ Windows 11 x64 的独立 WPF 贴边面板。便携版和 MSIX 版均可查看本
 
 ## 安装版与便携版
 
-普通 x64 安装包 `EdgeNotificationHub-0.5.2-Setup-x64.exe` 自带 .NET 10，安装到当前用户目录，开始菜单入口为 Edge Notification Hub (Desktop)。桌面快捷方式可选，不会开机自启。此测试版未签名，不要绕过系统安全警告。升级或卸载前请退出普通版。卸载仅移除程序和快捷方式，默认保留用户布局。真实 Windows 通知请继续使用签名 MSIX。
+普通 x64 安装包 `EdgeNotificationHub-0.5.3-Setup-x64.exe` 自带 .NET 10，安装到当前用户目录，开始菜单入口为 Edge Notification Hub (Desktop)。桌面快捷方式可选，不会开机自启。此测试版未签名，不要绕过系统安全警告。升级或卸载前请退出普通版。卸载仅移除程序和快捷方式，默认保留用户布局。真实 Windows 通知请继续使用签名 MSIX。
 
 在装有 Inno Setup 7.1.1 和 .NET 10 SDK 的 Windows x64 上使用 PowerShell 7 构建。运行 `./packaging/New-Setup.ps1 -Compiler 'ISCC.exe 的绝对路径'`。产物和 SHA-256 记录位于 `artifacts/release`。脚本使用独立发布目录，默认不覆盖同名安装包。附加 `-Baseline` 生成同功能的普通压缩对照包。
 
@@ -21,7 +21,6 @@ Windows 11 x64 的独立 WPF 贴边面板。便携版和 MSIX 版均可查看本
 使用 .NET 10 SDK 从源码启动或重新发布：
 
 ```powershell
-.\packaging\PrepareGitHubCli.ps1
 dotnet run --project .\src\EdgeNotificationHub
 dotnet publish .\src\EdgeNotificationHub -c Release -r win-x64 --self-contained true -o .\artifacts\win-x64
 ```
@@ -30,17 +29,19 @@ dotnet publish .\src\EdgeNotificationHub -c Release -r win-x64 --self-contained 
 
 在「我的工作」分区横向滚动到 GitHub 卡，点「查看」。也可以从右上角「通知演示」或「通知」进入 GitHub。点「公开示例」可直接试用两个仓库的分组和网页跳转，不读取个人数据。点「停止」退出示例。
 
-点「开始读取」使用 GitHub CLI 对 github.com 的现有授权，仅本次运行有效。没有授权时，可自行在项目根目录运行下方命令，在浏览器中核对权限并授权，然后回卡片点「重试」。无需向 Hub 粘贴凭据。移动便携版时请包含 tools 目录。
+在「设置 → 通知与集成 → GitHub」点「打开令牌页面」，在 github.com 新建有期限的经典个人访问令牌，只选 notifications。GitHub 此接口不支持细粒度令牌。把令牌填入 Hub 密码框，点「连接并读取」。应用仅使用 GET，拒绝重定向。停止或退出后不再保留令牌。请勿把凭据发给其他人或写进仓库。可在 GitHub 的 Tokens (classic) 中撤销。
+
+已有官方 GitHub CLI 的用户也可选择「使用本机 CLI」，支持 Program Files 或当前用户 Programs 下的 GitHub CLI 目录。授权由本机 gh 管理，Hub 不读取其凭据文件。若需要可自行在终端运行
 
 ```powershell
-.\artifacts\win-x64\tools\gh.exe auth login --hostname github.com --web --scopes notifications
+gh auth login --hostname github.com --web --scopes notifications
 ```
 
 - 仅 GET 未读通知。按仓库分组，按最近更新排序。最多读取前 10 页（每页 50 条），仅显示能确认原始链接的 Issue 和 PR。展开时按 GitHub 的刷新间隔检查，最短 60 秒。「停止」清除内存里的收件箱，不退出 GitHub 账号。
-- 点标题在默认浏览器打开 github.com 原页面。Hub 不调用标记已读、评论、订阅、创建待办或其他写入接口。登录后的网页自身可能更新 GitHub 已读状态。Hub 不保存通知内容，也不直接读取凭据。
+- 点标题在默认浏览器打开 github.com 原页面。Hub 不调用标记已读、评论、订阅、创建待办或其他写入接口。登录后的网页自身可能更新 GitHub 已读状态。Hub 不保存通知内容，也不保存密钥。
 - GitHub 的计数单位是讨论线程。同一仓库、同一编号只计一次。Windows 只读监听同时开启时，能从 GitHub 来源、邮件标题或浏览器通知中明确识别的重复项归到 GitHub 卡。不会只按标题或单个编号合并。聊天转发、信息不足、引用多个目标时保留原通知。停止或读取失败后，仍在 Windows 通知中心的消息恢复显示，沿用本地静音规则。
 
-接口与权限参考 [GitHub 通知 API](https://docs.github.com/en/rest/activity/notifications#list-notifications-for-the-authenticated-user) 和 [GitHub CLI 登录](https://cli.github.com/manual/gh_auth_login)。GitHub CLI 为官方 [2.107.0 Windows x64](https://github.com/cli/cli/releases/tag/v2.107.0) 便携程序，随包附带 MIT 声明，构建时校验 SHA-256。
+接口与权限参考 [GitHub 通知 API](https://docs.github.com/en/rest/activity/notifications#list-notifications-for-the-authenticated-user) 和 [GitHub CLI 登录](https://cli.github.com/manual/gh_auth_login)。新版不再捆绑或自动下载 GitHub CLI。旧版发布目录仍有 gh.exe 时，请指定全新的输出目录。
 
 ## 额度
 
@@ -81,7 +82,7 @@ dotnet publish .\src\EdgeNotificationHub -c Release -r win-x64 --self-contained 
 ## 通知试用
 
 - **直接试用**。在便携 EXE 右上角点「通知演示」，初始有 QQ 两条、日历一条。可设为已读、静音 1 小时或持续关闭。在同一页点「恢复显示」可立即撤销规则。点「返回卡片」或按 Esc 返回。便携入口不会请求通知权限。
-- **MSIX 构件**。`artifacts\EdgeNotificationHub-0.5.2-x64-unsigned.msix` 未签名，不能直接作为受信任安装包试用。本地测试可在构建后运行 `./packaging/Sign-LocalTest.ps1` 生成单独的签名副本。脚本不自动授信或安装。见 [签名安装与自检](docs/windows-notification-test.md)。
+- **MSIX 构件**。`artifacts\release-0.5.3\EdgeNotificationHub-0.5.3-x64-unsigned.msix` 未签名，不能直接作为受信任安装包试用。本地测试可在构建后运行 `./packaging/Sign-LocalTest.ps1 -OutputRoot $out` 生成单独的签名副本。脚本不自动授信或安装。见 [签名安装与自检](docs/windows-notification-test.md)。
 
 1. 从开始菜单启动已签名安装的 Edge Notification Hub。打开「通知」可查看监听状态。未授权时不会自动请求，已有授权且未手动停止时自动恢复。只有点击「开启只读监听」才请求 Windows 授权。拒绝或关闭提示后应停止读取，不自动重试。
 2. 在隔离测试账户允许访问，由两个测试应用各发送带唯一测试编号的合成 Toast，等待约 5 秒。检查来源、消息、计数及连续刷新无重复。系统通知中心清除一条测试消息后，Hub 应同步减少。
@@ -95,8 +96,10 @@ SQLite 保存卡位的应用标识摘要、过滤规则对应的应用名与到�
 
 ```powershell
 $env:NUGET_PACKAGES = Join-Path (Get-Location) '.nuget'
-.\packaging\Publish.ps1
-.\packaging\Verify.ps1
+$out = Join-Path (Get-Location) 'artifacts/release-0.5.3'
+.\packaging\Publish.ps1 -OutputRoot $out
+.\packaging\Verify.ps1 -OutputRoot $out
+.\packaging\New-SimplePortableZip.ps1 -OutputRoot $out
 ```
 
 实现参考 [微软通知监听指南](https://learn.microsoft.com/en-us/windows/apps/develop/notifications/app-notifications/notification-listener) 和 [MSIX 桌面应用清单](https://learn.microsoft.com/en-us/windows/msix/desktop/desktop-to-uwp-manual-conversion)。

@@ -10,7 +10,7 @@ if($Baseline) { $output=Join-Path $output 'baseline'; $options+='/DBaseline' }
 New-Item -ItemType Directory -Force -Path $output | Out-Null
 $file=Join-Path $output "EdgeNotificationHub-$version-Setup-x64.exe"
 if(Test-Path $file){throw "Existing output: $file"}
-& "$PSScriptRoot/PrepareGitHubCli.ps1"
+if(!(Test-Path "$root/packaging/Hub.iss")){throw "Setup script missing"}
 dotnet publish "$root/src/EdgeNotificationHub" -c Release -r win-x64 --self-contained true -p:NuGetAudit=false -o $stage
 if($LASTEXITCODE){throw 'Publish failed'}
 if(!$Baseline){
@@ -18,10 +18,11 @@ if(!$Baseline){
     New-Item -Type Directory -Force $symbols | Out-Null
     Get-ChildItem $stage -Filter *.pdb -File | Move-Item -Destination $symbols -Force
 }
-foreach($name in 'EdgeNotificationHub.exe','coreclr.dll','PresentationFramework.dll','e_sqlite3.dll','tools/gh.exe','THIRD-PARTY-NOTICES.md','licenses/Inno-Setup.txt'){
+foreach($name in 'EdgeNotificationHub.exe','coreclr.dll','PresentationFramework.dll','e_sqlite3.dll','THIRD-PARTY-NOTICES.md','licenses/Inno-Setup.txt'){
     if(!(Test-Path -LiteralPath (Join-Path $stage $name) -PathType Leaf)){throw "Missing $name"}
 }
 $all=Get-ChildItem -LiteralPath $stage -Recurse -Force
+if(Test-Path (Join-Path $stage 'tools/gh.exe')){throw 'Unexpected bundled CLI'}
 if($all | Where-Object { ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $_.Name -match '(?i)\.(db|sqlite|pfx|p12|pem|key|env|log|cer)(-|$)|^(todoist\.project\.json|hosts\.yml|auth\.json|\.env)$' }){throw 'Unexpected local files'}
 & $Compiler /Q "/DVersion=$version" "/DPayload=$stage" "/DDestination=$output" @options "$PSScriptRoot/Hub.iss"
 if($LASTEXITCODE -or !(Test-Path $file)){throw 'Setup compilation failed'}

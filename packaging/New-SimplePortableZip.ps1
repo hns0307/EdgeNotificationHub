@@ -4,13 +4,14 @@ $root=Split-Path -Parent $PSScriptRoot
 if(!$OutputRoot){$OutputRoot=Join-Path $root 'artifacts'}
 $src=(Resolve-Path -LiteralPath (Join-Path $OutputRoot 'win-x64')).Path
 $level=if($Baseline){[IO.Compression.CompressionLevel]::Optimal}else{[IO.Compression.CompressionLevel]::SmallestSize}
-if (!$OutputZip) {$OutputZip=Join-Path $OutputRoot 'EdgeNotificationHub-0.5.2-win-x64-simple.zip'}
+if (!$OutputZip) {$OutputZip=Join-Path $OutputRoot 'EdgeNotificationHub-0.5.3-win-x64-simple.zip'}
 $target=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputZip)
 if ([IO.Path]::GetExtension($target) -ne '.zip' -or (Test-Path -LiteralPath $target)) {throw 'Choose a new ZIP output path.'}
 $files=@(Get-ChildItem -LiteralPath $src -Recurse -Force -File)
 $bad=@($files | Where-Object {$_.Name -match '(?i)\.(db|sqlite|pfx|p12|pem|key|env|log|cer)(-|$)|^(todoist\.project\.json|hosts\.yml|auth\.json|\.env)$' -or ($_.Attributes -band [IO.FileAttributes]::ReparsePoint)})
+if(Test-Path (Join-Path $src 'tools/gh.exe')){throw 'Previous CLI payload detected. Choose a fresh -OutputRoot.'}
 if($bad.Count) {throw 'Unexpected personal files or links in publish output.'}
-foreach($name in 'EdgeNotificationHub.exe','EdgeNotificationHub.dll','THIRD-PARTY-NOTICES.md','tools\gh.exe'){
+foreach($name in 'EdgeNotificationHub.exe','EdgeNotificationHub.dll','THIRD-PARTY-NOTICES.md'){
  if(!(Test-Path -LiteralPath (Join-Path $src $name) -PathType Leaf)){throw "Missing publish file: $name"}
 }
 $launcher=@"
@@ -24,7 +25,7 @@ if not exist "%~dp0App\EdgeNotificationHub.exe" (
 start "" "%~dp0App\EdgeNotificationHub.exe" %*
 "@
 $guide=@"
-EdgeNotificationHub 0.5.2 · Windows 11 x64 便携版
+EdgeNotificationHub 0.5.3 · Windows 11 x64 便携版
 
 完整解压后，双击「启动 Hub.cmd」。无需另装 .NET。
 App 文件夹是程序和运行依赖，请与启动文件一起移动。

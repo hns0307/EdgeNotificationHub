@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 if (!$OutputRoot) { $OutputRoot = Join-Path $root 'artifacts' }
 $portable = Join-Path $OutputRoot 'win-x64'
-$file = Join-Path $OutputRoot 'EdgeNotificationHub-0.5.2-x64-unsigned.msix'
+$file = Join-Path $OutputRoot 'EdgeNotificationHub-0.5.3-x64-unsigned.msix'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip = [IO.Compression.ZipFile]::OpenRead($file)
 try {
@@ -18,7 +18,8 @@ try {
     $caps = @($manifest.Package.Capabilities.ChildNodes | ForEach-Object { $_.GetAttribute('Name') } | Sort-Object)
     if (($caps -join ',') -cne 'runFullTrust,userNotificationListener') { throw 'Unexpected capabilities' }
     if ($zip.GetEntry('AppxSignature.p7x')) { throw 'Expected unsigned build' }
-    foreach ($name in @('tools/gh.exe','licenses/GitHub-CLI-LICENSE.txt','EdgeNotificationHub.exe','EdgeNotificationHub.dll','WinRT.Runtime.dll','Microsoft.Windows.SDK.NET.dll',
+    if ($zip.GetEntry('tools/gh.exe')) { throw 'Unexpected bundled CLI' }
+    foreach ($name in @('licenses/GitHub-CLI-LICENSE.txt','EdgeNotificationHub.exe','EdgeNotificationHub.dll','WinRT.Runtime.dll','Microsoft.Windows.SDK.NET.dll',
                          'THIRD-PARTY-NOTICES.md','Assets/Icon.png','Assets/Tile.png','Assets/Store.png','AppxBlockMap.xml')) {
         if (!$zip.GetEntry($name)) { throw "Missing $name" }
     }

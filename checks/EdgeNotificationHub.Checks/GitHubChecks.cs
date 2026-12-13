@@ -70,6 +70,7 @@ internal static partial class Program
             var board = new BoardViewModel(store.Read(), store, DemoCards.All, win, clock);
             var alerts = board.Notifications;
             var tasks = board.Sections.SelectMany(s => s.Cards).Where(c => c.Kind == CardKind.Tasks).ToArray();
+            await VerifyDirectGitHub(alerts, clock, path);
             var fake = new GitHubReader(inbox);
             var gh = new GitHubViewModel(fake, alerts, clock);
             await alerts.EnableAsync();

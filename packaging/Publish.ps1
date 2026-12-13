@@ -12,8 +12,8 @@ if (!(Test-Path -LiteralPath $makeAppx)) { throw 'MakeAppx not found' }
 $stage = Join-Path $PSScriptRoot ('obj\stage-' + [Guid]::NewGuid().ToString('N'))
 if (!$OutputRoot) { $OutputRoot = Join-Path $root 'artifacts' }
 $portable = Join-Path $OutputRoot 'win-x64'
-$package = Join-Path $OutputRoot 'EdgeNotificationHub-0.5.2-x64-unsigned.msix'
-& (Join-Path $PSScriptRoot 'PrepareGitHubCli.ps1')
+$package = Join-Path $OutputRoot 'EdgeNotificationHub-0.5.3-x64-unsigned.msix'
+if (Test-Path (Join-Path $portable 'tools/gh.exe')) { throw 'Previous CLI payload detected. Choose a fresh -OutputRoot.' }
 dotnet publish (Join-Path $root 'src\EdgeNotificationHub') -c Release -r win-x64 --self-contained true -p:NuGetAudit=false -o $stage
 if ($LASTEXITCODE) { throw 'Publish failed' }
 if (!$Baseline) {

@@ -17,14 +17,26 @@ internal sealed partial class GitHubViewModel(IGitHubSource source, Notification
     private DateTimeOffset next;
     private CancellationTokenSource? request;
     private bool active;
+    private IGitHubSource? direct;
+    private DateTimeOffset blockedUntil;
+
+    internal Task ConnectAsync(string value, CancellationToken lifetime, System.Net.Http.HttpClient? testClient = null)
+    {
+        if (request is not null || active || Demo || lifetime.IsCancellationRequested) return Task.CompletedTask;
+        if (string.IsNullOrWhiteSpace(value)) { Status = "请在密码框填入 GitHub 经典令牌，或选择本机 CLI。"; return Task.CompletedTask; }
+        if (clock.GetUtcNow() < blockedUntil) { Status = $"请求限流，请在 {blockedUntil.ToLocalTime():HH:mm:ss} 后重试"; return Task.CompletedTask; }
+        direct = new GitHubRestSource(value.Trim(), testClient);
+        next = default;
+        return RefreshAsync(true, lifetime);
+    }
     [ObservableProperty] private bool open;
     [ObservableProperty] private bool demo;
     [ObservableProperty] private bool canRead = true;
     [ObservableProperty] private bool canStop;
     [ObservableProperty] private string summary = "未开启";
     [ObservableProperty] private string subtitle = "Issue 与 PR";
-    [ObservableProperty] private string status = "使用本机 GitHub CLI 的已有授权。只读获取未读 Issue 和 PR，点击标题打开原网页。";
-    [ObservableProperty] private string readLabel = "开始读取";
+    [ObservableProperty] private string status = "直连不需要安装 GitHub CLI。仅查询未读 Issue 和 PR，点击标题打开原网页。";
+    [ObservableProperty] private string readLabel = "使用本机 CLI";
     [ObservableProperty] private string updated = "";
     [ObservableProperty] private RepositoryGroup[] groups = [];
 
@@ -35,6 +47,7 @@ internal sealed partial class GitHubViewModel(IGitHubSource source, Notification
     {
         if (lifetime.IsCancellationRequested || request is not null || (!active && !manual)) return;
         var now = clock.GetUtcNow();
+        if (now < blockedUntil) { if (manual) Status = $"请求限流，请在 {blockedUntil.ToLocalTime():HH:mm:ss} 后重试"; return; }
         if (now < next)
         {
             if (manual) Status = $"按刷新间隔，请在 {next.ToLocalTime():HH:mm:ss} 后重试";
@@ -51,22 +64,37 @@ internal sealed partial class GitHubViewModel(IGitHubSource source, Notification
         run.CancelAfter(TimeSpan.FromSeconds(30));
         try
         {
-            var result = await Task.Run(() => source.ReadAsync(run.Token), run.Token);
+            var selected = direct ?? source;
+            var result = await Task.Run(() => selected.ReadAsync(run.Token), run.Token);
             run.Token.ThrowIfCancellationRequested();
             var received = clock.GetUtcNow();
             next = received.AddSeconds(Math.Max(60, result.PollSeconds));
-            Updated = $"更新于 {received.ToLocalTime():MM-dd HH:mm:ss}";
+            Updated = $"{(direct is null ? "本机 CLI" : "API 直连")} · 更新于 {received.ToLocalTime():MM-dd HH:mm:ss}";
             Display(result.Threads);
             Status = result.Truncated ? "仅显示前 500 条通知中的未读 Issue 和 PR" :
                 Groups.Length == 0 ? "没有未读的 Issue 或 PR" : "点击标题在默认浏览器中打开";
         }
-        catch (OperationCanceledException) when (lifetime.IsCancellationRequested || !active) { }
-        catch (FileNotFoundException) { Failed("缺少 tools/gh.exe，请检查发布目录", false); }
+        catch (Exception) when (lifetime.IsCancellationRequested || run.IsCancellationRequested && !active) { }
+        catch (FileNotFoundException) { Failed("未找到标准安装目录中的 GitHub CLI，可直接使用上方令牌连接。", false); }
+        catch (System.ComponentModel.Win32Exception) { Failed("无法启动本机 CLI，请检查执行权限或使用直连。", false); }
+        catch (GitHubFailure error)
+        {
+            if (error.Problem == GitHubProblem.RateLimit)
+                blockedUntil = clock.GetUtcNow().AddSeconds(error.Delay);
+            Failed(error.Problem switch
+            {
+                GitHubProblem.Login => direct is null ? "CLI 未登录或授权已失效。请先运行 gh auth login，或使用直连。" : "令牌无效或已过期，请重新连接。",
+                GitHubProblem.Scope => "GitHub 拒绝访问。请检查 notifications 权限及组织授权。",
+                GitHubProblem.RateLimit => $"GitHub 限流，请在 {blockedUntil.ToLocalTime():HH:mm:ss} 后重试。",
+                GitHubProblem.Redirect => "GitHub 请求被重定向，已停止发送凭据。",
+                _ => "请使用 GitHub 经典个人令牌（ghp_），细粒度令牌不支持此接口。"
+            }, false);
+        }
         catch (UnauthorizedAccessException) { Failed("GitHub CLI 未授权或访问受限，请确认 github.com 登录状态和通知权限", false); }
         catch (Exception ex)
         {
             Failed(ex is OperationCanceledException ? "读取超时，稍后自动重试" :
-                "暂时无法读取。请检查网络或 GitHub CLI 授权，稍后自动重试", true);
+                "暂时无法读取。请检查网络或服务状态，稍后自动重试", true);
         }
         finally
         {
@@ -77,10 +105,11 @@ internal sealed partial class GitHubViewModel(IGitHubSource source, Notification
 
     private void Failed(string message, bool retry)
     {
+        if (!retry) direct = null;
         active = retry;
         CanStop = retry;
         next = retry ? clock.GetUtcNow().AddMinutes(2) : default;
-        ReadLabel = retry ? "刷新" : "重试";
+        ReadLabel = retry ? "刷新" : "使用本机 CLI";
         Display([]);
         Summary = "暂不可用";
         Subtitle = retry ? "稍后重试" : "检查授权";
@@ -90,6 +119,8 @@ internal sealed partial class GitHubViewModel(IGitHubSource source, Notification
 
     internal void Stop()
     {
+        direct = null;
+        next = default;
         active = false;
         request?.Cancel();
         CanStop = Demo = false;
@@ -99,12 +130,12 @@ internal sealed partial class GitHubViewModel(IGitHubSource source, Notification
         Summary = "未开启";
         Subtitle = "Issue 与 PR";
         Status = "已停止读取，已清除本次 GitHub 列表";
-        ReadLabel = "开始读取";
+        ReadLabel = "使用本机 CLI";
     }
 
     internal void Preview()
     {
-        if (CanStop) return;
+        if (CanStop || request is not null) return;
         Demo = CanStop = true;
         CanRead = false;
         Display([

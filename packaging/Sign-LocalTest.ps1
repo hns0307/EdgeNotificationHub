@@ -3,10 +3,12 @@ using namespace System.Security.Cryptography.X509Certificates
 
 # PowerShell 7 on Windows. Creates only a signed test copy and the public certificate.
 # Does not change Windows trust, install packages or retain a signing key.
+param([string]$OutputRoot)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$unsigned = Join-Path $root 'artifacts/EdgeNotificationHub-0.5.2-x64-unsigned.msix'
-& (Join-Path $PSScriptRoot 'Verify.ps1')
+if (!$OutputRoot) { $OutputRoot = Join-Path $root 'artifacts' }
+$unsigned = Join-Path $OutputRoot 'EdgeNotificationHub-0.5.3-x64-unsigned.msix'
+& (Join-Path $PSScriptRoot 'Verify.ps1') -OutputRoot $OutputRoot
 $sdk = dotnet msbuild (Join-Path $PSScriptRoot 'Tools.proj') -getProperty:PkgMicrosoft_Windows_SDK_BuildTools
 $tool = Join-Path $sdk 'bin/10.0.26100.0/x64/signtool.exe'
 if (!(Test-Path -LiteralPath $tool)) { throw 'SignTool missing' }

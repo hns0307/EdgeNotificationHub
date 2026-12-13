@@ -459,6 +459,15 @@
                 </DockPanel>
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="0,0,4,0">
+                        <StackPanel Visibility="{Binding CanPreview, Converter={StaticResource VisibleIf}}">
+                            <TextBlock Text="GitHub API 直连" FontSize="14" FontWeight="SemiBold" />
+                            <TextBlock Text="使用经典个人令牌，仅勾选 notifications。令牌只用于本次连接，不保存。请勿粘贴到聊天中。" Style="{StaticResource StatusText}" TextWrapping="Wrap" Margin="0,4,0,6" />
+                            <PasswordBox x:Name="GitHubSecret" MaxLength="260" Padding="5" AutomationProperties.Name="GitHub 经典个人令牌" />
+                            <WrapPanel Margin="0,6,0,6">
+                                <Button Content="连接并读取" Click="ConnectGitHub" IsEnabled="{Binding CanRead}" Margin="0,0,6,4" />
+                                <Button Content="打开令牌页面 ↗" Click="GitHubTokenPage" Margin="0,0,0,4" />
+                            </WrapPanel>
+                        </StackPanel>
                         <WrapPanel Margin="0,0,0,6">
                             <Button Content="{Binding ReadLabel}" Click="ReadGitHub" IsEnabled="{Binding CanRead}"
                                     Padding="9,3" Margin="0,0,6,0">

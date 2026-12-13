@@ -893,6 +893,7 @@ public partial class HubWindow : Window
         pointerLeftAt = null;
         board.Notifications.Open = page == PanelPage.Notifications;
         board.GitHub.Open = page == PanelPage.GitHub;
+        if (!board.GitHub.Open) GitHubSecret.Clear();
         board.Usage.Open = page == PanelPage.Usage;
         board.Monitor.Open = page == PanelPage.System;
         board.Taskbar.Open = page == PanelPage.Taskbar;
@@ -962,10 +963,30 @@ public partial class HubWindow : Window
 
     private void GitHubClick(object sender, RoutedEventArgs e) => TogglePage(PanelPage.GitHub, sender);
 
-    private async void ReadGitHub(object sender, RoutedEventArgs e) =>
+    private void GitHubTokenPage(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+                "https://github.com/settings/tokens/new?scopes=notifications&description=EdgeNotificationHub") { UseShellExecute = true });
+        }
+        catch (Exception) { board.GitHub.Status = "请在 GitHub 设置的 Developer settings → Personal access tokens → Tokens (classic) 新建令牌。"; }
+    }
+
+    private async void ConnectGitHub(object sender, RoutedEventArgs e)
+    {
+        var pending = board.GitHub.ConnectAsync(GitHubSecret.Password, windowLifetime.Token);
+        GitHubSecret.Clear();
+        await pending;
+    }
+
+    private async void ReadGitHub(object sender, RoutedEventArgs e)
+    {
+        GitHubSecret.Clear();
         await board.GitHub.RefreshAsync(true, windowLifetime.Token);
+    }
     private void StopGitHub(object sender, RoutedEventArgs e) => board.GitHub.Stop();
-    private void PreviewGitHub(object sender, RoutedEventArgs e) => board.GitHub.Preview();
+    private void PreviewGitHub(object sender, RoutedEventArgs e) { GitHubSecret.Clear(); board.GitHub.Preview(); }
     private void OpenGitHub(object sender, RoutedEventArgs e)
     {
         if (sender is Button { DataContext: GitHubThread item })
@@ -1071,6 +1092,7 @@ public partial class HubWindow : Window
     {
         closing = true;
         board.Extensions.Stop();
+        board.GitHub.Stop();
         board.Todo.Stop();
         windowLifetime.Cancel();
         windowLifetime.Dispose();
