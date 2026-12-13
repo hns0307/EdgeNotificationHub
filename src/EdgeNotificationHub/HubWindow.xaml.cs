@@ -121,7 +121,7 @@ public partial class HubWindow : Window
             ShowPage(PanelPage.Settings, SettingsButton);
             Dispatcher.BeginInvoke(() => HotkeyInput.BringIntoView(), DispatcherPriority.Loaded);
         }
-        board.HotkeyStatus = error ?? HotkeyStatus(board.Document.Hotkey, activeHotkeyTrigger);
+        board.HotkeyStatus = error ?? "";
         RefreshDisplays();
         if (board.IsDocked && !board.Document.Placement.Pinned && registered)
             Collapse();
@@ -191,9 +191,6 @@ public partial class HubWindow : Window
         else rawShortcut.Dispose();
         return true;
     }
-
-    private static string HotkeyStatus(HotkeySpec spec, HotkeyTrigger trigger) =>
-        $"全局呼出  {spec} · {(trigger == HotkeyTrigger.Release ? "松开" : "按下")}";
 
     private void RefreshDisplays()
     {
@@ -409,6 +406,7 @@ public partial class HubWindow : Window
 
     internal void ConfigureResizeGrips(DockEdge edge)
     {
+        if (source is not null) NativeWindow.SetPanelCorners(source.Handle, edge == DockEdge.None);
         const int border = 8, corner = 13;
         var allowed = DockGeometry.AllowedResizeEdges(edge);
         bool IsFree(ResizeEdge e) => allowed.HasFlag(e);
@@ -650,7 +648,7 @@ public partial class HubWindow : Window
         FinishRecording(null);
         board.HotkeyText = board.Document.Hotkey.ToString();
         board.HotkeyOnRelease = board.Document.HotkeyTrigger == HotkeyTrigger.Release;
-        board.HotkeyStatus = hotkey?.Current is { } active ? HotkeyStatus(active, activeHotkeyTrigger) : "已取消，当前没有可用绑定。";
+        board.HotkeyStatus = hotkey?.Current is not null ? "" : "已取消，当前没有可用绑定。";
     }
 
     private void DefaultHotkeyClick(object sender, RoutedEventArgs e)
@@ -710,7 +708,7 @@ public partial class HubWindow : Window
         board.Document.Hotkey = next;
         board.Document.HotkeyTrigger = trigger;
         board.HotkeyText = next.ToString();
-        board.HotkeyStatus = HotkeyStatus(next, trigger);
+        board.ShowSavedShortcut();
         board.Save();
     }
 
@@ -836,6 +834,7 @@ public partial class HubWindow : Window
         if (actionMenu is not null) actionMenu.IsOpen = false;
         var menu = new ContextMenu { PlacementTarget = target, Placement = PlacementMode.Bottom };
         menu.SetResourceReference(BackgroundProperty, "Surface");
+        menu.SetResourceReference(FontFamilyProperty, "UiFont");
         menu.SetResourceReference(ForegroundProperty, "Ink");
         foreach (var (label, run) in actions)
         {
@@ -1116,17 +1115,13 @@ public partial class HubWindow : Window
 public sealed class HubTemplateSelector : DataTemplateSelector
 {
     public DataTemplate? Standard { get; set; }
-    public DataTemplate? TodoTile { get; set; }
     public DataTemplate? SystemTile { get; set; }
     public DataTemplate? UsageTile { get; set; }
-    public DataTemplate? GitHubTile { get; set; }
     public override DataTemplate? SelectTemplate(object item, DependencyObject container) =>
         item switch
         {
-            HubCard { Id: "tasks" } => TodoTile,
             HubCard { Id: "system" } => SystemTile,
             HubCard { Id: "quota" } => UsageTile,
-            HubCard { Id: "github" } => GitHubTile,
             _ => Standard
         };
 }

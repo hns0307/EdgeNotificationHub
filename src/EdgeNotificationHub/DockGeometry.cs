@@ -53,7 +53,7 @@ internal static class DockGeometry
     {
         DockEdge.Left or DockEdge.Right => new(320, 592),
         DockEdge.Top or DockEdge.Bottom => new(780, 258),
-        _ => new(544, 490)
+        _ => new(544, 412)
     };
 
     private static PanelSize MinimumSize(DockEdge edge) => edge switch

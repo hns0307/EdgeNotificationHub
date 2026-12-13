@@ -167,8 +167,11 @@ internal static partial class Program
                 "dedup across snapshots, ID scoped per AUMID, no name guessing");
             var chat = center.Rows.Single(r => r.Messages.Count == 2);
             var calendar = center.Rows.Single(r => r.Messages.Count == 1);
+            Require(center.UnreadCount == 3 && Active(board).Single(t => t.Id == chat.Key).UnreadCount == 2,
+                "toolbar and card counters exclude duplicate notifications");
             center.MarkRead(chat);
-            Require(center.Badge == "通知 1", "local read");
+            Require(center.Badge == "通知 1" && center.UnreadCount == 1 &&
+                Active(board).Single(t => t.Id == chat.Key).UnreadCount == 0, "local read clears the card counter");
             reader.Items = [first with { Created = clock.Now.AddSeconds(3) }, second, other];
             await center.TickAsync();
             Require(center.Badge == "通知 2", "reused ID with a new creation time counts again");

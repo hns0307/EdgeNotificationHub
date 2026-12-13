@@ -61,11 +61,12 @@ internal static partial class Program
         await vm.RefreshAsync(false, default);
         await vm.RefreshAsync(false, default);
         Require(fake.Calls == 1 && vm.Summary.Contains("85%") && vm.DotValue == "暂不可用", "refresh throttle and Dot fallback");
+        Require(vm.ShowMeters && vm.PreviewWindows.SequenceEqual(snapshot.Codex), "preview includes the zero remaining window");
         var success = vm.Updated;
         clock.Now = clock.Now.AddMinutes(5);
         fake.Result = () => throw new IOException("PRIVATE");
         await vm.RefreshAsync(false, default);
-        Require(vm.Windows.Length == 0 && vm.Summary == "暂不可用" && !vm.Hint.Contains("PRIVATE") &&
+        Require(!vm.ShowMeters && vm.Windows.Length == 0 && vm.Summary == "暂不可用" && !vm.Hint.Contains("PRIVATE") &&
             vm.Updated.EndsWith(success[^8..]), "offline failure clears numbers, retains only last success time");
         fake.Result = () => throw new OperationCanceledException();
         await vm.RefreshAsync(true, default);
@@ -95,6 +96,9 @@ internal static partial class Program
         clock.Now = clock.Now.AddSeconds(3);
         await vm.RefreshAsync(false, default);
         Require(vm.DotValue == "暂不可用" && vm.DotReset == "" && vm.Windows.Length > 0, "expired Dot leaves Codex intact");
+        fake.Result = () => Task.FromResult(denied);
+        await vm.RefreshAsync(true, default);
+        Require(!vm.ShowMeters && vm.Summary == "当前使用受限", "restriction takes precedence over the quota bars");
         Console.WriteLine("PASS quota handshake, multi-window remaining, independent Dot, reset, refresh, error and offline handling");
     }
 }

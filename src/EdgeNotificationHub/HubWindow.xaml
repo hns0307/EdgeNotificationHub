@@ -3,9 +3,9 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:dnd="urn:gong-wpf-dragdrop"
         xmlns:local="clr-namespace:EdgeNotificationHub"
-        Title="Edge Notification Hub" Width="544" Height="490"
+        Title="Edge Notification Hub" Width="544" Height="412"
         WindowStyle="None" ResizeMode="NoResize" WindowStartupLocation="Manual"
-        ShowActivated="False" ShowInTaskbar="True" Background="{DynamicResource Panel}"
+        ShowActivated="False" ShowInTaskbar="True" Foreground="{DynamicResource Ink}" Background="{DynamicResource Panel}"
         FontFamily="{StaticResource UiFont}" FontSize="13" UseLayoutRounding="True">
     <Window.Resources>
         <local:CardDropHandler x:Key="CardDrop" />
@@ -15,139 +15,276 @@
         <ItemsPanelTemplate x:Key="VerticalCards">
             <StackPanel Orientation="Vertical" />
         </ItemsPanelTemplate>
-        <DataTemplate x:Key="GitHubTile">
-            <Border Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
-                    CornerRadius="8" Padding="10,7" Margin="0,0,6,6" Cursor="SizeAll"
-                    DataContext="{Binding DataContext.GitHub, RelativeSource={RelativeSource AncestorType=Window}}"
-                    ToolTip="{Binding Status}" AutomationProperties.Name="GitHub 通知">
-                <StackPanel>
-                    <DockPanel>
-                        <Button DockPanel.Dock="Right" Content="查看 ›" Click="GitHubClick" FontSize="11" MinHeight="21"
-                                Foreground="{DynamicResource Accent}" Padding="6,1" AutomationProperties.Name="查看 GitHub 通知" />
-                        <TextBlock Text="GitHub" FontSize="14" VerticalAlignment="Center" FontWeight="SemiBold" />
-                    </DockPanel>
-                    <TextBlock Text="{Binding Summary}" Foreground="{DynamicResource Accent}" Margin="0,2,0,0" FontSize="12" />
-                    <TextBlock Text="{Binding Subtitle}" Style="{StaticResource StatusText}" FontSize="11" />
+        <local:Below x:Key="Below" />
+        <local:CardWidth x:Key="CardWidth" />
+        <Geometry x:Key="BellIcon">M2,16 Q4,13 4,9 C4,0 16,0 16,9 Q16,13 18,16 Z M8,19 Q10,21 12,19 M10,2 V0</Geometry>
+        <Geometry x:Key="KeyboardIcon">M2,0 H18 Q20,0 20,2 V12 Q20,14 18,14 H2 Q0,14 0,12 V2 Q0,0 2,0 Z M4,4 H5 M8,4 H9 M12,4 H13 M16,4 H16.5 M4,7 H5 M8,7 H9 M12,7 H13 M16,7 H16.5 M6,10 H14</Geometry>
+        <Style x:Key="Icon" TargetType="Path">
+            <Setter Property="Width" Value="16" />
+            <Setter Property="Height" Value="16" />
+            <Setter Property="Stretch" Value="Uniform" />
+            <Setter Property="StrokeThickness" Value="1.55" />
+            <Setter Property="Stroke" Value="{DynamicResource Accent}" />
+            <Setter Property="StrokeStartLineCap" Value="Round" />
+            <Setter Property="StrokeEndLineCap" Value="Round" />
+            <Setter Property="StrokeLineJoin" Value="Round" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+        </Style>
+        <Style x:Key="TileTitle" TargetType="TextBlock">
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="TextWrapping" Value="NoWrap" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        </Style>
+        <Style x:Key="TileNote" TargetType="TextBlock" BasedOn="{StaticResource StatusText}">
+            <Setter Property="TextWrapping" Value="NoWrap" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        </Style>
+        <Style x:Key="CountBadge" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource Accent}" />
+            <Setter Property="MinWidth" Value="18" />
+            <Setter Property="Height" Value="18" />
+            <Setter Property="Padding" Value="5,0" />
+            <Setter Property="CornerRadius" Value="9" />
+            <Setter Property="VerticalAlignment" Value="Top" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding UnreadCount}" Value="0">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="BadgeText" TargetType="TextBlock">
+            <Setter Property="Text" Value="{Binding UnreadCount}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource OnAccent}" />
+            <Setter Property="FontSize" Value="11" />
+        </Style>
+        <Style x:Key="TileAction" TargetType="Button" BasedOn="{StaticResource QuietButton}">
+            <Setter Property="Padding" Value="5,1" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="MinWidth" Value="24" />
+            <Setter Property="MinHeight" Value="23" />
+            <Setter Property="Margin" Value="0,0,-5,0" />
+            <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=ListBoxItem}, Converter={StaticResource Below}, ConverterParameter=202}" Value="True">
+                    <Setter Property="ContentTemplate">
+                        <Setter.Value>
+                            <DataTemplate>
+                                <Path Style="{StaticResource Icon}" Width="6" Height="10" Stroke="{DynamicResource Muted}" Data="M1,1 L6,6 1,11" />
+                            </DataTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <DataTemplate x:Key="WorkTile">
+            <Grid AutomationProperties.Name="{Binding Title}">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition />
+                </Grid.RowDefinitions>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Grid.Style>
+                    <Style TargetType="Grid">
+                        <Setter Property="ToolTip">
+                            <Setter.Value>
+                                <ToolTip DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}"
+                                         MaxWidth="300"
+                                         Padding="10">
+                                    <StackPanel>
+                                        <TextBlock Text="演示通知" Visibility="{Binding IsDemo, Converter={StaticResource VisibleIf}}" Style="{StaticResource StatusText}" />
+                                        <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="SemiBold" />
+                                        <TextBlock Text="{Binding Category}" Style="{StaticResource StatusText}" />
+                                        <TextBlock Text="{Binding Summary}" Margin="0,4,0,6" MaxHeight="58" TextTrimming="CharacterEllipsis" />
+                                        <ItemsControl ItemsSource="{Binding Lines}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Grid Margin="0,2">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto" MaxWidth="88" />
+                                                            <ColumnDefinition Width="*" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock Text="{Binding Label}" Style="{StaticResource StatusText}" />
+                                                        <TextBlock Grid.Column="1" Text="{Binding Value}" Margin="8,0,0,0" MaxHeight="72" TextTrimming="CharacterEllipsis" />
+                                                    </Grid>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </ToolTip>
+                            </Setter.Value>
+                        </Setter>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Kind}" Value="GitHub">
+                                <Setter Property="ToolTip" Value="{Binding DataContext.GitHub.Status, RelativeSource={RelativeSource AncestorType=Window}}" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Kind}" Value="Tasks">
+                                <Setter Property="ToolTip" Value="{Binding DataContext.Todo.Status, RelativeSource={RelativeSource AncestorType=Window}}" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Grid.Style>
+                <Path x:Name="Mark" Style="{StaticResource Icon}" Width="21" Height="21" StrokeThickness="1.6"
+                      Stroke="{DynamicResource Accent}" HorizontalAlignment="Left"
+                      Data="M5,1 H15 Q20,1 20,6 V12 Q20,17 15,17 H8 L3,21 V16 Q0,15 0,12 V6 Q0,1 5,1 Z M5,7 H15 M5,11 H11" />
+                <Grid x:Name="Side" Grid.Column="2" VerticalAlignment="Top">
+                    <Border Style="{StaticResource CountBadge}">
+                        <TextBlock Style="{StaticResource BadgeText}" />
+                    </Border>
+                    <Button x:Name="GitHubAction" Content="查看 ›" Click="GitHubClick" Style="{StaticResource TileAction}"
+                            AutomationProperties.Name="查看 GitHub 通知" ToolTip="查看 GitHub 通知" Visibility="Collapsed" />
+                </Grid>
+                <StackPanel x:Name="Info" Grid.Row="1" Grid.ColumnSpan="3" VerticalAlignment="Bottom">
+                    <TextBlock Text="{Binding Title}" Style="{StaticResource TileTitle}" />
+                    <TextBlock x:Name="Caption" Text="{Binding Summary}" Style="{StaticResource TileNote}" Margin="0,4,0,0" />
                 </StackPanel>
-            </Border>
+            </Grid>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding Kind}" Value="Tasks">
+                    <Setter TargetName="Mark" Property="Stroke" Value="{DynamicResource Teal}" />
+                    <Setter TargetName="Mark" Property="Data" Value="M17,10 V15 Q17,19 13,19 H4 Q0,19 0,15 V6 Q0,2 4,2 H11 M5,9 L9,13 20,1" />
+                    <Setter TargetName="Caption" Property="Text" Value="{Binding DataContext.Todo.CardSummary, RelativeSource={RelativeSource AncestorType=Window}}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Kind}" Value="GitHub">
+                    <Setter TargetName="Mark" Property="Stroke" Value="{DynamicResource Ink}" />
+                    <Setter TargetName="Mark" Property="Data" Value="M5,3 A2.5,2.5 0 1 1 0,3 A2.5,2.5 0 1 1 5,3 M2.5,5.5 V15 M5,17.5 A2.5,2.5 0 1 1 0,17.5 A2.5,2.5 0 1 1 5,17.5 M18,3 A2.5,2.5 0 1 1 13,3 A2.5,2.5 0 1 1 18,3 M15.5,5.5 Q15.5,11 9,11 Q2.5,11 2.5,15" />
+                    <Setter TargetName="Caption" Property="Text" Value="{Binding DataContext.GitHub.Summary, RelativeSource={RelativeSource AncestorType=Window}}" />
+                    <Setter TargetName="GitHubAction" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Title}" Value="日历">
+                    <Setter TargetName="Mark" Property="Stroke" Value="{DynamicResource Coral}" />
+                    <Setter TargetName="Mark" Property="Data" Value="M3,3 H17 Q20,3 20,6 V17 Q20,20 17,20 H3 Q0,20 0,17 V6 Q0,3 3,3 Z M0,8 H20 M5,0 V5 M15,0 V5 M5,12 H6 M10,12 H11 M5,16 H6 M10,16 H11 M15,12 H16" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Kind}" Value="Extension">
+                    <Setter TargetName="Mark" Property="Stroke" Value="{DynamicResource Violet}" />
+                    <Setter TargetName="Mark" Property="Data" Value="M0,0 H7 V7 H0 Z M12,0 H19 V7 H12 Z M0,12 H7 V19 H0 Z M12,15.5 H19 M15.5,12 V19" />
+                </DataTrigger>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding ActualHeight, RelativeSource={RelativeSource AncestorType=ListBoxItem}, Converter={StaticResource Below}, ConverterParameter=100}" Value="True" />
+                        <Condition Binding="{Binding DataContext.Board.Horizontal, RelativeSource={RelativeSource AncestorType=ListBox}}" Value="False" />
+                    </MultiDataTrigger.Conditions>
+                    <Setter TargetName="Caption" Property="Margin" Value="0,2,0,0" />
+                    <Setter TargetName="Mark" Property="Grid.RowSpan" Value="2" />
+                    <Setter TargetName="Mark" Property="Width" Value="20" />
+                    <Setter TargetName="Mark" Property="Height" Value="20" />
+                    <Setter TargetName="Side" Property="Grid.RowSpan" Value="2" />
+                    <Setter TargetName="Side" Property="VerticalAlignment" Value="Center" />
+                    <Setter TargetName="Info" Property="Grid.Column" Value="1" />
+                    <Setter TargetName="Info" Property="Grid.ColumnSpan" Value="1" />
+                    <Setter TargetName="Info" Property="Grid.Row" Value="0" />
+                    <Setter TargetName="Info" Property="Grid.RowSpan" Value="2" />
+                    <Setter TargetName="Info" Property="Margin" Value="10,0,3,0" />
+                    <Setter TargetName="Info" Property="VerticalAlignment" Value="Center" />
+                </MultiDataTrigger>
+            </DataTemplate.Triggers>
         </DataTemplate>
+        <Style x:Key="MeterLabel" TargetType="TextBlock" BasedOn="{StaticResource TileNote}">
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Width" Value="43" />
+        </Style>
+        <Style x:Key="MeterValue" TargetType="TextBlock" BasedOn="{StaticResource TileTitle}">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Width" Value="40" />
+            <Setter Property="TextAlignment" Value="Right" />
+        </Style>
         <DataTemplate x:Key="UsageTile">
-            <Border Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
-                    CornerRadius="8" Padding="10,7" Margin="0,0,6,6" Cursor="SizeAll"
-                    DataContext="{Binding DataContext.Usage, RelativeSource={RelativeSource AncestorType=Window}}"
-                    ToolTip="{Binding Hint}" AutomationProperties.Name="Codex 额度">
-                <StackPanel>
-                    <DockPanel>
-                        <Button DockPanel.Dock="Right" Content="详情 ›" Click="UsageClick" FontSize="11" MinHeight="21"
-                                Foreground="{DynamicResource Accent}" Padding="6,1" AutomationProperties.Name="额度详情"
-                                ToolTip="查看各周期重置时间和更新时间" />
-                        <TextBlock Text="Codex 剩余" FontSize="14" VerticalAlignment="Center" FontWeight="SemiBold" />
-                    </DockPanel>
-                    <TextBlock Text="{Binding Summary}" FontSize="12" Margin="0,2,0,1" Foreground="{DynamicResource Accent}"
-                               TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
-                    <DockPanel>
-                        <TextBlock Text="Dot 日额度" Style="{StaticResource StatusText}" FontSize="11" />
-                        <TextBlock Text="{Binding DotValue}" FontSize="11" HorizontalAlignment="Right" />
-                    </DockPanel>
-                </StackPanel>
-            </Border>
+            <DockPanel DataContext="{Binding DataContext.Usage, RelativeSource={RelativeSource AncestorType=Window}}"
+                       ToolTip="{Binding Hint}" AutomationProperties.Name="Codex 额度">
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,3">
+                    <Button DockPanel.Dock="Right" Content="详情  ›" Click="UsageClick" Style="{StaticResource TileAction}"
+                            AutomationProperties.Name="额度详情" ToolTip="查看各周期重置时间和更新时间" />
+                    <Path Style="{StaticResource Icon}" Margin="0,0,7,0" Data="M5,4 L0,9 5,14 M15,4 L20,9 15,14 M12,1 L8,17" />
+                    <TextBlock Text="Codex 剩余" Style="{StaticResource TileTitle}" />
+                </DockPanel>
+                <DockPanel x:Name="Daily" DockPanel.Dock="Bottom" Height="23">
+                    <TextBlock Text="Dot 日额度" Style="{StaticResource TileNote}" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding DotValue}" HorizontalAlignment="Right" VerticalAlignment="Center" Style="{StaticResource TileNote}" />
+                </DockPanel>
+                <Grid>
+                    <TextBlock x:Name="Summary" Text="{Binding Summary}" VerticalAlignment="Center" FontSize="12"
+                               TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                    <ItemsControl x:Name="Windows" ItemsSource="{Binding PreviewWindows}" Visibility="Collapsed">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <UniformGrid Columns="1" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <DockPanel>
+                                    <TextBlock Text="{Binding Label}" Style="{StaticResource MeterLabel}" />
+                                    <TextBlock DockPanel.Dock="Right" Text="{Binding Percent, StringFormat={}{0}%}" Style="{StaticResource MeterValue}" />
+                                    <ProgressBar Value="{Binding Percent, Mode=OneWay}" AutomationProperties.Name="{Binding Label}" />
+                                </DockPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </Grid>
+            </DockPanel>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding ActualHeight, RelativeSource={RelativeSource AncestorType=ListBoxItem}, Converter={StaticResource Below}, ConverterParameter=110}" Value="True">
+                    <Setter TargetName="Daily" Property="Height" Value="18" />
+                </DataTrigger>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding DataContext.Usage.ShowMeters, RelativeSource={RelativeSource AncestorType=Window}}" Value="True" />
+                        <Condition Binding="{Binding ActualHeight, RelativeSource={RelativeSource AncestorType=ListBoxItem}, Converter={StaticResource Below}, ConverterParameter=94}" Value="False" />
+                    </MultiDataTrigger.Conditions>
+                    <Setter TargetName="Windows" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="Summary" Property="Visibility" Value="Collapsed" />
+                </MultiDataTrigger>
+            </DataTemplate.Triggers>
         </DataTemplate>
         <DataTemplate x:Key="SystemTile">
-            <Border Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
-                    CornerRadius="8" Padding="10,7" Margin="0,0,6,6" Cursor="SizeAll"
-                    DataContext="{Binding DataContext.Monitor, RelativeSource={RelativeSource AncestorType=Window}}"
-                    ToolTip="{Binding Hint}" AutomationProperties.Name="系统状态">
-                <StackPanel>
+            <DockPanel DataContext="{Binding DataContext.Monitor, RelativeSource={RelativeSource AncestorType=Window}}"
+                       ToolTip="{Binding Hint}" AutomationProperties.Name="系统状态">
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,3">
+                    <Button DockPanel.Dock="Right" Click="SystemClick" Content="进程  ›" Style="{StaticResource TileAction}"
+                            AutomationProperties.Name="查看进程" ToolTip="打开只读任务管理器" />
+                    <Path Style="{StaticResource Icon}" Margin="0,0,7,0" Data="M0,10 H5 L8,1 12,18 15,10 H20" />
+                    <TextBlock Text="系统状态" Style="{StaticResource TileTitle}" />
+                </DockPanel>
+                <UniformGrid Columns="1">
                     <DockPanel>
-                        <Button DockPanel.Dock="Right" Click="SystemClick" Content="进程 ›" FontSize="11"
-                                Foreground="{DynamicResource Accent}" Padding="6,1" MinHeight="21"
-                                AutomationProperties.Name="查看进程" ToolTip="打开只读任务管理器" />
-                        <TextBlock Text="系统状态" FontSize="14" VerticalAlignment="Center" FontWeight="SemiBold" />
+                        <TextBlock Text="CPU" Style="{StaticResource MeterLabel}" />
+                        <TextBlock DockPanel.Dock="Right" Text="{Binding Cpu}" Style="{StaticResource MeterValue}" />
+                        <ProgressBar Value="{Binding CpuLoad, Mode=OneWay}" AutomationProperties.Name="CPU" />
                     </DockPanel>
-                    <UniformGrid Columns="3" Margin="0,3,0,0">
-                        <StackPanel>
-                            <TextBlock Text="CPU" FontSize="10" Foreground="{DynamicResource Muted}" />
-                            <TextBlock Text="{Binding Cpu}" FontWeight="SemiBold" />
-                        </StackPanel>
-                        <StackPanel>
-                            <TextBlock Text="内存" FontSize="10" Foreground="{DynamicResource Muted}" />
-                            <TextBlock Text="{Binding Memory}" FontWeight="SemiBold" />
-                        </StackPanel>
-                        <StackPanel>
-                            <TextBlock Text="GPU" FontSize="10" Foreground="{DynamicResource Muted}" />
-                            <TextBlock Text="{Binding Gpu}" FontWeight="SemiBold" />
-                        </StackPanel>
-                    </UniformGrid>
-                </StackPanel>
-            </Border>
-        </DataTemplate>
-        <DataTemplate x:Key="CardTile">
-            <Border Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}"
-                    BorderThickness="1" CornerRadius="8" Padding="10,7" Margin="0,0,6,6"
-                    Cursor="SizeAll" AutomationProperties.Name="{Binding Title}">
-                <Border.ToolTip>
-                    <ToolTip DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}"
-                             Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" MaxWidth="300"
-                             Padding="10">
-                        <StackPanel>
-                            <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="SemiBold" />
-                            <TextBlock Text="{Binding Summary}" Margin="0,4,0,6" MaxHeight="58" TextTrimming="CharacterEllipsis" />
-                            <ItemsControl ItemsSource="{Binding Lines}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Grid Margin="0,2">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto" MaxWidth="88" />
-                                                <ColumnDefinition Width="*" />
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Text="{Binding Label}" Style="{StaticResource StatusText}" />
-                                            <TextBlock Grid.Column="1" Text="{Binding Value}" Margin="8,0,0,0" MaxHeight="72" TextTrimming="CharacterEllipsis" />
-                                        </Grid>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </StackPanel>
-                    </ToolTip>
-                </Border.ToolTip>
-                <StackPanel>
-                    <DockPanel LastChildFill="True" Margin="0,0,0,2">
-                        <TextBlock DockPanel.Dock="Right" Text="演示" FontSize="10" Margin="6,0,0,0"
-                                   Foreground="{DynamicResource Muted}" Visibility="{Binding IsDemo, Converter={StaticResource VisibleIf}}" />
-                        <TextBlock Text="{Binding Category}" FontSize="10" Foreground="{DynamicResource Accent}"
-                                   TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                    <DockPanel>
+                        <TextBlock Text="内存" Style="{StaticResource MeterLabel}" />
+                        <TextBlock DockPanel.Dock="Right" Text="{Binding Memory}" Style="{StaticResource MeterValue}" />
+                        <ProgressBar Value="{Binding MemoryLoad, Mode=OneWay}" AutomationProperties.Name="内存" />
                     </DockPanel>
-                    <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold"
-                               TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
-                    <TextBlock Text="{Binding Summary}" Margin="0,2,0,0" FontSize="12" MaxHeight="36"
-                               TextTrimming="CharacterEllipsis" />
-                </StackPanel>
-            </Border>
+                    <DockPanel>
+                        <TextBlock Text="GPU" Style="{StaticResource MeterLabel}" />
+                        <TextBlock DockPanel.Dock="Right" Text="{Binding Gpu}" Style="{StaticResource MeterValue}" />
+                        <ProgressBar Value="{Binding GpuLoad, Mode=OneWay}" AutomationProperties.Name="GPU" />
+                    </DockPanel>
+                </UniformGrid>
+            </DockPanel>
         </DataTemplate>
-        <DataTemplate x:Key="TodoTile">
-            <Border Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
-                    CornerRadius="8" Padding="10,7" Margin="0,0,6,6" Cursor="SizeAll"
-                    DataContext="{Binding DataContext.Todo, RelativeSource={RelativeSource AncestorType=Window}}"
-                    ToolTip="{Binding Status}" AutomationProperties.Name="项目待办">
-                <StackPanel>
-                    <TextBlock Text="项目待办" FontSize="14" FontWeight="SemiBold" />
-                    <TextBlock Text="{Binding CardSummary}" Foreground="{DynamicResource Accent}" FontSize="12" />
-                    <TextBlock Text="{Binding Status}" Style="{StaticResource StatusText}" FontSize="11"
-                               TextTrimming="CharacterEllipsis" MaxHeight="32" />
-                </StackPanel>
-            </Border>
-        </DataTemplate>
-        <local:HubTemplateSelector x:Key="TileSelector" Standard="{StaticResource CardTile}" TodoTile="{StaticResource TodoTile}"
-                                   SystemTile="{StaticResource SystemTile}" UsageTile="{StaticResource UsageTile}"
-                                   GitHubTile="{StaticResource GitHubTile}" />
+        <local:HubTemplateSelector x:Key="TileSelector" Standard="{StaticResource WorkTile}"
+                                   SystemTile="{StaticResource SystemTile}" UsageTile="{StaticResource UsageTile}" />
         <ControlTemplate x:Key="ScrollingCardRow" TargetType="ListBox">
             <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
-                <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"
-                              Focusable="False" PreviewMouseWheel="CardRowWheel">
+                <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" CanContentScroll="False"
+                               Focusable="False" PreviewMouseWheel="CardRowWheel">
                     <ItemsPresenter />
                 </ScrollViewer>
             </Border>
         </ControlTemplate>
         <Style x:Key="CardList" TargetType="ListBox">
+            <Setter Property="Foreground" Value="{DynamicResource Ink}" />
             <Setter Property="ItemsPanel" Value="{StaticResource VerticalCards}" />
             <Setter Property="dnd:DragDrop.ItemsPanelOrientation" Value="Vertical" />
             <Setter Property="Background" Value="Transparent" />
@@ -205,12 +342,16 @@
             <EventSetter Event="PreviewKeyDown" Handler="CardKeyboard" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             <Setter Property="AutomationProperties.Name" Value="{Binding Title}" />
-            <Setter Property="Padding" Value="0" />
+            <Setter Property="Height" Value="59" />
+            <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+            <Setter Property="Padding" Value="12,9" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ListBoxItem">
                         <Grid ClipToBounds="True">
-                            <Border x:Name="FocusBorder" BorderThickness="1" BorderBrush="Transparent" CornerRadius="8">
+                            <Border x:Name="FocusBorder" Margin="0,0,8,8" CornerRadius="8" Cursor="SizeAll"
+                                    BorderThickness="1" BorderBrush="{DynamicResource Line}" Background="{DynamicResource Card}"
+                                    Padding="{TemplateBinding Padding}">
                                 <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" />
                             </Border>
                             <Thumb Style="{StaticResource CardGrip}" Tag="Width" Cursor="SizeWE" Width="7" HorizontalAlignment="Right" Margin="0,2,0,12" ToolTip="调整卡片宽度" />
@@ -219,7 +360,10 @@
                         </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="FocusBorder" Property="BorderBrush" Value="{DynamicResource Line}" />
+                                <Setter TargetName="FocusBorder" Property="Background" Value="{DynamicResource AccentTint}" />
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="FocusBorder" Property="BorderBrush" Value="{DynamicResource Accent}" />
                             </Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True">
                                 <Setter TargetName="FocusBorder" Property="BorderBrush" Value="{DynamicResource Accent}" />
@@ -229,15 +373,52 @@
                 </Setter.Value>
             </Setter>
             <Style.Triggers>
+                <DataTrigger Binding="{Binding DataContext.HasMeters, RelativeSource={RelativeSource AncestorType=ListBox}}" Value="True">
+                    <Setter Property="Height" Value="96" />
+                </DataTrigger>
                 <DataTrigger Binding="{Binding DataContext.Board.Horizontal, RelativeSource={RelativeSource AncestorType=ListBox}}" Value="True">
-                    <Setter Property="Width" Value="166" />
+                    <Setter Property="Width">
+                        <Setter.Value>
+                            <MultiBinding Converter="{StaticResource CardWidth}">
+                                <Binding Path="ActualWidth" RelativeSource="{RelativeSource AncestorType=ListBox}" />
+                                <Binding Path="Items.Count" RelativeSource="{RelativeSource AncestorType=ListBox}" />
+                                <Binding Path="DataContext.Board.IsBar" RelativeSource="{RelativeSource AncestorType=ListBox}" />
+                                <Binding Path="DataContext.HasMeters" RelativeSource="{RelativeSource AncestorType=ListBox}" />
+                            </MultiBinding>
+                        </Setter.Value>
+                    </Setter>
+                    <Setter Property="Height" Value="107" />
+                    <Setter Property="Padding" Value="11,10" />
+                </DataTrigger>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding DataContext.Board.Horizontal, RelativeSource={RelativeSource AncestorType=ListBox}}" Value="True" />
+                        <Condition Binding="{Binding DataContext.HasMeters, RelativeSource={RelativeSource AncestorType=ListBox}}" Value="True" />
+                    </MultiDataTrigger.Conditions>
+                    <Setter Property="Height" Value="126" />
+                </MultiDataTrigger>
+                <DataTrigger Binding="{Binding DataContext.Board.IsBar, RelativeSource={RelativeSource AncestorType=ListBox}}" Value="True">
+                    <Setter Property="Height" Value="126" />
+                </DataTrigger>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding DataContext.Board.IsBar, RelativeSource={RelativeSource AncestorType=ListBox}}" Value="True" />
+                        <Condition Binding="{Binding ActualHeight, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource Below}, ConverterParameter=246}" Value="True" />
+                    </MultiDataTrigger.Conditions>
+                    <Setter Property="Height" Value="108" />
+                </MultiDataTrigger>
+                <DataTrigger Binding="{Binding ActualWidth, RelativeSource={RelativeSource Self}, Converter={StaticResource Below}, ConverterParameter=160}" Value="True">
+                    <Setter Property="Padding" Value="8,10" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding ActualHeight, RelativeSource={RelativeSource Self}, Converter={StaticResource Below}, ConverterParameter=100}" Value="True">
+                    <Setter Property="Padding" Value="10,4" />
                 </DataTrigger>
             </Style.Triggers>
         </Style>
         <Style x:Key="ModeOption" TargetType="ListBoxItem">
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Foreground" Value="{DynamicResource Muted}" />
-            <Setter Property="Padding" Value="9,4" />
+            <Setter Property="Padding" Value="14,4" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ListBoxItem">
@@ -247,11 +428,11 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource Line}" />
-                                <Setter Property="Foreground" Value="{DynamicResource Accent}" />
+                                <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource Accent}" />
+                                <Setter Property="Foreground" Value="{DynamicResource OnAccent}" />
                             </Trigger>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+                                <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource Accent}" />
                             </Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True">
                                 <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource Accent}" />
@@ -281,6 +462,87 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <DataTemplate x:Key="IconOnly">
+            <Path Style="{StaticResource Icon}" Width="14" Height="14"
+                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                  Data="{Binding Tag, RelativeSource={RelativeSource AncestorType=Button}}" />
+        </DataTemplate>
+        <DataTemplate x:Key="IconLabel">
+            <StackPanel Orientation="Horizontal">
+                <ContentControl ContentTemplate="{StaticResource IconOnly}" VerticalAlignment="Center"
+                                Focusable="False" Margin="0,0,6,0" />
+                <TextBlock Text="{Binding}" VerticalAlignment="Center" TextWrapping="NoWrap" />
+            </StackPanel>
+        </DataTemplate>
+        <Style x:Key="ToolbarButton" TargetType="Button" BasedOn="{StaticResource QuietButton}">
+            <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="ContentTemplate" Value="{StaticResource IconLabel}" />
+            <Setter Property="MinHeight" Value="30" />
+            <Setter Property="MinWidth" Value="30" />
+            <Setter Property="Padding" Value="8,4" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource Below}, ConverterParameter=365}" Value="True">
+                    <Setter Property="ContentTemplate" Value="{StaticResource IconOnly}" />
+                    <Setter Property="Padding" Value="4" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="Header" TargetType="DockPanel">
+            <Setter Property="Margin" Value="8,3,6,8" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding ActualHeight, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource Below}, ConverterParameter=300}" Value="True">
+                    <Setter Property="Margin" Value="8,3,6,6" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding ActualHeight, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource Below}, ConverterParameter=240}" Value="True">
+                    <Setter Property="Margin" Value="8,2,6,3" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="PageTitle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="17" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+            <Setter Property="TextWrapping" Value="NoWrap" />
+            <Setter Property="ToolTip" Value="{Binding Text, RelativeSource={RelativeSource Self}}" />
+        </Style>
+        <Style x:Key="BackButton" TargetType="Button" BasedOn="{StaticResource QuietButton}">
+            <Setter Property="ContentTemplate" Value="{StaticResource IconLabel}" />
+            <Setter Property="Tag" Value="M17,9 H1 M7,3 L1,9 7,15" />
+            <Setter Property="Background" Value="{DynamicResource AccentTint}" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="MinHeight" Value="29" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style x:Key="Pane" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource Card}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="12,10" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Margin" Value="0,0,0,6" />
+        </Style>
+        <Style TargetType="GroupBox">
+            <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="GroupBox">
+                        <Border Style="{StaticResource Pane}">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,10">
+                                    <Path Style="{StaticResource Icon}" Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"
+                                          Margin="0,0,8,0" />
+                                    <TextBlock Text="{TemplateBinding Header}" FontSize="14" FontWeight="SemiBold" />
+                                </DockPanel>
+                                <ContentPresenter />
+                            </StackPanel>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
     <Grid x:Name="DockVisual" ClipToBounds="True">
         <Border BorderBrush="{DynamicResource Line}" BorderThickness="1" IsHitTestVisible="False" />
@@ -290,21 +552,91 @@
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
-            <DockPanel Margin="11,8,11,4">
-                <Button DockPanel.Dock="Right" Content="退出" Click="ExitClick" VerticalAlignment="Center" />
-                <Button DockPanel.Dock="Right" Content="{Binding Notifications.Badge}" Click="NotificationClick"
-                        ToolTip="查看通知和管理来源" Foreground="{DynamicResource Accent}"
-                        Padding="8,4" Margin="0,0,6,0" VerticalAlignment="Center" />
+            <DockPanel Style="{StaticResource Header}">
+                <Button DockPanel.Dock="Right" Content="退出" Click="ExitClick" ToolTip="退出" AutomationProperties.Name="退出"
+                        ContentTemplate="{StaticResource IconOnly}" Tag="M2,2 L14,14 M14,2 L2,14" Margin="3,0,0,0">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource ToolbarButton}">
+                            <Style.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter Property="Foreground" Value="{DynamicResource Warning}" />
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
+                <Button DockPanel.Dock="Right" DataContext="{Binding Notifications}" Click="NotificationClick"
+                        ToolTip="{Binding Heading}" AutomationProperties.Name="{Binding Badge}"
+                        Style="{StaticResource ToolbarButton}" ContentTemplate="{x:Null}">
+                    <StackPanel Orientation="Horizontal">
+                        <Path Style="{StaticResource Icon}" Stroke="{DynamicResource Ink}" Data="{StaticResource BellIcon}" />
+                        <TextBlock VerticalAlignment="Center" Margin="6,0,0,0">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Text" Value="通知" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Demo}" Value="True">
+                                            <Setter Property="Text" Value="通知演示" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource Below}, ConverterParameter=365}" Value="True">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                        <MultiDataTrigger>
+                                            <MultiDataTrigger.Conditions>
+                                                <Condition Binding="{Binding Demo}" Value="True" />
+                                                <Condition Binding="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource Below}, ConverterParameter=365}" Value="True" />
+                                            </MultiDataTrigger.Conditions>
+                                            <Setter Property="Visibility" Value="Visible" />
+                                            <Setter Property="Text" Value="演示" />
+                                        </MultiDataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <Border Style="{StaticResource CountBadge}" Margin="6,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource BadgeText}" />
+                        </Border>
+                    </StackPanel>
+                </Button>
                 <Button DockPanel.Dock="Right" Content="窗口" Click="TaskbarClick" ToolTip="打开正在运行的应用与窗口"
-                        Margin="0,0,6,0" Padding="7,4" VerticalAlignment="Center" />
-                <Border x:Name="Grip" Background="Transparent" Cursor="SizeAll" Padding="1,0,8,0"
+                        Style="{StaticResource ToolbarButton}" AutomationProperties.Name="窗口" Margin="0,0,4,0"
+                        Tag="M2,0 H12 Q14,0 14,2 V11 Q14,13 12,13 H2 Q0,13 0,11 V2 Q0,0 2,0 Z M0,4 H14 M5,17 H16 Q18,17 18,15 V5" />
+                <Border x:Name="Grip" Background="Transparent" Cursor="SizeAll" Padding="0,0,4,0"
                         ToolTip="拖动标题到显示器边缘" AutomationProperties.Name="面板拖动区"
                         MouseLeftButtonDown="GripPressed">
-                    <StackPanel>
-                        <TextBlock Text="Edge Notification Hub" FontSize="17" FontWeight="SemiBold"
-                                   TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
-                        <TextBlock Text="{Binding DockStatus}" Style="{StaticResource StatusText}" Margin="1,0,0,0" />
-                    </StackPanel>
+                    <DockPanel>
+                        <Grid Width="23" Height="23" Margin="0,0,8,0">
+                            <Grid.Style>
+                                <Style TargetType="Grid">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource Below}, ConverterParameter=310}" Value="True">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Grid.Style>
+                            <Path Fill="{DynamicResource Accent}" Data="M1,6 L11.5,0 22,6 11.5,12 Z" />
+                            <Path Stroke="{DynamicResource Accent}" StrokeThickness="2.1" StrokeLineJoin="Round"
+                                  Data="M1,10 L11.5,16 22,10 M1,15 L11.5,21 22,15" />
+                        </Grid>
+                        <WrapPanel VerticalAlignment="Center">
+                            <TextBlock TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                       FontWeight="SemiBold" FontSize="15" Margin="0,0,8,0">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Text" Value="Edge Notification Hub" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource Below}, ConverterParameter=500}" Value="True">
+                                                <Setter Property="Text" Value="Edge Hub" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <TextBlock Text="{Binding DockStatus}" VerticalAlignment="Center" FontSize="11"
+                                       ToolTip="{Binding DockStatus}" Style="{StaticResource TileNote}" />
+                        </WrapPanel>
+                    </DockPanel>
                 </Border>
             </DockPanel>
             <Grid Grid.Row="1">
@@ -335,7 +667,7 @@
                         </Style.Triggers>
                     </Style>
                 </Grid.Style>
-                <ScrollViewer x:Name="BoardScroll" VerticalScrollBarVisibility="Auto" Padding="11,0,7,0">
+                <ScrollViewer x:Name="BoardScroll" VerticalScrollBarVisibility="Auto" Padding="8,0,0,0">
                     <ScrollViewer.Style>
                         <Style TargetType="ScrollViewer">
                             <Setter Property="HorizontalScrollBarVisibility" Value="Disabled" />
@@ -358,20 +690,37 @@
                         </ItemsControl.Style>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}"
-                                        BorderThickness="1" CornerRadius="8" Padding="7,6,3,3" Margin="0,0,6,6">
-                                    <Border.Style>
-                                        <Style TargetType="Border">
+                                <StackPanel>
+                                    <StackPanel.Style>
+                                        <Style TargetType="StackPanel">
+                                            <Setter Property="Margin" Value="0,4,0,3" />
                                             <Style.Triggers>
                                                 <DataTrigger Binding="{Binding Board.IsBar}" Value="True">
-                                                    <Setter Property="Width" Value="362" />
-                                                    <Setter Property="VerticalAlignment" Value="Top" />
+                                                    <Setter Property="Width" Value="448" />
+                                                    <Setter Property="Margin" Value="0,0,4,0" />
                                                 </DataTrigger>
+                                                <MultiDataTrigger>
+                                                    <MultiDataTrigger.Conditions>
+                                                        <Condition Binding="{Binding Board.IsBar}" Value="True" />
+                                                        <Condition Binding="{Binding HasMeters}" Value="True" />
+                                                    </MultiDataTrigger.Conditions>
+                                                    <Setter Property="Width" Value="300" />
+                                                </MultiDataTrigger>
                                             </Style.Triggers>
                                         </Style>
-                                    </Border.Style>
-                                    <StackPanel>
-                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Margin="3,0,4,5" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                    </StackPanel.Style>
+                                    <DockPanel x:Name="SectionHeading" Margin="1,0,8,8">
+                                        <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold"
+                                                   TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" VerticalAlignment="Center" />
+                                        <TextBlock Text="{Binding Cards.Count, StringFormat=({0})}" Style="{StaticResource TileNote}"
+                                                   Margin="7,0,0,0" VerticalAlignment="Center" />
+                                    </DockPanel>
+                                    <Grid>
+                                        <Border x:Name="Empty" Background="{DynamicResource Surface}" CornerRadius="10"
+                                                Margin="0,0,9,8" IsHitTestVisible="False" Visibility="Collapsed">
+                                            <TextBlock Text="拖动卡片到这里" Style="{StaticResource StatusText}"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Border>
                                         <ListBox Style="{StaticResource CardList}" ItemsSource="{Binding Cards}"
                                                  ItemTemplateSelector="{StaticResource TileSelector}" ItemContainerStyle="{StaticResource CardItem}"
                                                  MinHeight="52" AutomationProperties.Name="{Binding Name}"
@@ -379,8 +728,16 @@
                                                  dnd:DragDrop.UseDefaultDragAdorner="True"
                                                  dnd:DragDrop.DropTargetScrollViewer="{Binding RelativeSource={RelativeSource AncestorType=ScrollViewer}}"
                                                  dnd:DragDrop.DropHandler="{StaticResource CardDrop}" />
-                                    </StackPanel>
-                                </Border>
+                                    </Grid>
+                                </StackPanel>
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding Board.IsBar}" Value="True">
+                                        <Setter TargetName="SectionHeading" Property="Margin" Value="1,0,10,4" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding Cards.Count}" Value="0">
+                                        <Setter TargetName="Empty" Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
@@ -389,10 +746,10 @@
             <Grid Grid.Row="1" Background="{DynamicResource Panel}"
                   DataContext="{Binding Notifications}" Visibility="{Binding Open, Converter={StaticResource VisibleIf}}">
                 <DockPanel Margin="12,0,10,5">
-                    <DockPanel DockPanel.Dock="Top" Margin="0,2,0,5">
-                        <Button DockPanel.Dock="Right" Content="返回卡片" Click="NotificationClick" Padding="9,4" />
-                        <Button DockPanel.Dock="Right" Content="GitHub" Click="GitHubClick" Padding="7,3" Margin="4,0,5,0" />
-                        <TextBlock Text="{Binding Heading}" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <DockPanel DockPanel.Dock="Top" Margin="0,2,0,9">
+                        <Button DockPanel.Dock="Right" Content="返回卡片" Click="NotificationClick" Style="{StaticResource BackButton}" />
+                        <Button DockPanel.Dock="Right" Content="GitHub" Click="GitHubClick" Padding="5,3" FontSize="12" Margin="4,0,5,0" />
+                        <TextBlock Text="{Binding Heading}" FontWeight="SemiBold" FontSize="15" VerticalAlignment="Center" />
                     </DockPanel>
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
                         <StackPanel Margin="0,0,4,0">
@@ -401,7 +758,7 @@
                                        Style="{StaticResource StatusText}" Margin="0,3,0,6" />
                             <StackPanel Visibility="{Binding Packaged, Converter={StaticResource VisibleIf}}">
                                 <WrapPanel>
-                                    <Button Content="{Binding ToggleLabel}" Click="ToggleListener" Margin="0,0,6,6" />
+                                    <Button Style="{StaticResource PrimaryButton}" Content="{Binding ToggleLabel}" Click="ToggleListener" Margin="0,0,6,6" />
                                     <Button Content="发送测试通知" Click="SendProbe" Margin="0,0,0,6" IsEnabled="{Binding CanProbe}" />
                                 </WrapPanel>
                                 <TextBlock Text="{Binding ProbeStatus}" TextWrapping="Wrap" Style="{StaticResource StatusText}" />
@@ -410,16 +767,26 @@
                             <ItemsControl ItemsSource="{Binding Rows}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Border Tag="{Binding}" Padding="10,8" Margin="0,0,0,6" CornerRadius="8" Background="{DynamicResource Surface}">
+                                        <Border Tag="{Binding}" Style="{StaticResource Pane}">
                                             <StackPanel>
                                                 <DockPanel>
-                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding Status}" Style="{StaticResource StatusText}" />
-                                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Margin="0,0,8,0" />
+                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding Status}" Style="{StaticResource StatusText}" Foreground="{DynamicResource Accent}" />
+                                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="14" Margin="0,0,8,0" />
                                                 </DockPanel>
+                                                <ItemsControl ItemsSource="{Binding Messages}">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <DockPanel Margin="0,9,0,0">
+                                                                <TextBlock Text="{Binding Label}" Style="{StaticResource StatusText}" Margin="0,1,12,0" />
+                                                                <TextBlock Text="{Binding Value}" />
+                                                            </DockPanel>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
                                                 <WrapPanel Visibility="{Binding Visible, Converter={StaticResource VisibleIf}}">
-                                                    <Button Content="设为已读" Tag="read" Click="ChangeSource" IsEnabled="{Binding HasUnread}" Padding="7,3" Margin="0,6,5,0" />
-                                                    <Button Content="静音 1 小时" Tag="mute" Click="ChangeSource" Padding="7,3" Margin="0,6,5,0" />
-                                                    <Button Content="持续关闭" Tag="disable" Click="ChangeSource" Padding="7,3" Margin="0,6,0,0" />
+                                                    <Button Content="设为已读" Tag="read" Click="ChangeSource" IsEnabled="{Binding HasUnread}" Style="{StaticResource QuietButton}" FontSize="12" Margin="0,8,5,0" />
+                                                    <Button Content="静音 1 小时" Tag="mute" Foreground="{DynamicResource Muted}" Click="ChangeSource" Style="{StaticResource QuietButton}" FontSize="12" Margin="0,8,5,0" />
+                                                    <Button Content="持续关闭" Tag="disable" Foreground="{DynamicResource Warning}" Click="ChangeSource" Style="{StaticResource QuietButton}" FontSize="12" Margin="0,8,0,0" />
                                                 </WrapPanel>
                                                 <Button Content="恢复显示" HorizontalAlignment="Left" Tag="restore" Click="ChangeSource" Margin="0,6,0,0">
                                                     <Button.Style>
@@ -432,16 +799,6 @@
                                                         </Style>
                                                     </Button.Style>
                                                 </Button>
-                                                <ItemsControl ItemsSource="{Binding Messages}">
-                                                    <ItemsControl.ItemTemplate>
-                                                        <DataTemplate>
-                                                            <DockPanel Margin="0,7,0,0">
-                                                                <TextBlock Text="{Binding Label}" Style="{StaticResource StatusText}" Margin="0,1,10,0" />
-                                                                <TextBlock Text="{Binding Value}" />
-                                                            </DockPanel>
-                                                        </DataTemplate>
-                                                    </ItemsControl.ItemTemplate>
-                                                </ItemsControl>
                                             </StackPanel>
                                         </Border>
                                     </DataTemplate>
@@ -453,21 +810,23 @@
             </Grid>
             <DockPanel Grid.Row="1" Margin="12,2,11,4" DataContext="{Binding GitHub}"
                        Visibility="{Binding Open, Converter={StaticResource VisibleIf}}">
-                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,5">
-                    <Button DockPanel.Dock="Right" Content="返回卡片" Click="GitHubClick" Padding="8,3" />
-                    <TextBlock Text="GitHub 通知" FontWeight="SemiBold" FontSize="15" VerticalAlignment="Center" />
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,9">
+                    <Button DockPanel.Dock="Right" Content="返回卡片" Click="GitHubClick" Style="{StaticResource BackButton}" />
+                    <TextBlock Text="GitHub 通知" Style="{StaticResource PageTitle}" />
                 </DockPanel>
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="0,0,4,0">
-                        <StackPanel Visibility="{Binding CanPreview, Converter={StaticResource VisibleIf}}">
-                            <TextBlock Text="GitHub API 直连" FontSize="14" FontWeight="SemiBold" />
-                            <TextBlock Text="使用经典个人令牌，仅勾选 notifications。令牌只用于本次连接，不保存。请勿粘贴到聊天中。" Style="{StaticResource StatusText}" TextWrapping="Wrap" Margin="0,4,0,6" />
-                            <PasswordBox x:Name="GitHubSecret" MaxLength="260" Padding="5" AutomationProperties.Name="GitHub 经典个人令牌" />
-                            <WrapPanel Margin="0,6,0,6">
-                                <Button Content="连接并读取" Click="ConnectGitHub" IsEnabled="{Binding CanRead}" Margin="0,0,6,4" />
-                                <Button Content="打开令牌页面 ↗" Click="GitHubTokenPage" Margin="0,0,0,4" />
-                            </WrapPanel>
-                        </StackPanel>
+                        <Border Style="{StaticResource Pane}" Visibility="{Binding CanPreview, Converter={StaticResource VisibleIf}}">
+                            <StackPanel>
+                                <TextBlock Text="GitHub API 直连" FontSize="14" FontWeight="SemiBold" />
+                                <TextBlock Text="使用经典个人令牌，仅勾选 notifications。令牌只用于本次连接，不保存。请勿粘贴到聊天中。" Style="{StaticResource StatusText}" TextWrapping="Wrap" Margin="0,4,0,6" />
+                                <PasswordBox x:Name="GitHubSecret" MaxLength="260" Padding="5" AutomationProperties.Name="GitHub 经典个人令牌" />
+                                <WrapPanel Margin="0,10,0,0">
+                                    <Button Style="{StaticResource PrimaryButton}" Content="连接并读取" Click="ConnectGitHub" IsEnabled="{Binding CanRead}" Margin="0,0,6,4" />
+                                    <Button Style="{StaticResource QuietButton}" Content="打开令牌页面 ↗" Click="GitHubTokenPage" Margin="0,0,0,4" />
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
                         <WrapPanel Margin="0,0,0,6">
                             <Button Content="{Binding ReadLabel}" Click="ReadGitHub" IsEnabled="{Binding CanRead}"
                                     Padding="9,3" Margin="0,0,6,0">
@@ -491,7 +850,7 @@
                         <ItemsControl ItemsSource="{Binding Groups}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Border CornerRadius="7" Background="{DynamicResource Surface}" Margin="0,0,0,6" Padding="8">
+                                    <Border Style="{StaticResource Pane}">
                                         <StackPanel>
                                             <DockPanel>
                                                 <TextBlock DockPanel.Dock="Right" Text="{Binding Amount}" Style="{StaticResource StatusText}" />
@@ -500,21 +859,8 @@
                                             <ItemsControl ItemsSource="{Binding Entries}">
                                                 <ItemsControl.ItemTemplate>
                                                     <DataTemplate>
-                                                        <Button HorizontalAlignment="Stretch" Margin="0,6,0,0" Click="OpenGitHub" PreviewMouseRightButtonUp="ActionRowContext"
+                                                        <Button HorizontalContentAlignment="Stretch" Margin="0,6,0,0" Click="OpenGitHub" PreviewMouseRightButtonUp="ActionRowContext"
                                                                 ToolTip="{Binding Link}" AutomationProperties.Name="{Binding Reference}">
-                                                            <Button.Template>
-                                                                <ControlTemplate TargetType="Button">
-                                                                    <Border x:Name="Hit" CornerRadius="6" Padding="9,6" BorderThickness="1"
-                                                                            BorderBrush="{DynamicResource Line}" Background="{DynamicResource Card}">
-                                                                        <ContentPresenter />
-                                                                    </Border>
-                                                                    <ControlTemplate.Triggers>
-                                                                        <Trigger Property="IsMouseOver" Value="True">
-                                                                            <Setter TargetName="Hit" Property="BorderBrush" Value="{DynamicResource Accent}" />
-                                                                        </Trigger>
-                                                                    </ControlTemplate.Triggers>
-                                                                </ControlTemplate>
-                                                            </Button.Template>
                                                             <StackPanel>
                                                                 <DockPanel>
                                                                     <TextBlock DockPanel.Dock="Right" Text="{Binding Time}" Style="{StaticResource StatusText}" />
@@ -538,10 +884,10 @@
             <DockPanel Grid.Row="1" Margin="12,2,11,4" DataContext="{Binding Usage}"
                        Visibility="{Binding Open, Converter={StaticResource VisibleIf}}">
                 <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
-                    <Button DockPanel.Dock="Right" Content="返回卡片" Click="UsageClick" Padding="8,3" />
+                    <Button DockPanel.Dock="Right" Content="返回卡片" Click="UsageClick" Style="{StaticResource BackButton}" />
                     <Button DockPanel.Dock="Right" Content="刷新" Click="RefreshUsageClick" Padding="8,3"
                             IsEnabled="{Binding CanRefresh}" Margin="4,0,6,0" AutomationProperties.Name="刷新额度" />
-                    <TextBlock Text="额度详情" FontWeight="SemiBold" FontSize="15" VerticalAlignment="Center" />
+                    <TextBlock Text="额度详情" Style="{StaticResource PageTitle}" />
                 </DockPanel>
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="0,0,4,0">
@@ -549,7 +895,7 @@
                         <ItemsControl ItemsSource="{Binding Windows}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Border Background="{DynamicResource Surface}" CornerRadius="7" Padding="10,8" Margin="0,0,0,6">
+                                    <Border Style="{StaticResource Pane}">
                                         <StackPanel>
                                             <DockPanel>
                                                 <TextBlock Text="{Binding Label}" FontWeight="SemiBold" />
@@ -564,7 +910,7 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
-                        <Border Background="{DynamicResource Surface}" CornerRadius="7" Padding="10,8">
+                        <Border Style="{StaticResource Pane}">
                             <StackPanel>
                                 <DockPanel>
                                     <TextBlock Text="Dot 日额度" FontWeight="SemiBold" />
@@ -612,7 +958,7 @@
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
                 <DockPanel>
-                    <Button DockPanel.Dock="Right" Style="{StaticResource CompactButton}" Content="返回卡片" Click="SystemClick" />
+                    <Button DockPanel.Dock="Right" Style="{StaticResource BackButton}" Content="返回卡片" Click="SystemClick" />
                     <Button DockPanel.Dock="Right" Style="{StaticResource CompactButton}" Content="{Binding PauseLabel}"
                             Margin="6,0" Click="PauseClick" ToolTip="暂停或继续刷新，不影响正在运行的进程" />
                     <Grid>
@@ -633,37 +979,37 @@
                     </Grid>
                 </DockPanel>
                 <UniformGrid Grid.Row="1" Columns="3" Margin="0,5,-4,2">
-                    <Border Margin="0,0,4,0" Background="{DynamicResource Surface}" CornerRadius="5" Padding="6,3"
+                    <Border Margin="0,0,4,0" Background="{DynamicResource Card}" CornerRadius="8" Padding="6,4"
                             ToolTip="全机 CPU 忙碌时间占比">
                         <StackPanel>
                             <DockPanel>
                                 <TextBlock Text="CPU" Style="{StaticResource StatusText}" VerticalAlignment="Center" />
                                 <TextBlock Text="{Binding Cpu}" FontWeight="SemiBold" HorizontalAlignment="Right" />
                             </DockPanel>
-                            <ProgressBar Maximum="100" Height="3" Margin="0,3,0,1" Value="{Binding CpuLoad}"
-                                         Background="{DynamicResource Line}" Foreground="{DynamicResource Accent}" BorderThickness="0" />
+                            <ProgressBar Maximum="100" Height="3" Margin="0,3,0,1" Value="{Binding CpuLoad, Mode=OneWay}"
+                                         Foreground="{DynamicResource Accent}" />
                         </StackPanel>
                     </Border>
-                    <Border Margin="0,0,4,0" Background="{DynamicResource Surface}" CornerRadius="5" Padding="6,3"
+                    <Border Margin="0,0,4,0" Background="{DynamicResource Card}" CornerRadius="8" Padding="6,4"
                             ToolTip="{Binding RamInfo}">
                         <StackPanel>
                             <DockPanel>
                                 <TextBlock Text="内存" Style="{StaticResource StatusText}" VerticalAlignment="Center" />
                                 <TextBlock Text="{Binding Memory}" FontWeight="SemiBold" HorizontalAlignment="Right" />
                             </DockPanel>
-                            <ProgressBar Maximum="100" Height="3" Margin="0,3,0,1" Value="{Binding MemoryLoad}"
-                                         Background="{DynamicResource Line}" Foreground="{DynamicResource Accent}" BorderThickness="0" />
+                            <ProgressBar Maximum="100" Height="3" Margin="0,3,0,1" Value="{Binding MemoryLoad, Mode=OneWay}"
+                                         Foreground="{DynamicResource Violet}" />
                         </StackPanel>
                     </Border>
-                    <Border Margin="0,0,4,0" Background="{DynamicResource Surface}" CornerRadius="5" Padding="6,3"
+                    <Border Margin="0,0,4,0" Background="{DynamicResource Card}" CornerRadius="8" Padding="6,4"
                             ToolTip="{Binding GpuInfo}">
                         <StackPanel>
                             <DockPanel>
                                 <TextBlock Text="GPU" Style="{StaticResource StatusText}" VerticalAlignment="Center" />
                                 <TextBlock Text="{Binding Gpu}" FontWeight="SemiBold" HorizontalAlignment="Right" />
                             </DockPanel>
-                            <ProgressBar Maximum="100" Height="3" Margin="0,3,0,1" Value="{Binding GpuLoad}"
-                                         Background="{DynamicResource Line}" Foreground="{DynamicResource Accent}" BorderThickness="0" />
+                            <ProgressBar Maximum="100" Height="3" Margin="0,3,0,1" Value="{Binding GpuLoad, Mode=OneWay}"
+                                         Foreground="{DynamicResource Teal}" />
                         </StackPanel>
                     </Border>
                 </UniformGrid>
@@ -689,23 +1035,27 @@
                     <Button Grid.Column="3" Style="{StaticResource ColumnButton}" Content="{Binding GpuHeader}" Command="{Binding SortByCommand}"
                             CommandParameter="gpu" ToolTip="该进程最忙引擎的使用率，缺少计数器时显示横线" />
                 </Grid>
-                <ListBox Grid.Row="4" Background="{DynamicResource Surface}" BorderThickness="0" Padding="0"
+                <ListBox Grid.Row="4" Foreground="{DynamicResource Ink}" Background="{DynamicResource Card}" BorderThickness="0" Padding="0"
                          ItemsSource="{Binding Rows}" AutomationProperties.Name="只读进程列表"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Visible"
                          VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
                     <ListBox.ItemContainerStyle>
                         <Style TargetType="ListBoxItem">
+                            <Setter Property="Foreground" Value="{DynamicResource Ink}" />
                             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
                             <Setter Property="AutomationProperties.Name" Value="{Binding Label}" />
                             <Setter Property="Template">
                                 <Setter.Value>
                                     <ControlTemplate TargetType="ListBoxItem">
-                                        <Border x:Name="Row" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="0,3">
+                                        <Border x:Name="Row" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="0,5">
                                             <ContentPresenter />
                                         </Border>
                                         <ControlTemplate.Triggers>
                                             <Trigger Property="IsMouseOver" Value="True">
-                                                <Setter TargetName="Row" Property="Background" Value="{DynamicResource Card}" />
+                                                <Setter TargetName="Row" Property="Background" Value="{DynamicResource Surface}" />
+                                            </Trigger>
+                                            <Trigger Property="IsSelected" Value="True">
+                                                <Setter TargetName="Row" Property="Background" Value="{DynamicResource AccentTint}" />
                                             </Trigger>
                                         </ControlTemplate.Triggers>
                                     </ControlTemplate>
@@ -744,9 +1094,9 @@
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
                 <DockPanel LastChildFill="True" Margin="0,1,0,8">
-                    <Button DockPanel.Dock="Right" Content="返回面板" Click="TaskbarClick" FontSize="11" Padding="7,2" />
+                    <Button DockPanel.Dock="Right" Content="返回面板" Click="TaskbarClick" Style="{StaticResource BackButton}" />
                     <StackPanel>
-                        <TextBlock Text="正在运行" FontSize="16" FontWeight="SemiBold" />
+                        <TextBlock Text="正在运行" Style="{StaticResource PageTitle}" />
                         <TextBlock Text="{Binding Status}" Style="{StaticResource StatusText}" />
                     </StackPanel>
                 </DockPanel>
@@ -843,14 +1193,14 @@
                   Visibility="{Binding CardDetails, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource VisibleIf}}">
                 <DockPanel DataContext="{Binding DetailCard, RelativeSource={RelativeSource AncestorType=Window}}">
                     <DockPanel DockPanel.Dock="Top" Margin="0,1,0,8">
-                        <Button DockPanel.Dock="Right" Content="返回卡片" Click="GenericBackClick" FontSize="11" Padding="7,2" />
-                        <TextBlock Text="{Binding Title}" FontSize="16" FontWeight="SemiBold" />
+                        <Button DockPanel.Dock="Right" Content="返回卡片" Click="GenericBackClick" Style="{StaticResource BackButton}" />
+                        <TextBlock Text="{Binding Title}" Style="{StaticResource PageTitle}" />
                     </DockPanel>
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
                         <StackPanel>
-                            <StackPanel DataContext="{Binding DataContext.Todo, RelativeSource={RelativeSource AncestorType=Window}}">
-                                <StackPanel.Style>
-                                    <Style TargetType="StackPanel">
+                            <Border DataContext="{Binding DataContext.Todo, RelativeSource={RelativeSource AncestorType=Window}}">
+                                <Border.Style>
+                                    <Style TargetType="Border" BasedOn="{StaticResource Pane}">
                                         <Setter Property="Visibility" Value="Collapsed" />
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding DetailCard.Id, RelativeSource={RelativeSource AncestorType=Window}}" Value="tasks">
@@ -858,55 +1208,58 @@
                                             </DataTrigger>
                                         </Style.Triggers>
                                     </Style>
-                                </StackPanel.Style>
-                                <TextBlock Text="Todoist 同步默认关闭。开启后 Todoist 会返回账号任务增量，Hub 只会保留所选项目的任务。" Style="{StaticResource StatusText}" Margin="0,0,0,4" />
-                                <TextBlock Text="{Binding Destination}" TextWrapping="Wrap" FontWeight="SemiBold" />
-                                <WrapPanel Margin="0,0,0,5">
-                                    <StackPanel Width="188" Margin="0,0,6,4">
-                                        <StackPanel.Style>
-                                            <Style TargetType="StackPanel">
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding Enabled}" Value="True">
-                                                        <Setter Property="Visibility" Value="Collapsed" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </StackPanel.Style>
-                                        <TextBlock Text="Todoist API 令牌 · 仅本次同步" Style="{StaticResource StatusText}" />
-                                        <PasswordBox x:Name="TodoSecret" AutomationProperties.Name="Todoist API 令牌" MaxLength="512"
-                                                     Padding="5" ToolTip="留空使用本机 HUB_TODOIST_TOKEN" />
-                                    </StackPanel>
-                                    <Button Content="{Binding ToggleText}" Click="TodoToggle" Margin="0,0,6,4" />
-                                    <Button Content="刷新" Click="TodoRefresh" IsEnabled="{Binding Ready}" Margin="0,0,6,4" />
-                                </WrapPanel>
-                                <TextBlock Text="{Binding Status}" Foreground="{DynamicResource Accent}" Margin="0,0,0,6" />
-                                <StackPanel Visibility="{Binding Enabled, Converter={StaticResource VisibleIf}}">
-                                    <WrapPanel Margin="0,0,0,7">
-                                        <TextBox Width="135" MaxLength="500" Text="{Binding Title, UpdateSourceTrigger=PropertyChanged}"
-                                                 ToolTip="任务标题" AutomationProperties.Name="任务标题" Margin="0,0,5,4" />
-                                        <TextBox Width="66" MaxLength="16" Text="{Binding Issue, UpdateSourceTrigger=PropertyChanged}"
-                                                 ToolTip="关联 Issue 编号，可留空" AutomationProperties.Name="关联 Issue 编号" Margin="0,0,5,4" />
-                                        <Button Content="新增" Click="TodoAdd" IsEnabled="{Binding Ready}" Margin="0,0,0,4" />
+                                </Border.Style>
+                                <StackPanel>
+                                    <TextBlock Text="Todoist 同步默认关闭。开启后，Hub 接收账号任务变更，只保留所选项目的任务。" Style="{StaticResource StatusText}" Margin="0,0,0,10" />
+                                    <TextBlock Text="{Binding Destination}" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,0,0,8"
+                                               Visibility="{Binding Enabled, Converter={StaticResource VisibleIf}}" />
+                                    <WrapPanel Margin="0,0,0,5">
+                                        <StackPanel Width="188" Margin="0,0,6,4">
+                                            <StackPanel.Style>
+                                                <Style TargetType="StackPanel">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Enabled}" Value="True">
+                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </StackPanel.Style>
+                                            <TextBlock Text="Todoist API 令牌 · 仅本次同步" Style="{StaticResource StatusText}" Margin="0,0,0,4" />
+                                            <PasswordBox x:Name="TodoSecret" AutomationProperties.Name="Todoist API 令牌" MaxLength="512"
+                                                         Padding="5" ToolTip="留空使用本机 HUB_TODOIST_TOKEN" />
+                                        </StackPanel>
+                                        <Button Style="{StaticResource PrimaryButton}" Content="{Binding ToggleText}" Click="TodoToggle" VerticalAlignment="Bottom" Margin="0,0,6,4" />
+                                        <Button Content="刷新" Click="TodoRefresh" VerticalAlignment="Bottom" IsEnabled="{Binding Ready}" Margin="0,0,6,4" />
                                     </WrapPanel>
-                                    <ItemsControl ItemsSource="{Binding Rows}">
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate>
-                                                <DockPanel Margin="0,0,0,7">
-                                                    <Button DockPanel.Dock="Right" Content="完成" Click="TodoComplete"
-                                                            IsEnabled="{Binding DataContext.Todo.Ready, RelativeSource={RelativeSource AncestorType=Window}}" />
-                                                    <StackPanel Margin="0,0,7,0">
-                                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
-                                                        <TextBlock Text="{Binding Info}" Style="{StaticResource StatusText}" />
-                                                    </StackPanel>
-                                                </DockPanel>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
+                                    <TextBlock Text="{Binding Status}" Foreground="{DynamicResource Accent}" />
+                                    <StackPanel Margin="0,10,0,0" Visibility="{Binding Enabled, Converter={StaticResource VisibleIf}}">
+                                        <WrapPanel Margin="0,0,0,7">
+                                            <TextBox Width="135" MaxLength="500" Text="{Binding Title, UpdateSourceTrigger=PropertyChanged}"
+                                                     ToolTip="任务标题" AutomationProperties.Name="任务标题" Margin="0,0,5,4" />
+                                            <TextBox Width="66" MaxLength="16" Text="{Binding Issue, UpdateSourceTrigger=PropertyChanged}"
+                                                     ToolTip="关联 Issue 编号，可留空" AutomationProperties.Name="关联 Issue 编号" Margin="0,0,5,4" />
+                                            <Button Content="新增" Click="TodoAdd" Style="{StaticResource PrimaryButton}" IsEnabled="{Binding Ready}" Margin="0,0,0,4" />
+                                        </WrapPanel>
+                                        <ItemsControl ItemsSource="{Binding Rows}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <DockPanel Margin="0,0,0,7">
+                                                        <Button DockPanel.Dock="Right" Content="完成" Style="{StaticResource QuietButton}" Click="TodoComplete"
+                                                                IsEnabled="{Binding DataContext.Todo.Ready, RelativeSource={RelativeSource AncestorType=Window}}" />
+                                                        <StackPanel Margin="0,0,7,0">
+                                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                                                            <TextBlock Text="{Binding Info}" Style="{StaticResource StatusText}" />
+                                                        </StackPanel>
+                                                    </DockPanel>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
                                 </StackPanel>
-                            </StackPanel>
-                            <StackPanel>
-                                <StackPanel.Style>
-                                    <Style TargetType="StackPanel">
+                            </Border>
+                            <Border>
+                                <Border.Style>
+                                    <Style TargetType="Border" BasedOn="{StaticResource Pane}">
                                         <Style.Triggers>
                                             <MultiDataTrigger>
                                                 <MultiDataTrigger.Conditions>
@@ -917,68 +1270,74 @@
                                             </MultiDataTrigger>
                                         </Style.Triggers>
                                     </Style>
-                                </StackPanel.Style>
-                            <TextBlock Text="{Binding Summary}" Margin="0,0,0,8" />
-                            <ItemsControl ItemsSource="{Binding Lines}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <StackPanel Margin="0,0,0,7">
-                                            <TextBlock Text="{Binding Label}" Style="{StaticResource StatusText}" />
-                                            <TextBlock Text="{Binding Value}" />
-                                        </StackPanel>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                            </StackPanel>
+                                </Border.Style>
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Summary}" FontSize="14" FontWeight="SemiBold" />
+                                    <ItemsControl ItemsSource="{Binding Lines}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Margin="0,9,0,0">
+                                                    <TextBlock Text="{Binding Label}" Style="{StaticResource StatusText}" />
+                                                    <TextBlock Text="{Binding Value}" />
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Border>
                         </StackPanel>
                     </ScrollViewer>
                 </DockPanel>
             </Grid>
             <DockPanel Grid.Row="1" Margin="12,0,8,0" Visibility="{Binding SettingsOpen, Converter={StaticResource VisibleIf}}">
-                <DockPanel DockPanel.Dock="Top" Margin="0,0,4,4">
-                    <Button Content="返回卡片" DockPanel.Dock="Right" Click="GenericBackClick" Padding="8,3" />
-                    <TextBlock Text="设置" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,4,9">
+                    <Button Content="返回卡片" DockPanel.Dock="Right" Click="GenericBackClick" Style="{StaticResource BackButton}" />
+                    <TextBlock Text="设置" Style="{StaticResource PageTitle}" />
                 </DockPanel>
                 <ScrollViewer x:Name="SettingsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel Margin="0,0,5,8">
-                        <TextBlock Text="外观与窗口" Foreground="{DynamicResource Accent}" FontSize="14" FontWeight="SemiBold" Margin="0,10,0,6" />
-                        <WrapPanel>
-                            <Button Content="主题与强调色" Click="ThemeClick" Margin="0,0,6,5" />
-                            <Button Content="固定、置顶与透明度" Click="DisplayClick" Margin="0,0,6,5" />
-                        </WrapPanel>
-                        <TextBlock Text="贴边后取消固定，鼠标移出即可自动收起。设置页打开时保持展开。" TextWrapping="Wrap" Style="{StaticResource StatusText}" />
-                        <TextBlock Text="贴边与排列" Foreground="{DynamicResource Accent}" FontSize="14" FontWeight="SemiBold" Margin="0,10,0,6" />
-                        <WrapPanel>
-                            <Button Content="解除贴边" Click="DetachClick" IsEnabled="{Binding IsDocked}" Margin="0,0,6,4" />
-                            <Button Content="恢复当前窗口尺寸" Click="ResetSizeClick" Margin="0,0,6,4" />
-                        </WrapPanel>
-                        <ListBox ItemsSource="{Binding LayoutLabels}" SelectedIndex="{Binding LayoutIndex}"
-                                 AutomationProperties.Name="卡片排列" ItemContainerStyle="{StaticResource ModeOption}"
-                                 Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}"
-                                 HorizontalAlignment="Left" Height="31" Margin="0,4,8,0">
-                            <ListBox.Template>
-                                <ControlTemplate TargetType="ListBox">
-                                    <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                                            BorderThickness="1" CornerRadius="7" Padding="1">
-                                        <ItemsPresenter />
-                                    </Border>
-                                </ControlTemplate>
-                            </ListBox.Template>
-                            <ListBox.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <StackPanel Orientation="Horizontal" KeyboardNavigation.DirectionalNavigation="Contained" />
-                                </ItemsPanelTemplate>
-                            </ListBox.ItemsPanel>
-                        </ListBox>
-                        <TextBlock Text="快捷键" Foreground="{DynamicResource Accent}" FontSize="14" FontWeight="SemiBold" Margin="0,10,0,6" />
-                        <Border Background="{DynamicResource Surface}" CornerRadius="7"
-                                Margin="0,0,4,6" Padding="8">
+                        <GroupBox Header="外观与窗口" Tag="M0,10 A10,10 0 1 1 20,10 Q20,14 16,14 H13 Q10,14 12,17 C14,21 0,22 0,10 Z M5,9 V8 M9,5 H10 M15,8 V9">
+                            <StackPanel>
+                                <WrapPanel>
+                                    <Button Content="主题与强调色" Background="{DynamicResource AccentTint}" Foreground="{DynamicResource Accent}" Click="ThemeClick" Margin="0,0,6,5" />
+                                    <Button Content="固定、置顶与透明度" Click="DisplayClick" Margin="0,0,6,5" />
+                                </WrapPanel>
+                                <TextBlock Text="贴边后取消固定，鼠标移出即可自动收起。设置页打开时保持展开。" TextWrapping="Wrap" Style="{StaticResource StatusText}" />
+                            </StackPanel>
+                        </GroupBox>
+                        <GroupBox Header="贴边与排列" Tag="M2,0 H18 Q20,0 20,2 V14 Q20,16 18,16 H2 Q0,16 0,14 V2 Q0,0 2,0 Z M7,0 V16">
+                            <StackPanel>
+                                <WrapPanel>
+                                    <Button Content="解除贴边" Click="DetachClick" IsEnabled="{Binding IsDocked}" Margin="0,0,6,4" />
+                                    <Button Content="恢复当前窗口尺寸" Click="ResetSizeClick" Margin="0,0,6,4" />
+                                </WrapPanel>
+                                <ListBox ItemsSource="{Binding LayoutLabels}" SelectedIndex="{Binding LayoutIndex}"
+                                         AutomationProperties.Name="卡片排列" ItemContainerStyle="{StaticResource ModeOption}"
+                                         Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}"
+                                         HorizontalAlignment="Left" Margin="0,4,0,0">
+                                    <ListBox.Template>
+                                        <ControlTemplate TargetType="ListBox">
+                                            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                                    BorderThickness="1" CornerRadius="7" Padding="3">
+                                                <ItemsPresenter />
+                                            </Border>
+                                        </ControlTemplate>
+                                    </ListBox.Template>
+                                    <ListBox.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <StackPanel Orientation="Horizontal" KeyboardNavigation.DirectionalNavigation="Contained" />
+                                        </ItemsPanelTemplate>
+                                    </ListBox.ItemsPanel>
+                                </ListBox>
+                            </StackPanel>
+                        </GroupBox>
+                        <GroupBox Header="快捷键" Tag="{StaticResource KeyboardIcon}">
                             <StackPanel>
                                 <WrapPanel>
                                     <TextBox x:Name="HotkeyInput" Width="168" Text="{Binding HotkeyText, UpdateSourceTrigger=PropertyChanged}" MaxLength="32"
                                              AutomationProperties.Name="全局快捷键组合" KeyDown="HotkeyEditorKeyDown"
                                              LostKeyboardFocus="HotkeyLostFocus" InputMethod.IsInputMethodEnabled="False" Margin="0,0,8,5" />
-                                    <Button Content="保存快捷键" Click="SaveHotkeyClick" Margin="0,0,0,5" />
+                                    <Button Content="保存快捷键" Style="{StaticResource PrimaryButton}" Click="SaveHotkeyClick" Margin="0,0,0,5" />
                                 </WrapPanel>
                                 <WrapPanel Margin="0,0,0,4">
                                     <Button Content="录入快捷键" Click="RecordHotkeyClick" Margin="0,0,6,5" />
@@ -990,78 +1349,131 @@
                                 <TextBlock Text="默认按下触发。组合键支持 Ctrl、Alt、Shift、Win。F1–F24（除 F12）可单独使用。录不到 Fn 时，请改用系统能识别的键。"
                                            TextWrapping="Wrap" Style="{StaticResource StatusText}" />
                             </StackPanel>
-                        </Border>
-                        <TextBlock Text="卡片与分区" Foreground="{DynamicResource Accent}" FontSize="14" FontWeight="SemiBold" Margin="0,10,0,6" />
-                        <TextBlock Text="拖动卡片可跨区排序。拖右边、底边或右下角调整大小，右键可恢复默认尺寸。" TextWrapping="Wrap" Style="{StaticResource StatusText}" Margin="0,0,0,6" />
-                        <ItemsControl ItemsSource="{Binding Sections}">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                        <DockPanel Margin="0,0,4,4">
-                                            <Button DockPanel.Dock="Right" Content="删除" FontSize="11" Padding="8,2" MinHeight="25"
-                                                    Command="{Binding Board.DeleteSectionCommand}" CommandParameter="{Binding}"
-                                                    AutomationProperties.Name="{Binding Name, StringFormat=删除 {0}}"
-                                                    ToolTip="删除分区并把卡片移到相邻分区" />
-                                            <TextBox Text="{Binding Name, UpdateSourceTrigger=LostFocus}" MaxLength="40" FontWeight="SemiBold"
-                                                     AutomationProperties.Name="分区名称" ToolTip="修改分区名称，按 Enter 保存"
-                                                     KeyDown="SectionNameKeyDown" Margin="0,0,8,0" />
-                                        </DockPanel>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                        <Button Content="＋ 新增分区" Command="{Binding AddSectionCommand}" HorizontalAlignment="Left" />
-                        <TextBlock Text="通知与集成" Foreground="{DynamicResource Accent}" FontSize="14" FontWeight="SemiBold" Margin="0,10,0,6" />
-                        <Button Content="通知与静音规则  ›" HorizontalAlignment="Left" Click="NotificationClick" Margin="0,5,0,2" />
-                        <TextBlock Text="{Binding Notifications.Status}" Style="{StaticResource StatusText}" TextWrapping="Wrap" />
-                        <Button Content="GitHub  ›" HorizontalAlignment="Left" Click="GitHubClick" Margin="0,5,0,2" />
-                        <TextBlock Text="{Binding GitHub.Status}" Style="{StaticResource StatusText}" TextWrapping="Wrap" />
-                        <Button Content="Todoist  ›" HorizontalAlignment="Left" Click="SettingsTodoClick" Margin="0,5,0,2" />
-                        <TextBlock Text="{Binding Todo.Status}" Style="{StaticResource StatusText}" TextWrapping="Wrap" />
-                        <Button Content="额度  ›" HorizontalAlignment="Left" Click="UsageClick" Margin="0,5,0,2" />
-                        <TextBlock Text="{Binding Usage.Status}" Style="{StaticResource StatusText}" TextWrapping="Wrap" />
-                        <TextBlock Text="{Binding Usage.DotValue, StringFormat=Dot 日额度 · {0}}" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Style="{StaticResource StatusText}" />
-                        <TextBlock Text="扩展" Foreground="{DynamicResource Accent}" FontSize="14" FontWeight="SemiBold" Margin="0,10,0,6" />
-                        <Border Background="{DynamicResource Surface}" CornerRadius="7" Margin="0,0,4,6" Padding="7"
-                                DataContext="{Binding Extensions}">
+                        </GroupBox>
+                        <GroupBox Header="卡片与分区" Tag="M0,0 H8 V8 H0 Z M12,0 H20 V8 H12 Z M0,12 H8 V20 H0 Z M12,12 H20 V20 H12 Z">
+                            <StackPanel>
+                                <TextBlock Text="拖动卡片可跨区排序。拖右边、底边或右下角调整大小，右键可恢复默认尺寸。" TextWrapping="Wrap" Style="{StaticResource StatusText}" Margin="0,0,0,6" />
+                                <ItemsControl ItemsSource="{Binding Sections}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <DockPanel Margin="0,0,4,4">
+                                                <Button DockPanel.Dock="Right" Content="删除" Style="{StaticResource QuietButton}" Foreground="{DynamicResource Warning}" FontSize="12" Padding="8,2" MinHeight="25"
+                                                        Command="{Binding Board.DeleteSectionCommand}" CommandParameter="{Binding}"
+                                                        AutomationProperties.Name="{Binding Name, StringFormat=删除 {0}}"
+                                                        ToolTip="删除分区并把卡片移到相邻分区" />
+                                                <TextBox Text="{Binding Name, UpdateSourceTrigger=LostFocus}" MaxLength="40" FontWeight="SemiBold"
+                                                         AutomationProperties.Name="分区名称" ToolTip="修改分区名称，按 Enter 保存"
+                                                         KeyDown="SectionNameKeyDown" Margin="0,0,8,0" />
+                                            </DockPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <Button Content="＋ 新增分区" Style="{StaticResource QuietButton}" Command="{Binding AddSectionCommand}" HorizontalAlignment="Left" />
+                            </StackPanel>
+                        </GroupBox>
+                        <GroupBox Header="通知与集成" Tag="{StaticResource BellIcon}">
+                            <StackPanel>
+                                <Button Content="通知与静音规则  ›" Style="{StaticResource QuietButton}" HorizontalAlignment="Left" Click="NotificationClick" Margin="-7,3,0,0" />
+                                <TextBlock Text="{Binding Notifications.Status}" Style="{StaticResource StatusText}" TextWrapping="Wrap" />
+                                <Button Content="GitHub  ›" Style="{StaticResource QuietButton}" HorizontalAlignment="Left" Click="GitHubClick" Margin="-7,3,0,0" />
+                                <TextBlock Text="{Binding GitHub.Status}" Style="{StaticResource StatusText}" TextWrapping="Wrap" />
+                                <Button Content="Todoist  ›" Style="{StaticResource QuietButton}" HorizontalAlignment="Left" Click="SettingsTodoClick" Margin="-7,3,0,0" />
+                                <TextBlock Text="{Binding Todo.Status}" Style="{StaticResource StatusText}" TextWrapping="Wrap" />
+                                <Button Content="额度  ›" Style="{StaticResource QuietButton}" HorizontalAlignment="Left" Click="UsageClick" Margin="-7,3,0,0" />
+                                <TextBlock Text="{Binding Usage.Status}" Style="{StaticResource StatusText}" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding Usage.DotValue, StringFormat=Dot 日额度 · {0}}" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Style="{StaticResource StatusText}" />
+                            </StackPanel>
+                        </GroupBox>
+                        <GroupBox Header="扩展" Tag="M0,4 H6 A3,3 0 1 1 12,4 H18 V10 A3,3 0 1 1 18,16 V20 H0 V14 A3,3 0 1 0 0,8 Z" DataContext="{Binding Extensions}">
                             <StackPanel>
                                 <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Style="{StaticResource StatusText}" Margin="0,0,0,5" />
                                 <WrapPanel>
-                                    <Button Content="选择可信扩展" Click="ChooseExtensionClick" Margin="0,0,6,4" />
+                                    <Button Content="选择可信扩展" Foreground="{DynamicResource Accent}" Click="ChooseExtensionClick" Margin="0,0,6,4" />
                                     <Button Content="刷新" Click="RefreshExtensionClick" IsEnabled="{Binding Enabled}" Margin="0,0,6,4" />
                                     <Button Content="停止" Click="StopExtensionClick" IsEnabled="{Binding Enabled}" Margin="0,0,0,4" />
                                 </WrapPanel>
                             </StackPanel>
-                        </Border>
+                        </GroupBox>
                     </StackPanel>
                 </ScrollViewer>
             </DockPanel>
-            <DockPanel Grid.Row="2" Margin="12,3,12,7">
-                <Button DockPanel.Dock="Right" x:Name="SettingsButton" Content="设置" Click="SettingsClick"
-                        FontSize="12" Padding="12,3" MinHeight="25" Margin="6,0,0,0" VerticalAlignment="Center">
-                    <Button.Style>
-                        <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding SettingsOpen}" Value="True">
-                                    <Setter Property="Visibility" Value="Collapsed" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Button.Style>
-                </Button>
-                <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="{Binding HotkeyStatus}" TextWrapping="Wrap" Style="{StaticResource StatusText}" />
-                    <TextBlock Text="{Binding StorageError}" Foreground="{DynamicResource Warning}">
-                        <TextBlock.Style>
-                            <Style TargetType="TextBlock">
+            <Border Grid.Row="2" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Line}">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="Margin" Value="8,2,8,0" />
+                        <Setter Property="Padding" Value="0,5,0,0" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding ActualHeight, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource Below}, ConverterParameter=300}" Value="True">
+                                <Setter Property="Padding" Value="0,2,0,0" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding ActualHeight, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource Below}, ConverterParameter=240}" Value="True">
+                                <Setter Property="Margin" Value="8,0" />
+                                <Setter Property="Padding" Value="0" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" x:Name="SettingsButton" Content="设置" Click="SettingsClick"
+                            ToolTip="设置" AutomationProperties.Name="设置" Margin="5,0,0,0"
+                            Tag="M8,0 H12 L13,2.8 15,4 18,3.6 20,7 18,9.2 V11 L20,13 18,16.5 15,16 13,17.2 12,20 H8 L7,17.2 5,16 2,16.5 0,13 2,11 V9 L0,7 2,3.6 5,4 7,2.8 Z M13.4,10 A3.4,3.4 0 1 1 6.6,10 A3.4,3.4 0 1 1 13.4,10">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource ToolbarButton}">
                                 <Style.Triggers>
-                                    <DataTrigger Binding="{Binding StorageError}" Value="">
+                                    <DataTrigger Binding="{Binding SettingsOpen}" Value="True">
                                         <Setter Property="Visibility" Value="Collapsed" />
                                     </DataTrigger>
                                 </Style.Triggers>
                             </Style>
-                        </TextBlock.Style>
-                    </TextBlock>
-                </StackPanel>
-            </DockPanel>
+                        </Button.Style>
+                    </Button>
+                    <StackPanel VerticalAlignment="Center">
+                        <Grid ToolTip="全局呼出快捷键">
+                            <StackPanel Orientation="Horizontal">
+                                <StackPanel.Style>
+                                    <Style TargetType="StackPanel">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HotkeyStatus}" Value="">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </StackPanel.Style>
+                                <ItemsControl ItemsSource="{Binding ShortcutKeys}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <StackPanel Orientation="Horizontal" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border BorderBrush="{DynamicResource Line}" BorderThickness="1,1,1,2" CornerRadius="4"
+                                                    Background="{DynamicResource Card}" Padding="5,2" Margin="0,0,3,0">
+                                                <TextBlock Text="{Binding}" FontSize="11" />
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock Text="{Binding ShortcutAction}" VerticalAlignment="Center"
+                                           Style="{StaticResource TileNote}" Margin="5,0,0,0" />
+                            </StackPanel>
+                            <TextBlock Text="{Binding HotkeyStatus}" Style="{StaticResource StatusText}" />
+                        </Grid>
+                        <TextBlock Text="{Binding StorageError}" Foreground="{DynamicResource Warning}">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock" BasedOn="{StaticResource StatusText}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding StorageError}" Value="">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
         </Grid>
         <Grid x:Name="ResizeSurface" />
     </Grid>

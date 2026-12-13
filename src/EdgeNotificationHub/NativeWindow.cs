@@ -56,6 +56,18 @@ internal static class NativeWindow
 
     internal static bool LeftButtonDown => (GetAsyncKeyState(1) & 0x8000) != 0;
 
+    internal static void SetPanelCorners(nint handle, bool floating)
+    {
+        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000)) return;
+        const int windowCornerPreference = 33, doNotRound = 1, round = 2;
+        int preference = floating ? round : doNotRound;
+        // DWM may decline this hint, for example when running in a remote session.
+        _ = DwmSetWindowAttribute(handle, windowCornerPreference, ref preference, sizeof(int));
+    }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(nint handle, int attribute, ref int value, int size);
+
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool RegisterHotKey(nint handle, int id, uint modifiers, uint virtualKey);

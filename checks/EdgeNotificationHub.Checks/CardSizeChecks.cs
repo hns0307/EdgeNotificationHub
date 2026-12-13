@@ -7,7 +7,7 @@ internal static partial class Program
     private static void CheckCardSizing(HubWindow hub, BoardViewModel board)
     {
         hub.Height = 550;
-        hub.Width = 370;
+        hub.Width = 544;
         var mode = board.LayoutIndex;
         ListBoxItem Current()
         {
@@ -24,10 +24,29 @@ internal static partial class Program
             hub.UpdateLayout();
         }
         board.LayoutIndex = (int)LayoutMode.Horizontal;
+        hub.UpdateLayout();
+        var quota = Find<ListBoxItem>(hub, i => i.Content is HubCard { Id: "quota" })!;
+        var system = Find<ListBoxItem>(hub, i => i.Content is HubCard { Id: "system" })!;
+        var row = (ListBox)ItemsControl.ItemsControlFromItemContainer(quota);
+        Require(Math.Abs(quota.ActualWidth - system.ActualWidth) < 1 &&
+            Math.Abs(quota.ActualWidth + system.ActualWidth - row.ActualWidth) < 2,
+            "the two default resource cards share the available row");
         var item = Current();
+        var work = ItemsControl.ItemsControlFromItemContainer(item);
+        var scroll = Find<ScrollViewer>(work, _ => true)!;
+        Require(work.Items.Count == 4 && scroll.ScrollableWidth < 1, "all four work cards fit at the default width");
+        hub.Width = 370;
+        hub.UpdateLayout();
+        Require(scroll.ScrollableWidth > 0 && scroll.ViewportWidth > item.ActualWidth,
+            "overflowing cards scroll in device-independent pixels");
         double h = item.ActualHeight;
         Drag("Width", 40, 19);
         Require(item.ActualWidth > 190 && Math.Abs(item.ActualHeight - h) < 1, "width grip only");
+        double customWidth = item.ActualWidth;
+        hub.Width = 750;
+        Require(Math.Abs(Current().ActualWidth - customWidth) < 1, "manual width survives window resize");
+        hub.Width = 370;
+        hub.UpdateLayout();
         Drag("Both", 25, 55);
         double wide = item.ActualWidth;
         Require(wide > 210 && item.ActualHeight > h, "corner changes both axes");

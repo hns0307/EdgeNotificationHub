@@ -6,7 +6,11 @@ public sealed record CardLine(string Label, string Value);
 
 public sealed record HubCard(
     string Id, CardKind Kind, string Category, string Title, string Summary,
-    IReadOnlyList<CardLine> Lines, bool IsDemo = false, Uri? OpenUri = null);
+    IReadOnlyList<CardLine> Lines, bool IsDemo = false, Uri? OpenUri = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int UnreadCount { get; init; }
+}
 
 public interface ICardSource
 {

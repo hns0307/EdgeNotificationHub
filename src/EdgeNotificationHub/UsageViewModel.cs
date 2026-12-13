@@ -15,7 +15,11 @@ internal sealed partial class UsageViewModel(IUsageSource source, TimeProvider c
     [ObservableProperty] private string status = "正在读取本机 Codex 额度…";
     [ObservableProperty] private string updated = "尚未更新";
     [ObservableProperty] private string hint = "通过本机 Codex App Server 读取";
-    [ObservableProperty] private UsageWindow[] windows = [];
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(PreviewWindows)), NotifyPropertyChangedFor(nameof(ShowMeters))]
+    private UsageWindow[] windows = [];
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowMeters))] private bool restricted;
+    public IEnumerable<UsageWindow> PreviewWindows => Windows.Take(2);
+    public bool ShowMeters => Windows.Length > 0 && !Restricted;
     [ObservableProperty] private string dotValue = "暂不可用";
     [ObservableProperty] private string dotReset = "";
 
@@ -49,6 +53,7 @@ internal sealed partial class UsageViewModel(IUsageSource source, TimeProvider c
                 return;
             }
             Windows = codex;
+            Restricted = snapshot.Restricted;
             DotValue = dot?.Value ?? "暂不可用";
             DotReset = dot?.ResetText ?? "";
             Summary = codex.Length == 0 ? "暂不可用" : snapshot.Restricted ? "当前使用受限" :
@@ -78,6 +83,7 @@ internal sealed partial class UsageViewModel(IUsageSource source, TimeProvider c
     private void Clear()
     {
         Windows = [];
+        Restricted = false;
         DotValue = "暂不可用";
         DotReset = "";
         reset = null;

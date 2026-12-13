@@ -2,6 +2,13 @@
 
 Windows 11 x64 的独立 WPF 贴边面板。便携版和 MSIX 版均可查看本机系统状态、Codex 剩余额度和 GitHub 通知。Windows 通知在便携版使用演示数据。MSIX 版首次需手动授权，之后启动 Hub 自动恢复。点「停止监听」后重启保持关闭。项目待办可按下文配置 Todoist。
 
+<p>
+  <img src="docs/images/hub-light.png" width="49%" alt="浅色浮动面板，顶部为四张工作卡，底部并排显示 Codex 额度和系统状态" />
+  <img src="docs/images/hub-dark.png" width="49%" alt="深色浮动面板，通知显示未读角标，系统用量和额度以横条显示" />
+</p>
+
+浅色和深色预览使用示例数据。截图在 Wine 中渲染，字体与 Windows 11 实机可能略有差异。
+
 ## 安装版与便携版
 
 普通 x64 安装包 `EdgeNotificationHub-0.5.3-Setup-x64.exe` 自带 .NET 10，安装到当前用户目录，开始菜单入口为 Edge Notification Hub (Desktop)。桌面快捷方式可选，不会开机自启。此测试版未签名，不要绕过系统安全警告。升级或卸载前请退出普通版。卸载仅移除程序和快捷方式，默认保留用户布局。真实 Windows 通知请继续使用签名 MSIX。
@@ -29,7 +36,7 @@ dotnet publish .\src\EdgeNotificationHub -c Release -r win-x64 --self-contained 
 
 ## GitHub 通知
 
-在「我的工作」分区横向滚动到 GitHub 卡，点「查看」。也可以从右上角「通知演示」或「通知」进入 GitHub。点「公开示例」可直接试用两个仓库的分组和网页跳转，不读取个人数据。点「停止」退出示例。
+在「我的工作」分区找到 GitHub 卡，点「查看」或右箭头。卡片较多时可以横向滚动。也可以从右上角「通知演示」或「通知」进入 GitHub。点「公开示例」可直接试用两个仓库的分组和网页跳转，不读取个人数据。点「停止」退出示例。
 
 在「设置 → 通知与集成 → GitHub」点「打开令牌页面」，在 github.com 新建有期限的经典个人访问令牌，只选 notifications。GitHub 此接口不支持细粒度令牌。把令牌填入 Hub 密码框，点「连接并读取」。应用仅使用 GET，拒绝重定向。停止或退出后不再保留令牌。请勿把凭据发给其他人或写进仓库。可在 GitHub 的 Tokens (classic) 中撤销。
 
@@ -76,7 +83,7 @@ gh auth login --hostname github.com --web --scopes notifications
 
 ## 系统状态
 
-在「资源与状态」分区找到「系统状态」，旧布局会保留原来的卡位。卡面显示本机 CPU、物理内存和 GPU 用量。点「进程 ›」可在原面板内查看只读任务管理器。拖动卡片其他区域仍可排序、跨区。
+在「资源与状态」分区找到「系统状态」，旧布局会保留原来的卡位。卡面显示本机 CPU、物理内存和 GPU 用量。点「进程」或右箭头可在原面板内查看只读任务管理器。拖动卡片其他区域仍可排序、跨区。
 
 - 输入进程名或 PID 筛选。点击进程、CPU、内存或 GPU 列头排序，再点一次反向排序。「暂停」只冻结视图，点「继续」恢复采样。按 Esc 或点「返回卡片」退出详情。
 - 展开时约每两秒采样，收起后暂停。首次采样及长时间收起后需等待下一次采样才能得到区间使用率。只有进入详情页才枚举进程。不读命令行、窗口标题或文件内容，不保存进程列表，不提供结束进程或修改优先级操作。
@@ -120,7 +127,7 @@ $out = Join-Path (Get-Location) 'artifacts/release-0.5.3'
 
 在面板底部点「设置」→「主题与强调色」，可选择跟随 Windows、浅色或深色，并选预设强调色或填入 #RRGGBB。更改立即预览；保存后在下次启动恢复，取消不会覆盖原设置。「恢复默认」回到跟随系统和默认强调色，再点保存。强调色会针对背景微调明暗，Windows 高对比度开启时优先使用系统配色。
 
-默认视觉以 [Windows Fluent 色彩](https://learn.microsoft.com/en-us/windows/apps/design/style/color) 和 [WPF UI 主题](https://github.com/lepoco/wpfui/blob/main/docs/documentation/themes.md) 为参考：中性的背景、分层卡面与少量高亮，不引入它们的代码或素材。
+面板使用 .NET 10 自带的 WPF Fluent 主题。默认浮动尺寸为 544 × 412 DIP，四张工作卡并排显示，贴到左右两侧时自动切换为紧凑列表。手动设置的卡片尺寸优先。
 
 ## 操作
 
