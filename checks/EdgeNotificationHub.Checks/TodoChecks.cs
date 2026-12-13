@@ -60,6 +60,122 @@ internal static partial class Program
         }
     }
 
+    private sealed class DelayedTodo : HttpMessageHandler
+    {
+        internal int Reads, Writes;
+        internal string? Cursor;
+        internal JsonElement Sent;
+        internal TaskCompletionSource? ReadGate, WriteGate;
+        internal readonly TaskCompletionSource Writing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal HttpStatusCode Code = HttpStatusCode.OK;
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var form = (await request.Content!.ReadAsStringAsync(ct)).Split('&').Select(term => term.Split('=', 2))
+                .ToDictionary(pair => WebUtility.UrlDecode(pair[0]), pair => WebUtility.UrlDecode(pair[1]));
+            string body;
+            if (form.TryGetValue("commands", out var commands))
+            {
+                Writes++;
+                using var json = JsonDocument.Parse(commands);
+                var command = json.RootElement[0];
+                Sent = command.GetProperty("args").Clone();
+                Writing.TrySetResult();
+                if (WriteGate != null) await WriteGate.Task;
+                body = JsonSerializer.Serialize(new { sync_status = new Dictionary<string, string>
+                    { [command.GetProperty("uuid").GetString()!] = "ok" } });
+            }
+            else
+            {
+                var id = (++Reads).ToString();
+                Cursor = form["sync_token"];
+                if (ReadGate != null) await ReadGate.Task; // Simulate cancellation observed late.
+                body = JsonSerializer.Serialize(new { full_sync = true, sync_token = id,
+                    items = new[] { new { id, project_id = "p", content = "task" } } });
+            }
+            return new(Code) { Content = new StringContent(body) };
+        }
+    }
+
+    private static async Task CheckTodoSessions(LayoutStore store)
+    {
+        var target = new TodoTarget("p", "example/hub");
+        var token = "synthetic-one";
+        var handler = new DelayedTodo();
+        using var client = new HttpClient(handler);
+        TodoBoard Start() => new(new BoardViewModel(store.Read(), store, DemoCards.All), client, () => (target, token));
+        var vm = Start();
+        await vm.Toggle();
+        Require(vm.Destination.Contains("example/hub"), "display pinned destination");
+        handler.ReadGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        handler.WriteGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        vm.Title = "first"; vm.Issue = "11";
+        var add = vm.Sync(force: true, add: true);
+        vm.Title = "second"; vm.Issue = "22";
+        handler.ReadGate.SetResult();
+        await handler.Writing.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        vm.Title = "third"; vm.Issue = "33";
+        handler.WriteGate.SetResult();
+        await add;
+        Require(handler.Sent.GetProperty("content").GetString() == "first" &&
+            handler.Sent.GetProperty("description").GetString()!.EndsWith("/11") &&
+            vm.Title == "third" && vm.Issue == "33", "capture submitted draft and preserve later edits");
+
+        handler.ReadGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        add = vm.Sync(force: true, add: true);
+        target = new("q", "example/other");
+        handler.ReadGate.SetResult();
+        await add;
+        Require(!vm.Enabled && handler.Writes == 1 && vm.Title == "third", "mapping changed during preflight");
+        target = new("p", "example/hub");
+        await vm.Toggle();
+        target = new("q", "example/other");
+        await vm.Sync(force: true, complete: vm.Rows.Single().Id);
+        Require(!vm.Enabled && handler.Writes == 1, "block completion after project change");
+        target = new("p", "example/hub");
+        await vm.Toggle();
+        target = new("p", "example/other");
+        await vm.Sync(force: true, add: true);
+        Require(!vm.Enabled && handler.Writes == 1, "block add after repository change");
+
+        target = new("p", "example/hub");
+        handler.Code = HttpStatusCode.ServiceUnavailable;
+        token = "synthetic-two";
+        vm = Start();
+        await vm.Toggle();
+        Require(handler.Cursor == "*" && vm.Rows.Length == 0, "different credentials cannot reuse old tasks or cursor offline");
+        vm.Stop();
+        token = "synthetic-one";
+        await vm.Toggle();
+        Require(handler.Cursor != "*" && vm.Rows.Length == 1, "matching credential can resume offline");
+        vm.Stop();
+
+        handler.Code = HttpStatusCode.OK;
+        foreach (bool finishOldFirst in new[] { true, false })
+        {
+            var oldGate = handler.ReadGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            var oldRead = vm.Toggle();
+            vm.Stop();
+            var nextGate = handler.ReadGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            int before = handler.Reads;
+            var newRead = vm.Toggle();
+            Require(handler.Reads == before + 1 && !vm.Ready, "new session reads immediately");
+            if (finishOldFirst)
+            {
+                oldGate.SetResult();
+                await oldRead;
+                Require(!vm.Ready, "old request cannot unlock a busy new session");
+            }
+            nextGate.SetResult();
+            await newRead;
+            if (!finishOldFirst) { oldGate.SetResult(); await oldRead; }
+            Require(vm.Ready && vm.Rows.Single().Id == handler.Reads.ToString() && vm.Status.Contains("更新"),
+                "new session owns rows, readiness and status");
+            vm.Stop();
+        }
+        Console.WriteLine("PASS Todoist draft, destination, offline scope and restart races");
+    }
+
     private static async Task CheckTodo()
     {
         var dir = Path.Combine(Path.GetTempPath(), $"hub-todo-{Guid.NewGuid():N}");
@@ -106,6 +222,7 @@ internal static partial class Program
             await vm.Sync(force: true);
             Require(!vm.Enabled && vm.Rows.Length == 0 && fixture.Writes == 2 &&
                 store.Read().Todo.Rows.Count == 0 && store.Read().Todo.Cursor == "*" && vm.Status.Contains("验证邮箱", StringComparison.Ordinal), "auth failures stop and do not retry mutations");
+            await CheckTodoSessions(store);
             Console.WriteLine("PASS Todoist opt-in, project-only cache, cursor, writes, stable IDs, external update and auth/offline paths");
         }
         finally

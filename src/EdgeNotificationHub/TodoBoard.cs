@@ -2,6 +2,8 @@ using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -12,7 +14,9 @@ internal sealed record TodoTarget(string ProjectId, string Repository)
 {
     internal bool Valid => Regex.IsMatch(ProjectId, @"^[A-Za-z0-9_-]{1,80}$") &&
         Regex.IsMatch(Repository, @"^[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$");
-    internal string Scope => ProjectId + "|" + Repository.ToLowerInvariant();
+    // Bind the cursor to this credential without persisting a reusable credential.
+    internal string CacheScope(string token) => Convert.ToHexString(HMACSHA256.HashData(
+        Encoding.UTF8.GetBytes(token), Encoding.UTF8.GetBytes($"EdgeHub/Todoist/v1|{ProjectId}|{Repository.ToLowerInvariant()}")));
     internal string IssuePrefix => $"https://github.com/{Repository}/issues/";
 
     internal static TodoTarget? Read()
@@ -87,7 +91,7 @@ internal sealed class TodoCache
                 rows[id] = new(id, Field("content"), issue is null ? "" : target.Repository + "#" + issue[target.IssuePrefix.Length..], due);
             }
         }
-        return new() { Scope = target.Scope, Cursor = cursor, Rows = rows, Updated = now };
+        return new() { Scope = Scope, Cursor = cursor, Rows = rows, Updated = now };
     }
 }
 
@@ -96,9 +100,22 @@ internal sealed partial class TodoBoard(
 {
     private static readonly HttpClient client = new(new HttpClientHandler { AllowAutoRedirect = false })
         { Timeout = TimeSpan.FromSeconds(20) };
-    private CancellationTokenSource? session;
-    private DateTimeOffset nextRead;
-    private bool busy;
+    private sealed class Session(string? suppliedToken)
+    {
+        internal readonly CancellationTokenSource Cancellation = new();
+        internal readonly string? SuppliedToken = suppliedToken;
+        internal TodoTarget? Target;
+        internal string? Scope;
+        internal DateTimeOffset NextRead;
+        internal bool Busy;
+    }
+
+    private Session? session;
+    private long draftRevision;
+    partial void OnTitleChanged(string value) => draftRevision++;
+    partial void OnIssueChanged(string value) => draftRevision++;
+
+    [ObservableProperty] private string destination = "";
     [ObservableProperty] private bool enabled;
     [ObservableProperty] private bool ready;
     [ObservableProperty] private string status = "待办同步关闭。配置后可手动开启。";
@@ -116,54 +133,76 @@ internal sealed partial class TodoBoard(
 
     partial void OnRowsChanged(TodoRow[] value) => OnPropertyChanged(nameof(CardSummary));
 
-    private string? sessionToken;
+    private (TodoTarget? Target, string? Token) Configuration(Session current) =>
+        testConfig?.Invoke() ?? (TodoTarget.Read(), current.SuppliedToken ?? Environment.GetEnvironmentVariable("HUB_TODOIST_TOKEN"));
+
+    private bool CheckTarget(Session current, TodoTarget? target, string? token)
+    {
+        if (target is null || !target.Valid || string.IsNullOrWhiteSpace(token))
+        {
+            Stop(keepDraft: true);
+            Status = "尚未配置项目和本地凭据。请检查配置并重新开始同步。";
+            return false;
+        }
+        var scope = target.CacheScope(token.Trim());
+        if (current.Scope is not null && current.Scope != scope)
+        {
+            Stop(keepDraft: true);
+            Status = "目标项目、仓库或凭据已变更，已停止同步。请重新连接并确认目标后再提交。";
+            return false;
+        }
+        current.Scope = scope;
+        current.Target ??= target;
+        Destination = $"目标项目 {current.Target.ProjectId} · {current.Target.Repository}";
+        return true;
+    }
 
     internal async Task Toggle(string? suppliedToken = null)
     {
         if (Enabled) { Stop(); return; }
-        sessionToken = string.IsNullOrWhiteSpace(suppliedToken) ? null : suppliedToken.Trim();
-        session = new();
+        session = new(string.IsNullOrWhiteSpace(suppliedToken) ? null : suppliedToken.Trim());
         Enabled = true;
         await Sync(force: true);
     }
 
-    internal void Stop()
+    internal void Stop(bool keepDraft = false)
     {
         var previous = session;
-        sessionToken = null;
+        Destination = "";
         session = null;
-        previous?.Cancel();
-        previous?.Dispose();
+        previous?.Cancellation.Cancel();
+        previous?.Cancellation.Dispose();
         Enabled = false;
         Ready = false;
         Rows = [];
-        Title = Issue = "";
+        if (!keepDraft) Title = Issue = "";
         Status = "待办同步关闭。已发送的 Todoist 操作不会撤销。";
     }
 
     internal async Task Sync(bool force = false, string? complete = null, bool add = false)
     {
-        if (!Enabled || busy || !force && DateTimeOffset.UtcNow < nextRead || session is not { } current) return;
-        var ct = current.Token;
-        busy = true;
+        if (!Enabled || session is not { } current || current.Busy ||
+            !force && DateTimeOffset.UtcNow < current.NextRead) return;
+        var ct = current.Cancellation.Token;
+        string title = Title.Trim(), number = Issue.Trim();
+        long revision = draftRevision;
+        if (add && (title.Length is < 1 or > 500 || number.Length > 0 && !Regex.IsMatch(number, @"^[1-9][0-9]{0,15}$")))
+        {
+            Status = "请输入 1–500 字的标题，Issue 可留空或填写正整数。";
+            return;
+        }
+        current.Busy = true;
         Ready = false;
         bool wrote = false, attemptedWrite = false;
         TodoCache? cache = null;
         try
         {
-            TodoTarget? target;
-            string? token;
-            if (testConfig is not null) (target, token) = testConfig();
-            else { target = TodoTarget.Read(); token = sessionToken ?? Environment.GetEnvironmentVariable("HUB_TODOIST_TOKEN"); }
-            if (target is null || !target.Valid || string.IsNullOrWhiteSpace(token))
-            {
-                Status = "尚未配置项目和本地凭据。请看 README；不要将凭据贴进聊天或提交到 Git。";
-                Rows = [];
-                StopWithoutReplacingStatus();
-                return;
-            }
+            var config = Configuration(current);
+            if (!CheckTarget(current, config.Target, config.Token)) return;
+            var target = current.Target!;
+            string token = config.Token!.Trim();
             cache = board.Document.Todo;
-            if (cache.Scope != target.Scope) cache = new() { Scope = target.Scope };
+            if (cache.Scope != current.Scope) cache = new() { Scope = current.Scope! };
             ShowRows(cache);
             Status = "同步中…";
             cache = await ReadDelta(cache, target, token, ct);
@@ -172,9 +211,9 @@ internal sealed partial class TodoBoard(
 
             if (add || complete is not null)
             {
-                string title = Title.Trim(), number = Issue.Trim();
-                if (add && (title.Length is < 1 or > 500 || number.Length > 0 && !Regex.IsMatch(number, @"^[1-9][0-9]{0,15}$")))
-                { Status = "请输入 1–500 字的标题；Issue 可留空或填写正整数。"; return; }
+                // Configuration can change while the preflight read is pending.
+                config = Configuration(current);
+                if (!CheckTarget(current, config.Target, config.Token)) return;
                 if (add && number.Length > 0 && cache.Rows.Values.Any(row => row.Issue.Equals(target.Repository + "#" + number, StringComparison.OrdinalIgnoreCase)))
                 { Status = "该 Issue 已关联一条未完成待办，不重复新增。"; return; }
                 if (complete is not null && !cache.Rows.ContainsKey(complete))
@@ -188,11 +227,12 @@ internal sealed partial class TodoBoard(
                     : new { type = "item_close", uuid, args = new { id = complete } };
                 attemptedWrite = true;
                 var result = await Post(token, new() { ["commands"] = JsonSerializer.Serialize(new[] { command }) }, ct);
+                if (session != current) return;
                 if (result.GetProperty("sync_status").GetProperty(uuid).ToString() != "ok")
                 { Status = "Todoist 拒绝此操作；请从项目核对任务状态。"; return; }
                 wrote = true;
                 if (ct.IsCancellationRequested || session != current) return;
-                if (add) Title = Issue = "";
+                if (add && revision == draftRevision) Title = Issue = "";
                 cache = await ReadDelta(cache, target, token, ct);
                 if (ct.IsCancellationRequested || session != current) return;
                 Persist(cache);
@@ -222,9 +262,9 @@ internal sealed partial class TodoBoard(
         }
         finally
         {
-            busy = false;
-            Ready = Enabled;
-            nextRead = DateTimeOffset.UtcNow.AddMinutes(2);
+            current.Busy = false;
+            current.NextRead = DateTimeOffset.UtcNow.AddMinutes(2);
+            if (session == current) Ready = current.Target is not null;
         }
     }
 

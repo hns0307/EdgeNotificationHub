@@ -860,6 +860,7 @@
                                     </Style>
                                 </StackPanel.Style>
                                 <TextBlock Text="Todoist 同步默认关闭。开启后 Todoist 会返回账号任务增量，Hub 只会保留所选项目的任务。" Style="{StaticResource StatusText}" Margin="0,0,0,4" />
+                                <TextBlock Text="{Binding Destination}" TextWrapping="Wrap" FontWeight="SemiBold" />
                                 <WrapPanel Margin="0,0,0,5">
                                     <StackPanel Width="188" Margin="0,0,6,4">
                                         <StackPanel.Style>
