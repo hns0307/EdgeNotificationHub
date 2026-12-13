@@ -51,7 +51,7 @@ internal static partial class Program
                     5 => """{"full_sync":false,"sync_token":"s5","items":[]}""",
                     6 => """{"full_sync":false,"sync_token":"s6","items":[{"id":"a","checked":true}]}""",
                     7 => """{"full_sync":false,"sync_token":"s7","items":[{"id":"c","is_deleted":true}]}""",
-                    8 => """{"full_sync":false,"sync_token":"s8","items":[{"id":"d","project_id":"p","content":"restored","description":"https://github.com/example/hub/issues/8"}]}""",
+                    8 => """{"full_sync":false,"sync_token":"s8","items":[{"id":"d","project_id":"p","content":"restored","description":"[Issue #8](https://github.com/example/hub/issues/8)"}]}""",
                     9 => """{"full_sync":false,"sync_token":"s9","items":[]}""",
                     _ => """{"full_sync":false,"sync_token":"","items":[]}"""
                 };

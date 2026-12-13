@@ -881,6 +881,20 @@
                                 </StackPanel.Style>
                                 <TextBlock Text="Todoist 同步默认关闭。开启后 Todoist 会返回账号任务增量，Hub 只会保留所选项目的任务。" Style="{StaticResource StatusText}" Margin="0,0,0,4" />
                                 <WrapPanel Margin="0,0,0,5">
+                                    <StackPanel Width="188" Margin="0,0,6,4">
+                                        <StackPanel.Style>
+                                            <Style TargetType="StackPanel">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Enabled}" Value="True">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </StackPanel.Style>
+                                        <TextBlock Text="Todoist API 令牌 · 仅本次同步" Style="{StaticResource StatusText}" />
+                                        <PasswordBox x:Name="TodoSecret" AutomationProperties.Name="Todoist API 令牌" MaxLength="512"
+                                                     Padding="5" ToolTip="留空使用本机 HUB_TODOIST_TOKEN" />
+                                    </StackPanel>
                                     <Button Content="{Binding ToggleText}" Click="TodoToggle" Margin="0,0,6,4" />
                                     <Button Content="刷新" Click="TodoRefresh" IsEnabled="{Binding Ready}" Margin="0,0,6,4" />
                                 </WrapPanel>

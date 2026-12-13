@@ -862,7 +862,7 @@ public partial class HubWindow : Window
         board.Monitor.Open = page == PanelPage.System;
         board.Taskbar.Open = page == PanelPage.Taskbar;
         CardDetails = page == PanelPage.Card;
-        if (!CardDetails) DetailCard = null;
+        if (!CardDetails) { DetailCard = null; TodoSecret.Clear(); }
         if (page == PanelPage.Board && boardReturn is { } previous)
         {
             boardReturn = null;
@@ -892,7 +892,12 @@ public partial class HubWindow : Window
         RefreshVisibleCards();
     }
 
-    private async void TodoToggle(object sender, RoutedEventArgs e) => await board.Todo.Toggle();
+    private async void TodoToggle(object sender, RoutedEventArgs e)
+    {
+        var pending = board.Todo.Toggle(TodoSecret.Password);
+        TodoSecret.Clear();
+        await pending;
+    }
     private async void TodoRefresh(object sender, RoutedEventArgs e) => await board.Todo.Sync(force: true);
     private async void TodoAdd(object sender, RoutedEventArgs e) => await board.Todo.Sync(force: true, add: true);
     private async void TodoComplete(object sender, RoutedEventArgs e)

@@ -72,7 +72,14 @@ internal sealed class TodoCache
                     continue;
                 }
                 var description = Field("description");
-                var issue = description.Split('\n').Select(s => s.Trim()).FirstOrDefault(s =>
+                var issue = description.Split('\n').Select(s =>
+                {
+                    var line = s.Trim();
+                    // Todoist may expand a pasted URL into a Markdown link.
+                    int marker = line.LastIndexOf("](", StringComparison.Ordinal);
+                    return line.StartsWith('[') && marker > 0 && line.EndsWith(')')
+                        ? line[(marker + 2)..^1] : line;
+                }).FirstOrDefault(s =>
                     s.StartsWith(target.IssuePrefix, StringComparison.OrdinalIgnoreCase) &&
                     long.TryParse(s[target.IssuePrefix.Length..], out var n) && n > 0);
                 string due = item.TryGetProperty("due", out var d) && d.ValueKind == JsonValueKind.Object &&
@@ -109,9 +116,12 @@ internal sealed partial class TodoBoard(
 
     partial void OnRowsChanged(TodoRow[] value) => OnPropertyChanged(nameof(CardSummary));
 
-    internal async Task Toggle()
+    private string? sessionToken;
+
+    internal async Task Toggle(string? suppliedToken = null)
     {
         if (Enabled) { Stop(); return; }
+        sessionToken = string.IsNullOrWhiteSpace(suppliedToken) ? null : suppliedToken.Trim();
         session = new();
         Enabled = true;
         await Sync(force: true);
@@ -120,6 +130,7 @@ internal sealed partial class TodoBoard(
     internal void Stop()
     {
         var previous = session;
+        sessionToken = null;
         session = null;
         previous?.Cancel();
         previous?.Dispose();
@@ -143,7 +154,7 @@ internal sealed partial class TodoBoard(
             TodoTarget? target;
             string? token;
             if (testConfig is not null) (target, token) = testConfig();
-            else { target = TodoTarget.Read(); token = Environment.GetEnvironmentVariable("HUB_TODOIST_TOKEN"); }
+            else { target = TodoTarget.Read(); token = sessionToken ?? Environment.GetEnvironmentVariable("HUB_TODOIST_TOKEN"); }
             if (target is null || !target.Valid || string.IsNullOrWhiteSpace(token))
             {
                 Status = "尚未配置项目和本地凭据。请看 README；不要将凭据贴进聊天或提交到 Git。";
