@@ -754,13 +754,15 @@
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
                         <StackPanel Margin="0,0,4,0">
                             <TextBlock Text="{Binding Explanation}" Style="{StaticResource StatusText}" />
-                            <TextBlock Text="已读仅本次有效。静音和关闭仅影响 Hub，始终保留系统通知。"
+                            <TextBlock Text="点击消息仅在本次 Hub 中标为已读。Windows 不提供已读同步。静音和关闭不移除系统通知。"
                                        Style="{StaticResource StatusText}" Margin="0,3,0,6" />
                             <StackPanel Visibility="{Binding Packaged, Converter={StaticResource VisibleIf}}">
                                 <WrapPanel>
                                     <Button Style="{StaticResource PrimaryButton}" Content="{Binding ToggleLabel}" Click="ToggleListener" Margin="0,0,6,6" />
                                     <Button Content="发送测试通知" Click="SendProbe" Margin="0,0,0,6" IsEnabled="{Binding CanProbe}" />
                                 </WrapPanel>
+                                <CheckBox Content="允许从 Windows 移除单条通知（本次监听）" IsChecked="{Binding AllowRemoval}" IsEnabled="{Binding Enabled}" Margin="0,3,0,6" />
+                                <TextBlock Text="{Binding RemovalStatus}" TextWrapping="Wrap" Style="{StaticResource StatusText}" />
                                 <TextBlock Text="{Binding ProbeStatus}" TextWrapping="Wrap" Style="{StaticResource StatusText}" />
                             </StackPanel>
                             <TextBlock Text="{Binding Status}" Foreground="{DynamicResource Accent}" Margin="0,0,0,6" />
@@ -776,15 +778,24 @@
                                                 <ItemsControl ItemsSource="{Binding Messages}">
                                                     <ItemsControl.ItemTemplate>
                                                         <DataTemplate>
-                                                            <DockPanel Margin="0,9,0,0">
-                                                                <TextBlock Text="{Binding Label}" Style="{StaticResource StatusText}" Margin="0,1,12,0" />
-                                                                <TextBlock Text="{Binding Value}" />
-                                                            </DockPanel>
+                                                            <StackPanel Margin="0,8,0,0">
+                                                                <Button Click="ReadToast" Style="{StaticResource QuietButton}" HorizontalContentAlignment="Stretch" ToolTip="仅在 Hub 标为已读">
+                                                                    <StackPanel>
+                                                                        <TextBlock Text="{Binding Label}" Style="{StaticResource StatusText}" />
+                                                                        <TextBlock Text="{Binding Value}" TextWrapping="Wrap" />
+                                                                    </StackPanel>
+                                                                </Button>
+                                                                <WrapPanel>
+                                                                    <Button Content="标为已读" Click="ReadToast" IsEnabled="{Binding Unread}" FontSize="12" />
+                                                                    <Button Content="从 Windows 通知中心移除" Click="RemoveToast" FontSize="12"
+                                                                        Visibility="{Binding DataContext.Notifications.AllowRemoval, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource VisibleIf}}" />
+                                                                </WrapPanel>
+                                                            </StackPanel>
                                                         </DataTemplate>
                                                     </ItemsControl.ItemTemplate>
                                                 </ItemsControl>
                                                 <WrapPanel Visibility="{Binding Visible, Converter={StaticResource VisibleIf}}">
-                                                    <Button Content="设为已读" Tag="read" Click="ChangeSource" IsEnabled="{Binding HasUnread}" Style="{StaticResource QuietButton}" FontSize="12" Margin="0,8,5,0" />
+                                                    <Button Content="本应用全部已读" Tag="read" Click="ChangeSource" IsEnabled="{Binding HasUnread}" Style="{StaticResource QuietButton}" FontSize="12" Margin="0,8,5,0" />
                                                     <Button Content="静音 1 小时" Tag="mute" Foreground="{DynamicResource Muted}" Click="ChangeSource" Style="{StaticResource QuietButton}" FontSize="12" Margin="0,8,5,0" />
                                                     <Button Content="持续关闭" Tag="disable" Foreground="{DynamicResource Warning}" Click="ChangeSource" Style="{StaticResource QuietButton}" FontSize="12" Margin="0,8,0,0" />
                                                 </WrapPanel>

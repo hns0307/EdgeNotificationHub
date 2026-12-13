@@ -1054,6 +1054,19 @@ public partial class HubWindow : Window
         if (!board.Monitor.Paused) RefreshSystem();
     }
 
+    private void ReadToast(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: ToastRow row }) board.Notifications.ReadOne(row.Item);
+    }
+
+    private async void RemoveToast(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: ToastRow row }) return;
+        if (MessageBox.Show(this, $"从 Windows 通知中心移除 {row.Item.Name} 的这条通知？此操作无法撤销。",
+            "移除单条通知", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes)
+            await board.Notifications.RemoveOneAsync(row.Item);
+    }
+
     private void NotificationClick(object sender, RoutedEventArgs e) => TogglePage(PanelPage.Notifications, sender);
 
     private void SendProbe(object sender, RoutedEventArgs e) =>
