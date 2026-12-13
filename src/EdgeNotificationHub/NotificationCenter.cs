@@ -39,7 +39,7 @@ internal sealed partial class NotificationCenter : ObservableObject
     public string Heading => Demo ? "通知 · 演示数据" : "Windows 通知";
     public string Explanation => Demo
         ? "便携版仅使用合成通知。可在这里试用静音、关闭与恢复。"
-        : "仅本次运行。开启后，Hub 可读取所有应用在通知中心的消息，约每 5 秒刷新。通知内容只在内存中显示。";
+        : "开启后，Hub 每 5 秒读取所有应用的通知，仅在内存中显示。下次启动有权限时自动监听。点「停止监听」可取消自动恢复。";
     [ObservableProperty] private string status = "监听已关闭";
     [ObservableProperty] private string toggleLabel = "开启只读监听";
     [ObservableProperty] private string badge = "通知";
@@ -90,15 +90,33 @@ internal sealed partial class NotificationCenter : ObservableObject
         Render();
     }
 
-    // Only the explicit button path may ask Windows for access. Never persist consent.
-    internal async Task EnableAsync()
+    // Older profiles have no preference. Only resume when Windows already grants access.
+    internal Task ResumeAsync() => board.Document.ResumeNotifications == false
+        ? Task.CompletedTask : StartAsync(interactive: false);
+
+    internal Task EnableAsync() => StartAsync(interactive: true);
+
+    private void Remember(bool resume)
+    {
+        if (board.Document.ResumeNotifications == resume) return;
+        board.Document.ResumeNotifications = resume;
+        board.Save();
+    }
+
+    internal void StopByUser()
+    {
+        Stop();
+        Remember(false);
+    }
+
+    private async Task StartAsync(bool interactive)
     {
         if (reader is null || Busy || Enabled)
             return;
         Busy = true;
         Enabled = true;
         ToggleLabel = "停止监听";
-        Status = "正在请求 Windows 授权…";
+        Status = interactive ? "正在请求 Windows 授权…" : "正在检查通知访问权限…";
         try
         {
             if (!reader.Supported)
@@ -106,17 +124,19 @@ internal sealed partial class NotificationCenter : ObservableObject
                 Stop("当前系统不支持通知监听");
                 return;
             }
-            var result = await reader.RequestAsync();
+            var result = interactive ? await reader.RequestAsync() : reader.Check();
             if (!Enabled)
                 return;
             if (result != ListenerAccess.Allowed)
             {
+                if (board.Document.ResumeNotifications == true) Remember(false);
                 Stop(result == ListenerAccess.Denied
                     ? "Windows 已拒绝访问。请检查系统的通知访问权限后再试。"
-                    : "尚未授权，可再次开启");
+                    : "尚未授权，点「开启只读监听」授权");
                 return;
             }
             await ReadAsync(initial: true);
+            if (Enabled) Remember(true);
         }
         catch (Exception error)
         {
@@ -174,6 +194,7 @@ internal sealed partial class NotificationCenter : ObservableObject
         if (reader!.Check() == ListenerAccess.Allowed)
             return true;
         Stop("通知访问权限已撤销，已停止监听");
+        Remember(false);
         return false;
     }
 

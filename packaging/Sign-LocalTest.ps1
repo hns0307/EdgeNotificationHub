@@ -5,7 +5,7 @@ using namespace System.Security.Cryptography.X509Certificates
 # Does not change Windows trust, install packages or retain a signing key.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$unsigned = Join-Path $root 'artifacts/EdgeNotificationHub-0.5.0-x64-unsigned.msix'
+$unsigned = Join-Path $root 'artifacts/EdgeNotificationHub-0.5.1-x64-unsigned.msix'
 & (Join-Path $PSScriptRoot 'Verify.ps1')
 $sdk = dotnet msbuild (Join-Path $PSScriptRoot 'Tools.proj') -getProperty:PkgMicrosoft_Windows_SDK_BuildTools
 $tool = Join-Path $sdk 'bin/10.0.26100.0/x64/signtool.exe'

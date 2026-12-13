@@ -152,7 +152,41 @@ internal static partial class Program
             center.Stop();
             Require(!center.CanProbe && center.ProbeStatus == "", "clear probe on stop");
 
+            var before = reader.Requests;
+            var restart = Start().Notifications;
+            await restart.ResumeAsync();
+            Require(restart.Enabled && reader.Requests == before && store.Read().ResumeNotifications == true,
+                "resume with Windows grant without requesting permission");
+            restart.StopByUser();
+            var checks = reader.Checks;
+            restart = Start().Notifications;
+            await restart.ResumeAsync();
+            Require(!restart.Enabled && reader.Checks == checks && store.Read().ResumeNotifications == false,
+                "manual stop survives restart");
+            await restart.EnableAsync();
+            restart.Stop();
+            reader.Access = ListenerAccess.Denied;
+            before = reader.Requests;
+            reads = reader.Reads;
+            restart = Start().Notifications;
+            await restart.ResumeAsync();
+            Require(!restart.Enabled && reader.Requests == before && reader.Reads == reads &&
+                store.Read().ResumeNotifications == false, "revoked while closed, no prompt or read");
+            var legacy = store.Read();
+            legacy.ResumeNotifications = null;
+            store.Save(legacy);
+            reader.Access = ListenerAccess.Unspecified;
+            await Start().Notifications.ResumeAsync();
+            Require(reader.Requests == before && reader.Reads == reads, "fresh install never requests at startup");
+            reader.Access = ListenerAccess.Allowed;
+            restart = Start().Notifications;
+            await restart.ResumeAsync();
+            Require(restart.Enabled && reader.Requests == before && reader.Reads == reads + 1,
+                "legacy profile resumes with existing grant");
+            Console.WriteLine("PASS notification startup migration, opt-out, re-enable and revocation");
+
             var demo = new BoardViewModel(store.Read(), store, DemoCards.All, null, clock);
+            await demo.Notifications.ResumeAsync();
             await demo.Notifications.EnableAsync();
             Require(!demo.Notifications.Enabled && Active(demo).Length == 2 && Active(demo).All(c => c.IsDemo),
                 "portable demo cannot request access");

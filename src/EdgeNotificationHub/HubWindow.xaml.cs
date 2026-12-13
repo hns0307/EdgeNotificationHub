@@ -125,6 +125,7 @@ public partial class HubWindow : Window
         pointerTimer.Start();
         themeTimer.Start();
         notificationTimer.Start();
+        _ = board.Notifications.ResumeAsync();
     }
 
     private nint WindowMessage(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
@@ -1000,7 +1001,7 @@ public partial class HubWindow : Window
     private async void ToggleListener(object sender, RoutedEventArgs e)
     {
         if (board.Notifications.Enabled)
-            board.Notifications.Stop();
+            board.Notifications.StopByUser();
         else
             await board.Notifications.EnableAsync();
     }
