@@ -2,6 +2,12 @@
 
 Windows 11 x64 的独立 WPF 贴边面板。便携版和 MSIX 版均可查看本机系统状态、Codex 剩余额度和 GitHub 通知。Windows 通知在便携版使用演示数据。MSIX 版首次需手动授权，之后启动 Hub 自动恢复。点「停止监听」后重启保持关闭。项目待办可按下文配置 Todoist。
 
+## 安装版与便携版
+
+普通 x64 安装包 `EdgeNotificationHub-0.5.2-Setup-x64.exe` 自带 .NET 10，安装到当前用户目录，开始菜单入口为 Edge Notification Hub (Desktop)。桌面快捷方式可选，不会开机自启。此测试版未签名，不要绕过系统安全警告。升级或卸载前请退出普通版。卸载仅移除程序和快捷方式，默认保留用户布局。真实 Windows 通知请继续使用签名 MSIX。
+
+在装有 Inno Setup 7.1.1 和 .NET 10 SDK 的 Windows x64 上使用 PowerShell 7 构建。运行 `./packaging/New-Setup.ps1 -Compiler 'ISCC.exe 的绝对路径'`。产物和 SHA-256 记录位于 `artifacts/release`。脚本使用独立发布目录，默认不覆盖同名安装包。附加 `-Baseline` 生成同功能的普通压缩对照包。
+
 ## 启动
 
 双击 `artifacts\win-x64\EdgeNotificationHub.exe`，或在项目根目录运行：
@@ -75,7 +81,7 @@ dotnet publish .\src\EdgeNotificationHub -c Release -r win-x64 --self-contained 
 ## 通知试用
 
 - **直接试用**。在便携 EXE 右上角点「通知演示」，初始有 QQ 两条、日历一条。可设为已读、静音 1 小时或持续关闭。在同一页点「恢复显示」可立即撤销规则。点「返回卡片」或按 Esc 返回。便携入口不会请求通知权限。
-- **MSIX 构件**。`artifacts\EdgeNotificationHub-0.5.1-x64-unsigned.msix` 未签名，不能直接作为受信任安装包试用。本地测试可在构建后运行 `./packaging/Sign-LocalTest.ps1` 生成单独的签名副本。脚本不自动授信或安装。见 [签名安装与自检](docs/windows-notification-test.md)。
+- **MSIX 构件**。`artifacts\EdgeNotificationHub-0.5.2-x64-unsigned.msix` 未签名，不能直接作为受信任安装包试用。本地测试可在构建后运行 `./packaging/Sign-LocalTest.ps1` 生成单独的签名副本。脚本不自动授信或安装。见 [签名安装与自检](docs/windows-notification-test.md)。
 
 1. 从开始菜单启动已签名安装的 Edge Notification Hub。打开「通知」可查看监听状态。未授权时不会自动请求，已有授权且未手动停止时自动恢复。只有点击「开启只读监听」才请求 Windows 授权。拒绝或关闭提示后应停止读取，不自动重试。
 2. 在隔离测试账户允许访问，由两个测试应用各发送带唯一测试编号的合成 Toast，等待约 5 秒。检查来源、消息、计数及连续刷新无重复。系统通知中心清除一条测试消息后，Hub 应同步减少。

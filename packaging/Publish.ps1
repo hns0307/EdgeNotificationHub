@@ -10,7 +10,7 @@ if (!(Test-Path -LiteralPath $makeAppx)) { throw 'MakeAppx not found' }
 # Only publish output from this invocation enters the MSIX. No profiles or extra user files.
 $stage = Join-Path $PSScriptRoot ('obj\stage-' + [Guid]::NewGuid().ToString('N'))
 $portable = Join-Path $root 'artifacts\win-x64'
-$package = Join-Path $root 'artifacts\EdgeNotificationHub-0.5.1-x64-unsigned.msix'
+$package = Join-Path $root 'artifacts\EdgeNotificationHub-0.5.2-x64-unsigned.msix'
 & (Join-Path $PSScriptRoot 'PrepareGitHubCli.ps1')
 dotnet publish (Join-Path $root 'src\EdgeNotificationHub') -c Release -r win-x64 --self-contained true -p:NuGetAudit=false -o $stage
 if ($LASTEXITCODE) { throw 'Publish failed' }
