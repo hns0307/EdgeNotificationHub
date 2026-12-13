@@ -34,6 +34,7 @@ internal static partial class Program
         CheckUsage().GetAwaiter().GetResult();
         CheckGitHub().GetAwaiter().GetResult();
         CheckExtension().GetAwaiter().GetResult();
+        CheckTodo().GetAwaiter().GetResult();
         CheckSystem();
         CheckNativeHotkey();
         CheckReleaseHotkey();

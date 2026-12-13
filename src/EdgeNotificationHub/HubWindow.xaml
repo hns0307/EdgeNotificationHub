@@ -123,7 +123,20 @@
                 </StackPanel>
             </Border>
         </DataTemplate>
-        <local:HubTemplateSelector x:Key="TileSelector" Standard="{StaticResource CardTile}"
+        <DataTemplate x:Key="TodoTile">
+            <Border Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
+                    CornerRadius="8" Padding="10,7" Margin="0,0,6,6" Cursor="SizeAll"
+                    DataContext="{Binding DataContext.Todo, RelativeSource={RelativeSource AncestorType=Window}}"
+                    ToolTip="{Binding Status}" AutomationProperties.Name="项目待办">
+                <StackPanel>
+                    <TextBlock Text="项目待办" FontSize="14" FontWeight="SemiBold" />
+                    <TextBlock Text="{Binding CardSummary}" Foreground="{DynamicResource Accent}" FontSize="12" />
+                    <TextBlock Text="{Binding Status}" Style="{StaticResource StatusText}" FontSize="11"
+                               TextTrimming="CharacterEllipsis" MaxHeight="32" />
+                </StackPanel>
+            </Border>
+        </DataTemplate>
+        <local:HubTemplateSelector x:Key="TileSelector" Standard="{StaticResource CardTile}" TodoTile="{StaticResource TodoTile}"
                                    SystemTile="{StaticResource SystemTile}" UsageTile="{StaticResource UsageTile}"
                                    GitHubTile="{StaticResource GitHubTile}" />
         <ControlTemplate x:Key="ScrollingCardRow" TargetType="ListBox">
@@ -855,6 +868,61 @@
                     </DockPanel>
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
                         <StackPanel>
+                            <StackPanel DataContext="{Binding DataContext.Todo, RelativeSource={RelativeSource AncestorType=Window}}">
+                                <StackPanel.Style>
+                                    <Style TargetType="StackPanel">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding DetailCard.Id, RelativeSource={RelativeSource AncestorType=Window}}" Value="tasks">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </StackPanel.Style>
+                                <TextBlock Text="Todoist 同步默认关闭。开启后 Todoist 会返回账号任务增量，Hub 只会保留所选项目的任务。" Style="{StaticResource StatusText}" Margin="0,0,0,4" />
+                                <WrapPanel Margin="0,0,0,5">
+                                    <Button Content="{Binding ToggleText}" Click="TodoToggle" Margin="0,0,6,4" />
+                                    <Button Content="刷新" Click="TodoRefresh" IsEnabled="{Binding Ready}" Margin="0,0,6,4" />
+                                </WrapPanel>
+                                <TextBlock Text="{Binding Status}" Foreground="{DynamicResource Accent}" Margin="0,0,0,6" />
+                                <StackPanel Visibility="{Binding Enabled, Converter={StaticResource VisibleIf}}">
+                                    <WrapPanel Margin="0,0,0,7">
+                                        <TextBox Width="135" MaxLength="500" Text="{Binding Title, UpdateSourceTrigger=PropertyChanged}"
+                                                 ToolTip="任务标题" AutomationProperties.Name="任务标题" Margin="0,0,5,4" />
+                                        <TextBox Width="66" MaxLength="16" Text="{Binding Issue, UpdateSourceTrigger=PropertyChanged}"
+                                                 ToolTip="关联 Issue 编号，可留空" AutomationProperties.Name="关联 Issue 编号" Margin="0,0,5,4" />
+                                        <Button Content="新增" Click="TodoAdd" IsEnabled="{Binding Ready}" Margin="0,0,0,4" />
+                                    </WrapPanel>
+                                    <ItemsControl ItemsSource="{Binding Rows}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <DockPanel Margin="0,0,0,7">
+                                                    <Button DockPanel.Dock="Right" Content="完成" Click="TodoComplete"
+                                                            IsEnabled="{Binding DataContext.Todo.Ready, RelativeSource={RelativeSource AncestorType=Window}}" />
+                                                    <StackPanel Margin="0,0,7,0">
+                                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                                                        <TextBlock Text="{Binding Info}" Style="{StaticResource StatusText}" />
+                                                    </StackPanel>
+                                                </DockPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </StackPanel>
+                            <StackPanel>
+                                <StackPanel.Style>
+                                    <Style TargetType="StackPanel">
+                                        <Style.Triggers>
+                                            <MultiDataTrigger>
+                                                <MultiDataTrigger.Conditions>
+                                                    <Condition Binding="{Binding Id}" Value="tasks" />
+                                                    <Condition Binding="{Binding DataContext.Todo.Enabled, RelativeSource={RelativeSource AncestorType=Window}}" Value="True" />
+                                                </MultiDataTrigger.Conditions>
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </MultiDataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </StackPanel.Style>
                             <TextBlock Text="{Binding Summary}" Margin="0,0,0,8" />
                             <ItemsControl ItemsSource="{Binding Lines}">
                                 <ItemsControl.ItemTemplate>
@@ -866,6 +934,7 @@
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
+                            </StackPanel>
                         </StackPanel>
                     </ScrollViewer>
                 </DockPanel>
