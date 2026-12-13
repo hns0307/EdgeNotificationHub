@@ -3,9 +3,11 @@
          xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
          xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
          xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-         IgnorableNamespaces="uap uap3 rescap">
+         xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+         xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
+         IgnorableNamespaces="uap uap3 rescap desktop uap10">
   <Identity Name="EdgeNotificationHub.Desktop" Publisher="CN=EdgeNotificationHub"
-            Version="0.5.3.1" ProcessorArchitecture="x64" />
+            Version="0.5.4.0" ProcessorArchitecture="x64" />
   <Properties>
     <DisplayName>Edge Notification Hub</DisplayName>
     <PublisherDisplayName>EdgeNotificationHub</PublisherDisplayName>
@@ -17,9 +19,15 @@
   </Dependencies>
   <Applications>
     <Application Id="Hub" Executable="EdgeNotificationHub.exe" EntryPoint="Windows.FullTrustApplication">
-      <uap:VisualElements DisplayName="Edge Notification Hub" Description="贴边卡片与只读通知"
+      <uap:VisualElements DisplayName="Edge Notification Hub" Description="贴边卡片与 Windows 通知"
                           Square150x150Logo="Assets\Tile.png" Square44x44Logo="Assets\Icon.png"
                           BackgroundColor="#121C19" />
+      <Extensions>
+        <desktop:Extension Category="windows.startupTask" Executable="EdgeNotificationHub.exe"
+                           EntryPoint="Windows.FullTrustApplication" uap10:Parameters="--startup">
+          <desktop:StartupTask TaskId="EdgeHubLogin" Enabled="false" DisplayName="Edge Notification Hub" />
+        </desktop:Extension>
+      </Extensions>
     </Application>
   </Applications>
   <Capabilities>

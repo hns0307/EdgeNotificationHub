@@ -28,7 +28,7 @@ try {
     foreach ($name in 'Assets/Icon.png','Assets/Tile.png','Assets/Store.png','AppxBlockMap.xml') {
         Set-Content -LiteralPath "$stage/$name" -Value $name
     }
-    [IO.Compression.ZipFile]::CreateFromDirectory($stage, "$tmp/EdgeNotificationHub-0.5.3-x64-unsigned.msix")
+    [IO.Compression.ZipFile]::CreateFromDirectory($stage, "$tmp/EdgeNotificationHub-0.5.4-x64-unsigned.msix")
     foreach ($extra in 'notes.txt','obsolete.dll') {
         Set-Content "$app/$extra" 'local'
         Assert-Rejected "Unexpected portable files: $extra"

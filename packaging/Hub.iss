@@ -38,3 +38,15 @@ Name: "{userprograms}\Edge Notification Hub (Desktop)"; Filename: "{app}\EdgeNot
 Tasks: desktopicon; Name: "{userdesktop}\Edge Notification Hub (Desktop)"; Filename: "{app}\EdgeNotificationHub.exe"; WorkingDir: "{app}"
 [Run]
 Filename: "{app}\EdgeNotificationHub.exe"; Description: "{cm:LaunchProgram,Edge Notification Hub}"; Flags: nowait postinstall skipifsilent unchecked
+
+[Code]
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Entry: String;
+begin
+  if CurUninstallStep = usUninstall then
+    if RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run',
+        'EdgeNotificationHub.Desktop.A46C101B', Entry) then
+      if Entry = '"' + ExpandConstant('{app}\EdgeNotificationHub.exe') + '" --startup' then
+        RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'EdgeNotificationHub.Desktop.A46C101B');
+end;

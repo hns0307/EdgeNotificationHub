@@ -7,7 +7,7 @@ param([string]$OutputRoot)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 if (!$OutputRoot) { $OutputRoot = Join-Path $root 'artifacts' }
-$unsigned = Join-Path $OutputRoot 'EdgeNotificationHub-0.5.3-x64-unsigned.msix'
+$unsigned = Join-Path $OutputRoot 'EdgeNotificationHub-0.5.4-x64-unsigned.msix'
 & (Join-Path $PSScriptRoot 'Verify.ps1') -OutputRoot $OutputRoot
 $sdk = dotnet msbuild (Join-Path $PSScriptRoot 'Tools.proj') -getProperty:PkgMicrosoft_Windows_SDK_BuildTools
 $tool = Join-Path $sdk 'bin/10.0.26100.0/x64/signtool.exe'

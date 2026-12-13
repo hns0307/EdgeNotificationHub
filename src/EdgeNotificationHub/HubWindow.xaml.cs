@@ -76,6 +76,7 @@ public partial class HubWindow : Window
         this.board = board;
         InitializeComponent();
         Deactivated += (_, _) => FinishRecording(null);
+        Activated += async (_, _) => { if (board.SettingsOpen) await RefreshLoginAsync(); };
         Binding.AddTargetUpdatedHandler(this, CardUpdated);
         CreateResizeGrips();
         DockVisual.RenderTransform = slideOffset;
@@ -108,7 +109,28 @@ public partial class HubWindow : Window
         };
     }
 
-    internal void Start()
+    private bool checkingLogin;
+    private async void ChangeLoginStartup(object sender, RoutedEventArgs e) =>
+        await RefreshLoginAsync(LoginToggle.IsChecked == true);
+
+    private async Task RefreshLoginAsync(bool? enable = null)
+    {
+        if (checkingLogin) return;
+        checkingLogin = true;
+        LoginToggle.IsEnabled = false;
+        var state = await LoginStartup.UpdateAsync(enable);
+        LoginToggle.IsChecked = state.Enabled;
+        LoginToggle.IsEnabled = state.Editable;
+        LoginHint.Text = state.Message;
+        checkingLogin = false;
+    }
+
+    internal void ShowIfHidden()
+    {
+        if (!IsVisible && !closing) Reveal(activate: false, graceMilliseconds: 2800);
+    }
+
+    internal void Start(bool login = false)
     {
         nint handle = new WindowInteropHelper(this).EnsureHandle();
         source = HwndSource.FromHwnd(handle);
@@ -116,16 +138,16 @@ public partial class HubWindow : Window
         hotkey = new GlobalHotkey(handle);
         rawShortcut = new RawShortcutInput(handle);
         bool registered = ConfigureHotkey(board.Document.Hotkey, board.Document.HotkeyTrigger, out string? error);
-        if (!registered)
+        if (!registered && !login)
         {
             ShowPage(PanelPage.Settings, SettingsButton);
             Dispatcher.BeginInvoke(() => HotkeyInput.BringIntoView(), DispatcherPriority.Loaded);
         }
         board.HotkeyStatus = error ?? "";
         RefreshDisplays();
-        if (board.IsDocked && !board.Document.Placement.Pinned && registered)
+        if (board.IsDocked && (login || !board.Document.Placement.Pinned && registered))
             Collapse();
-        else
+        else if (!login)
             Reveal(activate: false, graceMilliseconds: registered ? 650 : 8000);
         pointerTimer.Start();
         themeTimer.Start();
@@ -892,6 +914,7 @@ public partial class HubWindow : Window
             boardReturn = new(anchor, row, row?.HorizontalOffset ?? 0, BoardScroll.HorizontalOffset, BoardScroll.VerticalOffset);
         }
         board.SettingsOpen = page == PanelPage.Settings;
+        if (board.SettingsOpen) _ = RefreshLoginAsync();
         if (!board.SettingsOpen) FinishRecording(null);
         pointerLeftAt = null;
         board.Notifications.Open = page == PanelPage.Notifications;
