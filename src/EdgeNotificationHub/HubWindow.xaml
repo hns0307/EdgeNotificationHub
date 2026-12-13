@@ -311,6 +311,9 @@
                 <Grid.Style>
                     <Style TargetType="Grid">
                         <Style.Triggers>
+                            <DataTrigger Binding="{Binding SettingsOpen}" Value="True">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
                             <DataTrigger Binding="{Binding Notifications.Open}" Value="True">
                                 <Setter Property="Visibility" Value="Collapsed" />
                             </DataTrigger>
@@ -332,67 +335,7 @@
                         </Style.Triggers>
                     </Style>
                 </Grid.Style>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="*" />
-                </Grid.RowDefinitions>
-                <WrapPanel Margin="11,0,11,6">
-                    <ListBox ItemsSource="{Binding LayoutLabels}" SelectedIndex="{Binding LayoutIndex}"
-                             AutomationProperties.Name="卡片排列" ItemContainerStyle="{StaticResource ModeOption}"
-                             Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}"
-                             Height="31" Margin="0,4,8,0">
-                        <ListBox.Template>
-                            <ControlTemplate TargetType="ListBox">
-                                <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                                        BorderThickness="1" CornerRadius="7" Padding="1">
-                                    <ItemsPresenter />
-                                </Border>
-                            </ControlTemplate>
-                        </ListBox.Template>
-                        <ListBox.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <StackPanel Orientation="Horizontal" KeyboardNavigation.DirectionalNavigation="Contained" />
-                            </ItemsPanelTemplate>
-                        </ListBox.ItemsPanel>
-                    </ListBox>
-                    <Button Content="＋ 分区" Command="{Binding AddSectionCommand}" Margin="0,4,8,0"
-                            AutomationProperties.Name="新增分区" />
-                    <Button Content="扩展" Click="ExtensionSettingsClick" Margin="0,4,8,0" />
-                    <Button Content="快捷键" Click="HotkeyEditorClick" Margin="0,4,8,0" />
-                    <Button Content="显示" Click="DisplayClick" ToolTip="固定、置顶和不透明度" Margin="0,4,8,0" />
-                    <Button Content="{Binding PinLabel}" Click="PinClick" Margin="0,4,8,0" IsEnabled="{Binding IsDocked}" />
-                    <Button Content="解除贴边" Click="DetachClick" Margin="0,4,8,0" IsEnabled="{Binding IsDocked}" />
-                </WrapPanel>
-                <Border Grid.Row="1" Background="{DynamicResource Surface}" CornerRadius="7"
-                        Margin="11,0,11,6" Padding="7" Visibility="{Binding HotkeyEditorOpen, Converter={StaticResource VisibleIf}}">
-                    <StackPanel>
-                        <WrapPanel>
-                            <TextBox x:Name="HotkeyInput" Width="168" Text="{Binding HotkeyText, UpdateSourceTrigger=PropertyChanged}" MaxLength="32"
-                                     AutomationProperties.Name="全局快捷键组合" KeyDown="HotkeyEditorKeyDown" Margin="0,0,8,5" />
-                            <Button Content="保存快捷键" Click="SaveHotkeyClick" Margin="0,0,0,5" />
-                        </WrapPanel>
-                        <WrapPanel Margin="0,0,0,4">
-                            <Button Content="录制按键" Click="RecordHotkeyClick" Margin="0,0,8,0" />
-                            <CheckBox Content="松开时触发（否则按下触发）" IsChecked="{Binding HotkeyOnRelease}"
-                                      Foreground="{DynamicResource Ink}" VerticalAlignment="Center" />
-                        </WrapPanel>
-                        <TextBlock Text="组合键支持 Ctrl、Alt、Shift、Win。F1–F24（除 F12）可单独使用。录不到 Fn 时，请改用系统能识别的键。"
-                                   Style="{StaticResource StatusText}" />
-                    </StackPanel>
-                </Border>
-                <Border Grid.Row="1" Background="{DynamicResource Surface}" CornerRadius="7" Margin="11,0,11,6" Padding="7"
-                        DataContext="{Binding Extensions}" Visibility="{Binding EditorOpen, Converter={StaticResource VisibleIf}}">
-                    <StackPanel>
-                        <TextBlock Text="{Binding Status}" Style="{StaticResource StatusText}" Margin="0,0,0,5" />
-                        <WrapPanel>
-                            <Button Content="选择可信扩展" Click="ChooseExtensionClick" Margin="0,0,6,4" />
-                            <Button Content="刷新" Click="RefreshExtensionClick" IsEnabled="{Binding Enabled}" Margin="0,0,6,4" />
-                            <Button Content="停止" Click="StopExtensionClick" IsEnabled="{Binding Enabled}" Margin="0,0,0,4" />
-                        </WrapPanel>
-                    </StackPanel>
-                </Border>
-                <ScrollViewer x:Name="BoardScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" Padding="11,0,7,0">
+                <ScrollViewer x:Name="BoardScroll" VerticalScrollBarVisibility="Auto" Padding="11,0,7,0">
                     <ScrollViewer.Style>
                         <Style TargetType="ScrollViewer">
                             <Setter Property="HorizontalScrollBarVisibility" Value="Disabled" />
@@ -428,15 +371,7 @@
                                         </Style>
                                     </Border.Style>
                                     <StackPanel>
-                                        <DockPanel Margin="0,0,4,4">
-                                            <Button DockPanel.Dock="Right" Content="删除" FontSize="11" Padding="8,2" MinHeight="25"
-                                                    Command="{Binding Board.DeleteSectionCommand}" CommandParameter="{Binding}"
-                                                    AutomationProperties.Name="{Binding Name, StringFormat=删除 {0}}"
-                                                    ToolTip="删除分区并把卡片移到相邻分区" />
-                                            <TextBox Text="{Binding Name, UpdateSourceTrigger=LostFocus}" MaxLength="40" FontWeight="SemiBold"
-                                                     AutomationProperties.Name="分区名称" ToolTip="修改分区名称，按 Enter 保存"
-                                                     KeyDown="SectionNameKeyDown" Margin="0,0,8,0" />
-                                        </DockPanel>
+                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Margin="3,0,4,5" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
                                         <ListBox Style="{StaticResource CardList}" ItemsSource="{Binding Cards}"
                                                  ItemTemplateSelector="{StaticResource TileSelector}" ItemContainerStyle="{StaticResource CardItem}"
                                                  MinHeight="52" AutomationProperties.Name="{Binding Name}"
@@ -984,15 +919,118 @@
                     </ScrollViewer>
                 </DockPanel>
             </Grid>
+            <DockPanel Grid.Row="1" Margin="12,0,8,0" Visibility="{Binding SettingsOpen, Converter={StaticResource VisibleIf}}">
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,4,4">
+                    <Button Content="返回卡片" DockPanel.Dock="Right" Click="GenericBackClick" Padding="8,3" />
+                    <TextBlock Text="设置" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+                </DockPanel>
+                <ScrollViewer x:Name="SettingsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Margin="0,0,5,8">
+                        <TextBlock Text="外观与窗口" Foreground="{DynamicResource Accent}" FontSize="14" FontWeight="SemiBold" Margin="0,10,0,6" />
+                        <WrapPanel>
+                            <Button Content="主题与强调色" Click="ThemeClick" Margin="0,0,6,5" />
+                            <Button Content="固定、置顶与透明度" Click="DisplayClick" Margin="0,0,6,5" />
+                        </WrapPanel>
+                        <TextBlock Text="贴边后取消固定，鼠标移出即可自动收起。设置页打开时保持展开。" TextWrapping="Wrap" Style="{StaticResource StatusText}" />
+                        <TextBlock Text="贴边与排列" Foreground="{DynamicResource Accent}" FontSize="14" FontWeight="SemiBold" Margin="0,10,0,6" />
+                        <WrapPanel>
+                            <Button Content="解除贴边" Click="DetachClick" IsEnabled="{Binding IsDocked}" Margin="0,0,6,4" />
+                            <Button Content="恢复当前窗口尺寸" Click="ResetSizeClick" Margin="0,0,6,4" />
+                        </WrapPanel>
+                        <ListBox ItemsSource="{Binding LayoutLabels}" SelectedIndex="{Binding LayoutIndex}"
+                                 AutomationProperties.Name="卡片排列" ItemContainerStyle="{StaticResource ModeOption}"
+                                 Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}"
+                                 HorizontalAlignment="Left" Height="31" Margin="0,4,8,0">
+                            <ListBox.Template>
+                                <ControlTemplate TargetType="ListBox">
+                                    <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                            BorderThickness="1" CornerRadius="7" Padding="1">
+                                        <ItemsPresenter />
+                                    </Border>
+                                </ControlTemplate>
+                            </ListBox.Template>
+                            <ListBox.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal" KeyboardNavigation.DirectionalNavigation="Contained" />
+                                </ItemsPanelTemplate>
+                            </ListBox.ItemsPanel>
+                        </ListBox>
+                        <TextBlock Text="快捷键" Foreground="{DynamicResource Accent}" FontSize="14" FontWeight="SemiBold" Margin="0,10,0,6" />
+                        <Border Background="{DynamicResource Surface}" CornerRadius="7"
+                                Margin="0,0,4,6" Padding="8">
+                            <StackPanel>
+                                <WrapPanel>
+                                    <TextBox x:Name="HotkeyInput" Width="168" Text="{Binding HotkeyText, UpdateSourceTrigger=PropertyChanged}" MaxLength="32"
+                                             AutomationProperties.Name="全局快捷键组合" KeyDown="HotkeyEditorKeyDown" Margin="0,0,8,5" />
+                                    <Button Content="保存快捷键" Click="SaveHotkeyClick" Margin="0,0,0,5" />
+                                </WrapPanel>
+                                <WrapPanel Margin="0,0,0,4">
+                                    <Button Content="录制按键" Click="RecordHotkeyClick" Margin="0,0,8,0" />
+                                    <CheckBox Content="松开时触发" IsChecked="{Binding HotkeyOnRelease}"
+                                              Foreground="{DynamicResource Ink}" VerticalAlignment="Center" />
+                                </WrapPanel>
+                                <TextBlock Text="默认按下触发。组合键支持 Ctrl、Alt、Shift、Win。F1–F24（除 F12）可单独使用。录不到 Fn 时，请改用系统能识别的键。"
+                                           TextWrapping="Wrap" Style="{StaticResource StatusText}" />
+                            </StackPanel>
+                        </Border>
+                        <TextBlock Text="卡片与分区" Foreground="{DynamicResource Accent}" FontSize="14" FontWeight="SemiBold" Margin="0,10,0,6" />
+                        <TextBlock Text="拖动卡片可跨区排序。拖右边、底边或右下角调整大小，右键可恢复默认尺寸。" TextWrapping="Wrap" Style="{StaticResource StatusText}" Margin="0,0,0,6" />
+                        <ItemsControl ItemsSource="{Binding Sections}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                        <DockPanel Margin="0,0,4,4">
+                                            <Button DockPanel.Dock="Right" Content="删除" FontSize="11" Padding="8,2" MinHeight="25"
+                                                    Command="{Binding Board.DeleteSectionCommand}" CommandParameter="{Binding}"
+                                                    AutomationProperties.Name="{Binding Name, StringFormat=删除 {0}}"
+                                                    ToolTip="删除分区并把卡片移到相邻分区" />
+                                            <TextBox Text="{Binding Name, UpdateSourceTrigger=LostFocus}" MaxLength="40" FontWeight="SemiBold"
+                                                     AutomationProperties.Name="分区名称" ToolTip="修改分区名称，按 Enter 保存"
+                                                     KeyDown="SectionNameKeyDown" Margin="0,0,8,0" />
+                                        </DockPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <Button Content="＋ 新增分区" Command="{Binding AddSectionCommand}" HorizontalAlignment="Left" />
+                        <TextBlock Text="通知与集成" Foreground="{DynamicResource Accent}" FontSize="14" FontWeight="SemiBold" Margin="0,10,0,6" />
+                        <Button Content="通知与静音规则  ›" HorizontalAlignment="Left" Click="NotificationClick" Margin="0,5,0,2" />
+                        <TextBlock Text="{Binding Notifications.Status}" Style="{StaticResource StatusText}" TextWrapping="Wrap" />
+                        <Button Content="GitHub  ›" HorizontalAlignment="Left" Click="GitHubClick" Margin="0,5,0,2" />
+                        <TextBlock Text="{Binding GitHub.Status}" Style="{StaticResource StatusText}" TextWrapping="Wrap" />
+                        <Button Content="Todoist  ›" HorizontalAlignment="Left" Click="SettingsTodoClick" Margin="0,5,0,2" />
+                        <TextBlock Text="{Binding Todo.Status}" Style="{StaticResource StatusText}" TextWrapping="Wrap" />
+                        <Button Content="额度  ›" HorizontalAlignment="Left" Click="UsageClick" Margin="0,5,0,2" />
+                        <TextBlock Text="{Binding Usage.Status}" Style="{StaticResource StatusText}" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding Usage.DotValue, StringFormat=Dot 日额度 · {0}}" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Style="{StaticResource StatusText}" />
+                        <TextBlock Text="扩展" Foreground="{DynamicResource Accent}" FontSize="14" FontWeight="SemiBold" Margin="0,10,0,6" />
+                        <Border Background="{DynamicResource Surface}" CornerRadius="7" Margin="0,0,4,6" Padding="7"
+                                DataContext="{Binding Extensions}">
+                            <StackPanel>
+                                <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Style="{StaticResource StatusText}" Margin="0,0,0,5" />
+                                <WrapPanel>
+                                    <Button Content="选择可信扩展" Click="ChooseExtensionClick" Margin="0,0,6,4" />
+                                    <Button Content="刷新" Click="RefreshExtensionClick" IsEnabled="{Binding Enabled}" Margin="0,0,6,4" />
+                                    <Button Content="停止" Click="StopExtensionClick" IsEnabled="{Binding Enabled}" Margin="0,0,0,4" />
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </DockPanel>
             <DockPanel Grid.Row="2" Margin="12,3,12,7">
-                <Button DockPanel.Dock="Right" Content="配色" ToolTip="主题模式与强调色"
-                        FontSize="11" Padding="7,2" MinHeight="23" Margin="6,0,0,0"
-                        VerticalAlignment="Center" Click="ThemeClick" />
-                <Button DockPanel.Dock="Right" Content="默认尺寸" ToolTip="恢复当前栏形的默认尺寸"
-                        FontSize="11" Padding="7,2" MinHeight="23" Margin="6,0,0,0"
-                        VerticalAlignment="Center" Click="ResetSizeClick" />
+                <Button DockPanel.Dock="Right" x:Name="SettingsButton" Content="设置" Click="SettingsClick"
+                        FontSize="12" Padding="12,3" MinHeight="25" Margin="6,0,0,0" VerticalAlignment="Center">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding SettingsOpen}" Value="True">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
                 <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="{Binding HotkeyStatus}" Style="{StaticResource StatusText}" />
+                    <TextBlock Text="{Binding HotkeyStatus}" TextWrapping="Wrap" Style="{StaticResource StatusText}" />
                     <TextBlock Text="{Binding StorageError}" Foreground="{DynamicResource Warning}">
                         <TextBlock.Style>
                             <Style TargetType="TextBlock">

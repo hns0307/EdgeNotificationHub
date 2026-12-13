@@ -97,6 +97,7 @@ internal static partial class Program
             CheckTaskbar(window, board);
             CheckCardInteraction(window, board);
             CheckCardSizing(window, board);
+            CheckSettings(window, board);
             CheckWindowLook(window, board);
         }
         finally { window.Close(); }

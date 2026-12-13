@@ -28,12 +28,11 @@ internal sealed partial class BoardViewModel : ObservableObject
     [ObservableProperty] private bool isBar;
     [ObservableProperty] private string dockStatus = "浮动";
     [ObservableProperty] private bool isDocked;
-    [ObservableProperty] private string pinLabel = "固定";
     [ObservableProperty] private string hotkeyText = "";
     [ObservableProperty] private string hotkeyStatus = "";
     [ObservableProperty] private bool hotkeyOnRelease;
     [ObservableProperty] private string storageError = "";
-    [ObservableProperty] private bool hotkeyEditorOpen;
+    [ObservableProperty] private bool settingsOpen;
 
     internal BoardViewModel(LayoutDocument document, LayoutStore store, IEnumerable<HubCard> cards,
         IToastReader? reader = null, TimeProvider? clock = null)
@@ -142,7 +141,6 @@ internal sealed partial class BoardViewModel : ObservableObject
         IsBar = DockGeometry.IsBar(placement.Edge);
         narrow = DockGeometry.IsSide(placement.Edge) || (placement.Edge == DockEdge.None && compactFloating);
         IsDocked = placement.Edge != DockEdge.None;
-        PinLabel = placement.Pinned ? "取消固定" : "固定";
         DockStatus = placement.Edge switch
         {
             DockEdge.Left => "左侧贴边",

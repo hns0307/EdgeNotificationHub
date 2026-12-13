@@ -59,9 +59,9 @@ public partial class HubWindow : Window
         nameof(CardDetails), typeof(bool), typeof(HubWindow), new PropertyMetadata(false));
     public bool CardDetails { get => (bool)GetValue(CardDetailsProperty); private set => SetValue(CardDetailsProperty, value); }
 
-    private enum PanelPage { Board, Notifications, GitHub, Usage, System, Taskbar, Card }
+    private enum PanelPage { Board, Settings, Notifications, GitHub, Usage, System, Taskbar, Card }
     private sealed record BoardReturn(FrameworkElement? Focus, ScrollViewer? Row, double RowX, double X, double Y);
-    private PanelPage CurrentPage => board.Notifications.Open ? PanelPage.Notifications : board.GitHub.Open ? PanelPage.GitHub :
+    private PanelPage CurrentPage => board.SettingsOpen ? PanelPage.Settings : board.Notifications.Open ? PanelPage.Notifications : board.GitHub.Open ? PanelPage.GitHub :
         board.Usage.Open ? PanelPage.Usage : board.Monitor.Open ? PanelPage.System :
         board.Taskbar.Open ? PanelPage.Taskbar : CardDetails ? PanelPage.Card : PanelPage.Board;
 
@@ -111,7 +111,11 @@ public partial class HubWindow : Window
         hotkey = new GlobalHotkey(handle);
         rawShortcut = new RawShortcutInput(handle);
         bool registered = ConfigureHotkey(board.Document.Hotkey, board.Document.HotkeyTrigger, out string? error);
-        board.HotkeyEditorOpen = !registered;
+        if (!registered)
+        {
+            ShowPage(PanelPage.Settings, SettingsButton);
+            Dispatcher.BeginInvoke(() => HotkeyInput.BringIntoView(), DispatcherPriority.Loaded);
+        }
         board.HotkeyStatus = error ?? HotkeyStatus(board.Document.Hotkey, activeHotkeyTrigger);
         RefreshDisplays();
         if (board.IsDocked && !board.Document.Placement.Pinned && registered)
@@ -312,7 +316,7 @@ public partial class HubWindow : Window
 
     private void PointerTick(object? sender, EventArgs e)
     {
-        if (closing || moving || resize is not null || cardDrag is not null || themeDialogOpen || extensionPromptOpen || displayDialogOpen || actionMenu?.IsOpen == true || !board.IsDocked || board.Document.Placement.Pinned ||
+        if (closing || moving || resize is not null || cardDrag is not null || board.SettingsOpen || themeDialogOpen || extensionPromptOpen || displayDialogOpen || actionMenu?.IsOpen == true || !board.IsDocked || board.Document.Placement.Pinned ||
             display is null || !NativeWindow.TryCursor(out var cursor))
             return;
         if (!IsVisible)
@@ -556,16 +560,6 @@ public partial class HubWindow : Window
         board.Save();
     }
 
-    private void PinClick(object sender, RoutedEventArgs e)
-    {
-        var placement = board.Document.Placement;
-        placement.Pinned = !placement.Pinned;
-        if (placement.Pinned) FinishSlideForInteraction();
-        pointerLeftAt = null;
-        RefreshDisplays();
-        board.Save();
-    }
-
     private void DetachClick(object sender, RoutedEventArgs e)
     {
         var placement = board.Document.Placement;
@@ -578,11 +572,17 @@ public partial class HubWindow : Window
         board.Save();
     }
 
-    private void ExtensionSettingsClick(object sender, RoutedEventArgs e)
+    private void SettingsClick(object sender, RoutedEventArgs e)
     {
-        board.HotkeyEditorOpen = false;
-        recordingHotkey = false;
-        board.Extensions.EditorOpen = !board.Extensions.EditorOpen;
+        FinishSlideForInteraction();
+        ShowPage(PanelPage.Settings, SettingsButton);
+        SettingsScroll.ScrollToTop();
+    }
+
+    private void SettingsTodoClick(object sender, RoutedEventArgs e)
+    {
+        var task = board.Sections.SelectMany(section => section.Cards).FirstOrDefault(card => card.Id == "tasks");
+        if (task is not null) OpenCard(task, (FrameworkElement)sender);
     }
 
     private async void ChooseExtensionClick(object sender, RoutedEventArgs e)
@@ -607,13 +607,6 @@ public partial class HubWindow : Window
 
     private async void RefreshExtensionClick(object sender, RoutedEventArgs e) => await board.Extensions.Refresh();
     private void StopExtensionClick(object sender, RoutedEventArgs e) => board.Extensions.Stop();
-
-    private void HotkeyEditorClick(object sender, RoutedEventArgs e)
-    {
-        board.Extensions.EditorOpen = false;
-        board.HotkeyEditorOpen = !board.HotkeyEditorOpen;
-        if (!board.HotkeyEditorOpen) recordingHotkey = false;
-    }
 
     private void SaveHotkeyClick(object sender, RoutedEventArgs e) => SaveHotkey();
 
@@ -860,6 +853,9 @@ public partial class HubWindow : Window
             var row = Ancestor<ScrollViewer>(anchor);
             boardReturn = new(anchor, row, row?.HorizontalOffset ?? 0, BoardScroll.HorizontalOffset, BoardScroll.VerticalOffset);
         }
+        board.SettingsOpen = page == PanelPage.Settings;
+        if (!board.SettingsOpen) recordingHotkey = false;
+        pointerLeftAt = null;
         board.Notifications.Open = page == PanelPage.Notifications;
         board.GitHub.Open = page == PanelPage.GitHub;
         board.Usage.Open = page == PanelPage.Usage;
