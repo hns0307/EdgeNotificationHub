@@ -1316,7 +1316,7 @@
                                     <Button Content="固定、置顶与透明度" Click="DisplayClick" Margin="0,0,6,5" />
                                 </WrapPanel>
                                 <CheckBox x:Name="LoginToggle" Content="登录 Windows 时启动 Hub" IsEnabled="False"
-                                          Click="ChangeLoginStartup" Margin="0,5,0,3" />
+                                          Checked="ChangeLoginStartup" Unchecked="ChangeLoginStartup" Margin="0,5,0,3" />
                                 <TextBlock x:Name="LoginHint" Style="{StaticResource StatusText}" TextWrapping="Wrap" Margin="0,0,0,6" />
                                 <TextBlock Text="贴边后取消固定，鼠标移出即可自动收起。设置页打开时保持展开。" TextWrapping="Wrap" Style="{StaticResource StatusText}" />
                             </StackPanel>
