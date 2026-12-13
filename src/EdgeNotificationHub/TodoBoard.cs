@@ -189,7 +189,7 @@ internal sealed partial class TodoBoard(
             Status = $"本项目 {Rows.Length} 项未完成 · {cache.Updated?.ToLocalTime():HH:mm:ss} 更新";
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
-        catch (Exception error) when (error is HttpRequestException or JsonException or IOException or UnauthorizedAccessException or
+        catch (Exception error) when (error is InvalidDataException or FormatException or HttpRequestException or JsonException or IOException or UnauthorizedAccessException or
             ArgumentException or InvalidOperationException or KeyNotFoundException or OperationCanceledException)
         {
             if (session != current) return;
@@ -197,6 +197,8 @@ internal sealed partial class TodoBoard(
             if (auth)
             {
                 HideCachedRows();
+                board.Document.Todo = new();
+                board.Save();
                 Status = "Todoist 未授权，或账号尚未验证邮箱。同步已停止。";
                 StopWithoutReplacingStatus();
             }

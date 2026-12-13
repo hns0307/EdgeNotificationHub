@@ -35,6 +35,7 @@ internal static partial class Program
         CheckGitHub().GetAwaiter().GetResult();
         CheckExtension().GetAwaiter().GetResult();
         CheckTodo().GetAwaiter().GetResult();
+        CheckReminderPolicy().GetAwaiter().GetResult();
         CheckSystem();
         CheckNativeHotkey();
         CheckReleaseHotkey();
@@ -372,6 +373,16 @@ internal static partial class Program
         Require(primary.Bounds.Contains(new(0, 500)) && !portrait.Bounds.Contains(new(0, 500)), "primary side of seam");
         Require(DockGeometry.Resolve([primary, portrait], "portrait") == portrait, "restore saved monitor");
         Require(DockGeometry.Resolve([primary], "portrait") == primary, "unplugged monitor fallback");
+        foreach (var side in new[] { DockEdge.Left, DockEdge.Right, DockEdge.Top, DockEdge.Bottom })
+        {
+            var saved = new PanelPlacement { Monitor = portrait.Id, Edge = side, X = .73, Y = .27 };
+            var original = DockGeometry.Expanded(portrait, saved);
+            var fallback = DockGeometry.Expanded(DockGeometry.Resolve([primary], saved.Monitor), saved);
+            Require(fallback.Left >= primary.Work.Left && fallback.Top >= primary.Work.Top &&
+                fallback.Right <= primary.Work.Right && fallback.Bottom <= primary.Work.Bottom, "fallback stays visible");
+            Require(DockGeometry.Expanded(DockGeometry.Resolve([portrait, primary], saved.Monitor), saved) == original,
+                "reconnected portrait restores saved edge and offset");
+        }
         Console.WriteLine("PASS simulated four edges, negative coordinates, mixed DPI, seam and unplug fallback");
     }
 

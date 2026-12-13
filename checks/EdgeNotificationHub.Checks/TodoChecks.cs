@@ -51,7 +51,9 @@ internal static partial class Program
                     5 => """{"full_sync":false,"sync_token":"s5","items":[]}""",
                     6 => """{"full_sync":false,"sync_token":"s6","items":[{"id":"a","checked":true}]}""",
                     7 => """{"full_sync":false,"sync_token":"s7","items":[{"id":"c","is_deleted":true}]}""",
-                    _ => """{"full_sync":false,"sync_token":"s8","items":[]}"""
+                    8 => """{"full_sync":false,"sync_token":"s8","items":[{"id":"d","project_id":"p","content":"restored","description":"https://github.com/example/hub/issues/8"}]}""",
+                    9 => """{"full_sync":false,"sync_token":"s9","items":[]}""",
+                    _ => """{"full_sync":false,"sync_token":"","items":[]}"""
                 };
             }
             return new(HttpStatusCode.OK) { Content = new StringContent(body) };
@@ -92,10 +94,18 @@ internal static partial class Program
             fixture.NextFailure = HttpStatusCode.ServiceUnavailable;
             await vm.Sync(force: true);
             Require(vm.Status.Contains("本地缓存", StringComparison.Ordinal), "offline retains clearly labelled cache");
+            await vm.Sync(force: true);
+            Require(vm.Rows.Single().Id == "d" && store.Read().Todo.Cursor == "s8", "recover after offline");
+            vm.Title = "duplicate";
+            vm.Issue = "8";
+            await vm.Sync(force: true, add: true);
+            Require(fixture.Writes == 2 && vm.Status.Contains("不重复"), "avoid duplicate Issue after recovery");
+            await vm.Sync(force: true);
+            Require(vm.Rows.Single().Id == "d" && store.Read().Todo.Cursor == "s9", "invalid cursor preserves last good cache");
             fixture.NextFailure = HttpStatusCode.Forbidden;
             await vm.Sync(force: true);
             Require(!vm.Enabled && vm.Rows.Length == 0 && fixture.Writes == 2 &&
-                vm.Status.Contains("验证邮箱", StringComparison.Ordinal), "auth failures stop and do not retry mutations");
+                store.Read().Todo.Rows.Count == 0 && store.Read().Todo.Cursor == "*" && vm.Status.Contains("验证邮箱", StringComparison.Ordinal), "auth failures stop and do not retry mutations");
             Console.WriteLine("PASS Todoist opt-in, project-only cache, cursor, writes, stable IDs, external update and auth/offline paths");
         }
         finally

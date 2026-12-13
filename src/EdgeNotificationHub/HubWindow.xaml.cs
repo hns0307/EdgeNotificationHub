@@ -905,7 +905,7 @@ public partial class HubWindow : Window
     private void RefreshVisibleCards()
     {
         if (closing || source is null || !IsVisible) return;
-        if (CardDetails && DetailCard?.Kind == CardKind.Tasks && board.Todo.Enabled)
+        if (board.Todo.Enabled)
             _ = board.Todo.Sync();
         if (board.Taskbar.Open)
         {

@@ -44,6 +44,8 @@ internal static partial class Program
         Require(GitHubMatch.Identify("Re: [team/main] Hello (#3)") == "team/main#3" &&
             GitHubMatch.Identify("team/main#3 and team/main#8") is null &&
             GitHubMatch.Identify("https://github.com.fake/owner/name/issues/8") is null &&
+            GitHubMatch.Identify("[other/main] Hello (#3)") == "other/main#3" &&
+            GitHubMatch.Identify("[team/main] Hello (#4)") == "team/main#4" &&
             GitHubMatch.Identify("#3") is null, "Windows evidence and ambiguous references");
         const string link = "https://github.com/team/main/pull/8";
         Require(GitHubMatch.ForToast("chat", "QQ", link) is null &&

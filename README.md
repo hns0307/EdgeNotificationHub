@@ -50,9 +50,10 @@ dotnet publish .\src\EdgeNotificationHub -c Release -r win-x64 --self-contained 
 
 1. 将 `todoist.project.example.json` 复制成不跟踪的 `todoist.project.json`，填写 Todoist 稳定项目 ID 和仓库 `OWNER/REPO`。源码版在项目根目录放配置；便携版放在启动脚本旁或 App 目录，也可通过 `HUB_TODOIST_CONFIG` 指向本机非仓库配置。
 2. 在本机安全设置 `HUB_TODOIST_TOKEN` 环境变量，不要把凭据写进配置、代码、命令记录或聊天。打开「项目待办」，点「开始同步」。每次启动默认关闭；停止会隐藏数据，但不会撤销已发往服务的修改。
-3. 使用 Todoist 的 Sync API 游标；接口返回账号任务增量，Hub 只展示及缓存所选项目的未完成任务。不保存其他项目、凭据或整个响应。首次联测宜用仅存放测试任务的账号。
+3. 启用后，面板可见时约每两分钟检查一次，收起期间暂停，下次展开时按需续传。使用 Todoist 的 Sync API 游标；接口返回账号任务增量，Hub 只展示及缓存所选项目的未完成任务。不保存其他项目、凭据或整个响应。首次联测宜用仅存放测试任务的账号。
 4. Hub 可新增和完成任务；Codex 可用仓库内的 `edge-hub-todoist` Skill 操作同一个项目。任务使用 Todoist ID，GitHub Issue 用规范链接关联。不承诺实时推送或墙钟提醒。
-5. 已通过合成 API 响应测试；真实账户验证尚未通过。若 Todoist 拒绝授权或邮箱未验证，需在 Todoist 处理，不应重试写操作；SQLite 中仅保留获准启用后上次成功读取的当前项目缓存。
+5. 停用时先点「停止同步」，退出后移除本机环境变量和项目映射，并在 Todoist 端撤销授权或轮换密钥。停止仅隐藏缓存。服务返回 401/403 后 Hub 会清除当前布局内的待办缓存与游标。
+6. 已通过合成 API 响应测试；真实账户验证尚未通过。若 Todoist 拒绝授权或邮箱未验证，需在 Todoist 处理，不应重试写操作；SQLite 中仅保留获准启用后上次成功读取的当前项目缓存。
 
 ## 应用与窗口
 

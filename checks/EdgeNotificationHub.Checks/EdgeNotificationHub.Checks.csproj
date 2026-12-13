@@ -9,6 +9,7 @@
     <ApplicationManifest>..\..\src\EdgeNotificationHub\app.manifest</ApplicationManifest>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../examples/DotReminderPolicy.cs" Link="DotReminderPolicy.cs" />
     <ProjectReference Include="..\..\src\EdgeNotificationHub\EdgeNotificationHub.csproj" />
   </ItemGroup>
 </Project>

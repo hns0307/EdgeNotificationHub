@@ -6,7 +6,7 @@ if (!$OutputZip) {$OutputZip=Join-Path $root 'artifacts\EdgeNotificationHub-0.5.
 $target=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputZip)
 if ([IO.Path]::GetExtension($target) -ne '.zip' -or (Test-Path -LiteralPath $target)) {throw 'Choose a new ZIP output path.'}
 $files=@(Get-ChildItem -LiteralPath $src -Recurse -Force -File)
-$bad=@($files | Where-Object {$_.Name -match '(?i)\.(db|sqlite|pfx|p12|pem|key|env|log|cer)(-|$)|^(hosts\.yml|auth\.json|\.env)$' -or ($_.Attributes -band [IO.FileAttributes]::ReparsePoint)})
+$bad=@($files | Where-Object {$_.Name -match '(?i)\.(db|sqlite|pfx|p12|pem|key|env|log|cer)(-|$)|^(todoist\.project\.json|hosts\.yml|auth\.json|\.env)$' -or ($_.Attributes -band [IO.FileAttributes]::ReparsePoint)})
 if($bad.Count) {throw 'Unexpected personal files or links in publish output.'}
 foreach($name in 'EdgeNotificationHub.exe','EdgeNotificationHub.dll','THIRD-PARTY-NOTICES.md','tools\gh.exe'){
  if(!(Test-Path -LiteralPath (Join-Path $src $name) -PathType Leaf)){throw "Missing publish file: $name"}
@@ -49,6 +49,7 @@ try{
   $path=if($rel -like 'licenses/*' -or $rel -eq 'THIRD-PARTY-NOTICES.md'){'文档与许可/'+$rel}else{'App/'+$rel}
   Add-FileEntry $zip $f.FullName $path
  }
+ Add-FileEntry $zip (Join-Path $root 'todoist.project.example.json') 'todoist.project.example.json'
  foreach($name in 'README.md','ACCEPTANCE.md'){Add-FileEntry $zip (Join-Path $root $name) ('文档与许可/'+$name)}
 }finally{$zip.Dispose()}
 Get-FileHash -LiteralPath $target

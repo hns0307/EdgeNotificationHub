@@ -23,7 +23,7 @@ try {
     $count = 0
     foreach ($entry in $zip.Entries) {
         $name = [Uri]::UnescapeDataString($entry.FullName)
-        if ($name -match '(^/|\\|\.\.|:|\.db($|-)|\.pfx$|\.p12$|\.key$)') { throw "Unexpected entry $name" }
+        if ($name -match '(^/|\\|\.\.|:|todoist\.project\.json$|\.db($|-)|\.pfx$|\.p12$|\.key$)') { throw "Unexpected entry $name" }
         if ($name -in @('AppxManifest.xml','AppxBlockMap.xml','[Content_Types].xml','Assets/Icon.png','Assets/Tile.png','Assets/Store.png')) { continue }
         $stream = $entry.Open()
         try { $hash = (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash } finally { $stream.Dispose() }
