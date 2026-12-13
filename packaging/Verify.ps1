@@ -1,7 +1,9 @@
+param([string]$OutputRoot)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$portable = Join-Path $root 'artifacts\win-x64'
-$file = Join-Path $root 'artifacts\EdgeNotificationHub-0.5.2-x64-unsigned.msix'
+if (!$OutputRoot) { $OutputRoot = Join-Path $root 'artifacts' }
+$portable = Join-Path $OutputRoot 'win-x64'
+$file = Join-Path $OutputRoot 'EdgeNotificationHub-0.5.2-x64-unsigned.msix'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip = [IO.Compression.ZipFile]::OpenRead($file)
 try {

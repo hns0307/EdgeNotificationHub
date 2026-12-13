@@ -1,8 +1,10 @@
-param([string]$OutputZip)
+param([string]$OutputZip, [string]$OutputRoot, [switch]$Baseline)
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
-$src=(Resolve-Path -LiteralPath (Join-Path $root 'artifacts\win-x64')).Path
-if (!$OutputZip) {$OutputZip=Join-Path $root 'artifacts\EdgeNotificationHub-0.5.2-win-x64-simple.zip'}
+if(!$OutputRoot){$OutputRoot=Join-Path $root 'artifacts'}
+$src=(Resolve-Path -LiteralPath (Join-Path $OutputRoot 'win-x64')).Path
+$level=if($Baseline){[IO.Compression.CompressionLevel]::Optimal}else{[IO.Compression.CompressionLevel]::SmallestSize}
+if (!$OutputZip) {$OutputZip=Join-Path $OutputRoot 'EdgeNotificationHub-0.5.2-win-x64-simple.zip'}
 $target=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputZip)
 if ([IO.Path]::GetExtension($target) -ne '.zip' -or (Test-Path -LiteralPath $target)) {throw 'Choose a new ZIP output path.'}
 $files=@(Get-ChildItem -LiteralPath $src -Recurse -Force -File)
@@ -37,7 +39,7 @@ function Write-TextEntry($zip,$name,$value,$encoding){
  try {$w.Write(($value -replace '\r?\n',"`r`n")+"`r`n")} finally {$w.Dispose()}
 }
 function Add-FileEntry($zip,$file,$name){
- [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$file,$name,[IO.Compression.CompressionLevel]::Optimal)|Out-Null
+ [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$file,$name,$level)|Out-Null
 }
 $zip=[IO.Compression.ZipFile]::Open($target,[IO.Compression.ZipArchiveMode]::Create,[Text.Encoding]::UTF8)
 try{
@@ -45,7 +47,7 @@ try{
  Write-TextEntry $zip '使用说明.txt' $guide ([Text.UTF8Encoding]::new($true))
  foreach($f in $files){
   $rel=[IO.Path]::GetRelativePath($src,$f.FullName).Replace('\','/')
-  if($f.Extension -eq '.pdb'){continue}
+  if($f.Extension -eq '.pdb' -or (!$Baseline -and $rel -eq 'todoist.project.example.json')){continue}
   $path=if($rel -like 'licenses/*' -or $rel -eq 'THIRD-PARTY-NOTICES.md'){'文档与许可/'+$rel}else{'App/'+$rel}
   Add-FileEntry $zip $f.FullName $path
  }
