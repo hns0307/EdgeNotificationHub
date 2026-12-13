@@ -53,6 +53,12 @@ internal static partial class Program
             GitHubMatch.ForToast("mail", "Outlook", "[team/main] Update (#3)") == "team/main#3",
             "keep forwarded chat links, accept explicit mail and browser references");
 
+        Require(GitHubMatch.ForToast("browser", "Microsoft Edge", "Slack · Alice: see " + link) is null &&
+            GitHubMatch.ForToast("mail", "Outlook", "[team/main] Revert “Test update (#12)” (#34)") is null &&
+            GitHubMatch.ForToast("mail", "Outlook", "[team/main] Revert #12 (#34)") is null &&
+            GitHubMatch.ForToast("browser", "Chrome", "github.com · team/main#8") == "team/main#8",
+            "preserve chat forwards and ambiguous subjects, merge explicit GitHub origin");
+
         var path = Path.Combine(AppContext.BaseDirectory, $"github-{Guid.NewGuid():N}.db");
         try
         {
@@ -100,8 +106,18 @@ internal static partial class Program
             await gh.RefreshAsync(true, default);
             gh.Stop();
             Require(gh.Groups.Length == 0 && alerts.Badge == "通知 4", "stop restores Windows");
+            win.Items = [
+                new("browser", "Microsoft Edge", 1, clock.Now, "Slack · Alice: see " + link),
+                new("mail", "Outlook", 2, clock.Now, "[team/main] Revert (#3) (#34)"),
+                new("github", "GitHub", 3, clock.Now, link)
+            ];
+            await alerts.TickAsync();
+            alerts.SetGitHubThreads(inbox.Threads);
+            Require(alerts.Badge == "通知 2" && alerts.Rows.All(r => r.Name != "GitHub"),
+                "dedup only the actual GitHub notification");
+            alerts.SetGitHubThreads([]);
             gh.Preview();
-            Require(gh.Demo && gh.Groups.Length == 2 && alerts.Badge == "通知 4", "demo stays separate");
+            Require(gh.Demo && gh.Groups.Length == 2 && alerts.Badge == "通知 3", "demo stays separate");
         }
         finally { if (File.Exists(path)) File.Delete(path); }
         Console.WriteLine("PASS GitHub GET, filtering, pagination, grouping, safe issue/PR links, Windows dedup both orders and no task creation");
