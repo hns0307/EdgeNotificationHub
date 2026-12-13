@@ -355,13 +355,13 @@ internal static partial class Program
                 Require(trigger.Contains(beginning) && trigger.Contains(ending) && !trigger.Contains(before) && !trigger.Contains(after),
                     $"{display.Id} {edge}: both ends trigger, adjacent exterior does not");
                 Require((DockGeometry.IsSide(edge) ? trigger.Width : trigger.Height) == display.Pixels(6), $"{display.Id} {edge}: trigger DPI");
-                Require((DockGeometry.IsSide(edge) ? strip.Height : strip.Width) == display.Pixels(64), $"{display.Id} {edge}: compact indicator length");
+                Require((DockGeometry.IsSide(edge) ? strip.Height : strip.Width) == display.Pixels(16), $"{display.Id} {edge}: compact indicator length");
                 Require(Contains(work, panel) && Contains(panel, strip), $"{display.Id} {edge}: containment");
                 Require(DockGeometry.IsSide(edge)
                     ? panel.Width == display.Pixels(320) && panel.Height == display.Pixels(592)
                     : panel.Width == display.Pixels(780) && panel.Height == display.Pixels(258),
                     $"{display.Id} {edge}: compact expanded size");
-                Require((DockGeometry.IsSide(edge) ? strip.Width : strip.Height) == display.Pixels(3), $"{display.Id} {edge}: indicator DPI");
+                Require((DockGeometry.IsSide(edge) ? strip.Width : strip.Height) == display.Pixels(2), $"{display.Id} {edge}: indicator DPI");
                 Require(edge switch
                 {
                     DockEdge.Left => strip.Left == work.Left,

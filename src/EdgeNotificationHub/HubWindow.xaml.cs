@@ -1083,8 +1083,8 @@ internal sealed class EdgeStrip : Window
         ShowActivated = false;
         ShowInTaskbar = false;
         SetResourceReference(BackgroundProperty, "Accent");
-        Width = 8;
-        Height = 116;
+        Width = 2;
+        Height = 16;
         handle = new WindowInteropHelper(this).EnsureHandle();
         HwndSource.FromHwnd(handle).AddHook(MouseActivation);
     }
