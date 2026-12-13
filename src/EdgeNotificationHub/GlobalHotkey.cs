@@ -45,6 +45,10 @@ internal readonly record struct HotkeySpec(uint Modifiers, uint Key)
         return true;
     }
 
+    internal string ModifierPrefix => ((Modifiers & Ctrl) != 0 ? "Ctrl+" : "") +
+        ((Modifiers & Alt) != 0 ? "Alt+" : "") + ((Modifiers & Shift) != 0 ? "Shift+" : "") +
+        ((Modifiers & Win) != 0 ? "Win+" : "");
+
     public override string ToString()
     {
         string keyName = Key switch
@@ -55,9 +59,7 @@ internal readonly record struct HotkeySpec(uint Modifiers, uint Key)
             >= 0x70 and <= 0x87 => $"F{Key - 0x6F}",
             _ => ((char)Key).ToString()
         };
-        return ((Modifiers & Ctrl) != 0 ? "Ctrl+" : "") +
-            ((Modifiers & Alt) != 0 ? "Alt+" : "") +
-            ((Modifiers & Shift) != 0 ? "Shift+" : "") + ((Modifiers & Win) != 0 ? "Win+" : "") + keyName;
+        return ModifierPrefix + keyName;
     }
 }
 

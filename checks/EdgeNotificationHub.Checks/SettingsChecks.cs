@@ -29,6 +29,39 @@ internal static partial class Program
                 var button = Find<Button>(settings, b => b.Content as string == label);
                 Require(button is { IsVisible: true } && button.ActualWidth <= settings.ViewportWidth, "accessible setting " + label);
             }
+            var input = (TextBox)hub.FindName("HotkeyInput");
+            var original = board.Document.Hotkey;
+            board.HotkeyText = "F14";
+            Click(Find<Button>(settings, b => b.Content as string == "恢复默认")!);
+            Require(board.HotkeyText == HotkeySpec.Default.ToString() && board.Document.Hotkey == original, "default is a draft");
+            board.HotkeyText = "F15";
+            Click(Find<Button>(settings, b => b.Content as string == "取消")!);
+            Require(input.Text == original.ToString() && !input.IsReadOnly, "cancel restores binding");
+            Require(Find<Button>(settings, b => b.Content as string == "录入快捷键") is not null, "capture entry");
+            var capture = Find<Button>(settings, b => b.Content as string == "录入快捷键")!;
+            if (hub.Activate())
+            {
+                void Press(System.Windows.Input.Key key)
+                {
+                    var press = new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice,
+                        PresentationSource.FromVisual(hub)!, Environment.TickCount, key)
+                        { RoutedEvent = System.Windows.Input.Keyboard.PreviewKeyDownEvent };
+                    input.RaiseEvent(press);
+                }
+                Click(capture);
+                Require(input.IsKeyboardFocused && input.IsReadOnly, "record only in focused editor");
+                Press(System.Windows.Input.Key.Escape);
+                Require(!input.IsReadOnly && input.Text == original.ToString() && board.SettingsOpen, "Esc cancels only recording");
+                Click(capture);
+                capture.Focus();
+                Require(!input.IsReadOnly, "blur ends recording");
+                Click(capture);
+                Press(System.Windows.Input.Key.F14);
+                Require(!input.IsReadOnly && input.Text.EndsWith("F14") && board.Document.Hotkey == original, "capture without saving");
+                Click(Find<Button>(settings, b => b.Content as string == "取消")!);
+                Console.WriteLine("PASS WPF focus, synthetic F14, Esc and blur");
+            }
+            else Console.WriteLine("SKIP focus-dependent capture: test window not activated");
             settings.ScrollToBottom();
             hub.UpdateLayout();
             Require(settings.VerticalOffset > 0, "settings can scroll");

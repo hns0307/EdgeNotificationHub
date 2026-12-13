@@ -966,11 +966,14 @@
                             <StackPanel>
                                 <WrapPanel>
                                     <TextBox x:Name="HotkeyInput" Width="168" Text="{Binding HotkeyText, UpdateSourceTrigger=PropertyChanged}" MaxLength="32"
-                                             AutomationProperties.Name="全局快捷键组合" KeyDown="HotkeyEditorKeyDown" Margin="0,0,8,5" />
+                                             AutomationProperties.Name="全局快捷键组合" KeyDown="HotkeyEditorKeyDown"
+                                             LostKeyboardFocus="HotkeyLostFocus" InputMethod.IsInputMethodEnabled="False" Margin="0,0,8,5" />
                                     <Button Content="保存快捷键" Click="SaveHotkeyClick" Margin="0,0,0,5" />
                                 </WrapPanel>
                                 <WrapPanel Margin="0,0,0,4">
-                                    <Button Content="录制按键" Click="RecordHotkeyClick" Margin="0,0,8,0" />
+                                    <Button Content="录入快捷键" Click="RecordHotkeyClick" Margin="0,0,6,5" />
+                                    <Button Content="取消" Click="CancelHotkeyClick" Margin="0,0,6,5" />
+                                    <Button Content="恢复默认" Click="DefaultHotkeyClick" Margin="0,0,6,5" />
                                     <CheckBox Content="松开时触发" IsChecked="{Binding HotkeyOnRelease}"
                                               Foreground="{DynamicResource Ink}" VerticalAlignment="Center" />
                                 </WrapPanel>

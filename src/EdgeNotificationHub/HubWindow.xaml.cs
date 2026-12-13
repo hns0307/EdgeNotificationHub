@@ -75,6 +75,7 @@ public partial class HubWindow : Window
     {
         this.board = board;
         InitializeComponent();
+        Deactivated += (_, _) => FinishRecording(null);
         Binding.AddTargetUpdatedHandler(this, CardUpdated);
         CreateResizeGrips();
         DockVisual.RenderTransform = slideOffset;
@@ -132,14 +133,18 @@ public partial class HubWindow : Window
     {
         if (message == NativeWindow.WmHotkey && hotkey?.Matches(wParam) == true)
         {
-            if (activeHotkeyTrigger == HotkeyTrigger.Press && !recordingHotkey)
+            // RegisterHotKey may swallow the keydown even when the editor has focus.
+            if (recordingHotkey && HotkeyInput.IsKeyboardFocused && hotkey.Current is { } held)
+                FinishRecording(held);
+            else if (activeHotkeyTrigger == HotkeyTrigger.Press && !recordingHotkey)
                 DispatchHotkey();
             handled = true;
         }
         else if (message == RawShortcutInput.InputMessage && rawShortcut is { Enabled: true } &&
                  hotkey?.Current is { } configured && activeHotkeyTrigger == HotkeyTrigger.Release)
         {
-            if (rawShortcut.Process(lParam, configured) && !recordingHotkey) DispatchHotkey();
+            if (recordingHotkey) rawShortcut.Reset();
+            else if (rawShortcut.Process(lParam, configured)) DispatchHotkey();
             // Leave WM_INPUT unhandled so Windows can release the raw input packet.
         }
         else if (message == RawShortcutInput.DeviceChangeMessage)
@@ -476,7 +481,7 @@ public partial class HubWindow : Window
 
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
-        if (recordingHotkey)
+        if (recordingHotkey && HotkeyInput.IsKeyboardFocused)
         {
             RecordHotkeyKey(e);
             return;
@@ -611,38 +616,67 @@ public partial class HubWindow : Window
 
     private void SaveHotkeyClick(object sender, RoutedEventArgs e) => SaveHotkey();
 
+    private string beforeRecording = "";
+
     private void RecordHotkeyClick(object sender, RoutedEventArgs e)
     {
+        if (!HotkeyInput.Focus()) return;
+        beforeRecording = board.HotkeyText;
         recordingHotkey = true;
-        HotkeyInput.Focus();
-        board.HotkeyStatus = "请按下快捷键，Esc 取消；没有反应的 Fn 不可录制。";
+        HotkeyInput.IsReadOnly = true;
+        rawShortcut?.Reset();
+        board.HotkeyText = "请按键…";
+        board.HotkeyStatus = "按下组合键或功能键，Esc 取消。无法识别的 Fn 不会录入。";
+    }
+
+    private void HotkeyLostFocus(object sender, KeyboardFocusChangedEventArgs e) => FinishRecording(null);
+
+    private void FinishRecording(HotkeySpec? choice)
+    {
+        if (!recordingHotkey) return;
+        recordingHotkey = false;
+        HotkeyInput.IsReadOnly = false;
+        rawShortcut?.Reset();
+        board.HotkeyText = choice?.ToString() ?? beforeRecording;
+        board.HotkeyStatus = choice is null ? "已取消录入，原绑定不变。" : $"已录入 {choice}，请保存后生效。";
+    }
+
+    private void CancelHotkeyClick(object sender, RoutedEventArgs e)
+    {
+        FinishRecording(null);
+        board.HotkeyText = board.Document.Hotkey.ToString();
+        board.HotkeyOnRelease = board.Document.HotkeyTrigger == HotkeyTrigger.Release;
+        board.HotkeyStatus = hotkey?.Current is { } active ? HotkeyStatus(active, activeHotkeyTrigger) : "已取消，当前没有可用绑定。";
+    }
+
+    private void DefaultHotkeyClick(object sender, RoutedEventArgs e)
+    {
+        FinishRecording(null);
+        board.HotkeyText = HotkeySpec.Default.ToString();
+        board.HotkeyStatus = "已填入默认组合，触发方式不变。请保存后生效。";
     }
 
     private void RecordHotkeyKey(KeyEventArgs e)
     {
         e.Handled = true;
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
-        if (key == Key.Escape)
-        {
-            recordingHotkey = false;
-            board.HotkeyStatus = hotkey?.Current is { } active ? HotkeyStatus(active, activeHotkeyTrigger) : "已取消录制";
-            return;
-        }
-        if (key is Key.LeftAlt or Key.RightAlt or Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin)
-            return;
+        if (key == Key.Escape) { FinishRecording(null); return; }
         if (e.IsRepeat) return;
         var mods = Keyboard.Modifiers;
         uint mask = (mods.HasFlag(ModifierKeys.Alt) ? HotkeySpec.Alt : 0) | (mods.HasFlag(ModifierKeys.Control) ? HotkeySpec.Ctrl : 0) |
             (mods.HasFlag(ModifierKeys.Shift) ? HotkeySpec.Shift : 0) | (mods.HasFlag(ModifierKeys.Windows) ? HotkeySpec.Win : 0);
+        if (key is Key.LeftAlt or Key.RightAlt or Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin)
+        {
+            board.HotkeyText = new HotkeySpec(mask, 0).ModifierPrefix + "…";
+            return;
+        }
         var choice = new HotkeySpec(mask, (uint)KeyInterop.VirtualKeyFromKey(key));
         if (!HotkeySpec.TryParse(choice.ToString(), out var resolved) || resolved != choice)
         {
             board.HotkeyStatus = "此键不能用作全局快捷键。请换组合，或按 Esc 取消。";
             return;
         }
-        board.HotkeyText = choice.ToString();
-        recordingHotkey = false;
-        board.HotkeyStatus = $"已录制 {choice}，请选择触发方式并保存。";
+        FinishRecording(choice);
     }
 
     private void HotkeyEditorKeyDown(object sender, KeyEventArgs e)
@@ -655,7 +689,7 @@ public partial class HubWindow : Window
 
     private void SaveHotkey()
     {
-        recordingHotkey = false;
+        FinishRecording(null);
         if (!HotkeySpec.TryParse(board.HotkeyText, out var next))
         {
             board.HotkeyStatus = board.HotkeyText.Trim().Equals("Fn", StringComparison.OrdinalIgnoreCase)
@@ -855,7 +889,7 @@ public partial class HubWindow : Window
             boardReturn = new(anchor, row, row?.HorizontalOffset ?? 0, BoardScroll.HorizontalOffset, BoardScroll.VerticalOffset);
         }
         board.SettingsOpen = page == PanelPage.Settings;
-        if (!board.SettingsOpen) recordingHotkey = false;
+        if (!board.SettingsOpen) FinishRecording(null);
         pointerLeftAt = null;
         board.Notifications.Open = page == PanelPage.Notifications;
         board.GitHub.Open = page == PanelPage.GitHub;
