@@ -134,6 +134,24 @@ internal static partial class Program
             await refresh;
             Require(!center.Enabled && center.Rows.Count == 0, "late result after stop discarded");
 
+            reader.Override = null;
+            reader.Items = [];
+            string marker = "";
+            center.SendProbe(value => marker = value);
+            Require(marker == "", "probe requires enabled listener");
+            await center.EnableAsync();
+            center.SendProbe(value => marker = value);
+            Require(marker.Length > 0 && !center.CanProbe, "manual test started");
+            reader.Items = [first with { Preview = marker }];
+            await center.TickAsync();
+            Require(center.CanProbe && center.ProbeStatus.Contains("已从通知中心读回"), "test round trip");
+            center.SendProbe(_ => { });
+            clock.Now = clock.Now.AddSeconds(26);
+            await center.TickAsync();
+            Require(center.CanProbe && center.ProbeStatus.Contains("未收到"), "timeout on identical snapshot");
+            center.Stop();
+            Require(!center.CanProbe && center.ProbeStatus == "", "clear probe on stop");
+
             var demo = new BoardViewModel(store.Read(), store, DemoCards.All, null, clock);
             await demo.Notifications.EnableAsync();
             Require(!demo.Notifications.Enabled && Active(demo).Length == 2 && Active(demo).All(c => c.IsDemo),

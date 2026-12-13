@@ -399,8 +399,13 @@
                             <TextBlock Text="{Binding Explanation}" Style="{StaticResource StatusText}" />
                             <TextBlock Text="已读仅本次有效。静音和关闭仅影响 Hub，始终保留系统通知。"
                                        Style="{StaticResource StatusText}" Margin="0,3,0,6" />
-                            <Button Content="{Binding ToggleLabel}" Click="ToggleListener" HorizontalAlignment="Left"
-                                    Visibility="{Binding Packaged, Converter={StaticResource VisibleIf}}" Margin="0,0,0,6" />
+                            <StackPanel Visibility="{Binding Packaged, Converter={StaticResource VisibleIf}}">
+                                <WrapPanel>
+                                    <Button Content="{Binding ToggleLabel}" Click="ToggleListener" Margin="0,0,6,6" />
+                                    <Button Content="发送测试通知" Click="SendProbe" Margin="0,0,0,6" IsEnabled="{Binding CanProbe}" />
+                                </WrapPanel>
+                                <TextBlock Text="{Binding ProbeStatus}" TextWrapping="Wrap" Style="{StaticResource StatusText}" />
+                            </StackPanel>
                             <TextBlock Text="{Binding Status}" Foreground="{DynamicResource Accent}" Margin="0,0,0,6" />
                             <ItemsControl ItemsSource="{Binding Rows}">
                                 <ItemsControl.ItemTemplate>

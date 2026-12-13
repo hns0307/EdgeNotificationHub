@@ -994,6 +994,9 @@ public partial class HubWindow : Window
 
     private void NotificationClick(object sender, RoutedEventArgs e) => TogglePage(PanelPage.Notifications, sender);
 
+    private void SendProbe(object sender, RoutedEventArgs e) =>
+        board.Notifications.SendProbe(WindowsToastReader.SendProbe);
+
     private async void ToggleListener(object sender, RoutedEventArgs e)
     {
         if (board.Notifications.Enabled)

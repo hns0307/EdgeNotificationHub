@@ -45,6 +45,30 @@ internal sealed partial class NotificationCenter : ObservableObject
     [ObservableProperty] private string badge = "通知";
     [ObservableProperty] private IReadOnlyList<AppRow> rows = [];
     [ObservableProperty] private bool open;
+    [ObservableProperty] private bool canProbe;
+    [ObservableProperty] private string probeStatus = "";
+    private string? pendingProbe;
+    private DateTimeOffset probeDeadline;
+
+    internal void SendProbe(Action<string> send)
+    {
+        if (!CanProbe || !Enabled || Busy) return;
+        try
+        {
+            if (!CheckAccess()) return;
+            var marker = "Hub-" + Guid.NewGuid().ToString("N")[..12];
+            send(marker);
+            pendingProbe = marker;
+            probeDeadline = clock.GetUtcNow().AddSeconds(25);
+            ProbeStatus = $"等待通知中心回传 {marker}…";
+            CanProbe = false;
+        }
+        catch (Exception)
+        {
+            ProbeStatus = "无法发送，请检查 Windows 是否允许 Hub 显示通知。";
+        }
+    }
+
     internal bool Enabled { get; private set; }
     internal bool Busy { get; private set; }
 
@@ -127,6 +151,17 @@ internal sealed partial class NotificationCenter : ObservableObject
         var next = snapshot.Where(t => !string.IsNullOrWhiteSpace(t.AppId))
             .OrderByDescending(t => t.Created).ThenBy(t => t.AppId, StringComparer.Ordinal).ThenBy(t => t.Id)
             .DistinctBy(t => (t.AppId, t.Id)).ToArray();
+        if (initial) CanProbe = true;
+        if (pendingProbe is { } probe)
+        {
+            bool received = next.Any(t => t.Preview.Contains(probe, StringComparison.Ordinal));
+            if (received || clock.GetUtcNow() >= probeDeadline)
+            {
+                ProbeStatus = received ? $"已从通知中心读回 {probe}" : "未收到测试通知，请检查系统通知设置。";
+                pendingProbe = null;
+                CanProbe = true;
+            }
+        }
         if (!initial && items.SequenceEqual(next) && CurrentRules.All(p => p.Value.Until is null || p.Value.Until > clock.GetUtcNow()))
             return;
         items = next;
@@ -156,6 +191,9 @@ internal sealed partial class NotificationCenter : ObservableObject
     internal void Stop(string reason = "监听已关闭")
     {
         Enabled = false;
+        CanProbe = false;
+        pendingProbe = null;
+        ProbeStatus = "";
         ToggleLabel = "开启只读监听";
         Status = reason;
         items = [];

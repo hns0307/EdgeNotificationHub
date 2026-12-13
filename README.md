@@ -1,6 +1,6 @@
 # Edge Notification Hub
 
-Windows 11 x64 的独立 WPF 贴边面板。便携版和 MSIX 版均可查看本机系统状态、Codex 剩余额度和 GitHub 通知。Windows 通知在便携版使用演示数据，在 MSIX 版需手动开启并授权。待办仍为演示。
+Windows 11 x64 的独立 WPF 贴边面板。便携版和 MSIX 版均可查看本机系统状态、Codex 剩余额度和 GitHub 通知。Windows 通知在便携版使用演示数据，在 MSIX 版需手动开启并授权。项目待办可按下文配置 Todoist。
 
 ## 启动
 
@@ -75,7 +75,7 @@ dotnet publish .\src\EdgeNotificationHub -c Release -r win-x64 --self-contained 
 ## 通知试用
 
 - **直接试用**。在便携 EXE 右上角点「通知演示」，初始有 QQ 两条、日历一条。可设为已读、静音 1 小时或持续关闭。在同一页点「恢复显示」可立即撤销规则。点「返回卡片」或按 Esc 返回。便携入口不会请求通知权限。
-- **MSIX 构件**。`artifacts\EdgeNotificationHub-0.5.0-x64-unsigned.msix` 未签名，不能直接作为受信任安装包试用。待具备与清单发布者匹配的受信任签名、获准安装并有无私人数据的隔离 Windows 11 环境后，再按下方步骤验收。无需改动日常使用的电脑。
+- **MSIX 构件**。`artifacts\EdgeNotificationHub-0.5.0-x64-unsigned.msix` 未签名，不能直接作为受信任安装包试用。本地测试可在构建后运行 `./packaging/Sign-LocalTest.ps1` 生成单独的签名副本。脚本不自动授信或安装。见 [签名安装与自检](docs/windows-notification-test.md)。
 
 1. 从开始菜单启动已签名安装的 Edge Notification Hub。打开「通知」应显示「监听已关闭」。只有点击「开启只读监听」才请求 Windows 授权。拒绝或关闭提示后应停止读取，不自动重试。
 2. 在隔离测试账户允许访问，由两个测试应用各发送带唯一测试编号的合成 Toast，等待约 5 秒。检查来源、消息、计数及连续刷新无重复。系统通知中心清除一条测试消息后，Hub 应同步减少。
@@ -125,7 +125,7 @@ $env:NUGET_PACKAGES = Join-Path (Get-Location) '.nuget'
 | 接入项 | 后续实现边界 |
 | --- | --- |
 | Todoist 与 Dot | Hub 和项目级 Codex Skill 共用 Todoist 项目与任务 ID，并关联稳定的仓库和 Issue ID。Hub 按游标增量同步，Skill 定义操作方式。Dot 待验包括关机后读取云端截止项、改期或完成抑制过时提醒、同一截止时间去重。 |
-| Windows 通知 | 待验证签名安装与真实 Toast 链路。有可靠来源字段后再开放更细分类。 |
+| Windows 通知 | 本地签名安装与启动已验证。真实 Toast、撤权及多来源仍需单独验收。有可靠来源字段后再开放更细分类。 |
 | 额度 | Codex App Server 已接入。Dot 独立日额度待有真实来源后验证。 |
 | GitHub | 已接入只读通知。待有账号授权与签名安装环境后联测真实 Windows 通知。 |
 | 系统 | 内置只读视图已接入。Argus 和 OpenTaskbar 仍为可选的后续入口。 |
