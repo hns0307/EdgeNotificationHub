@@ -915,7 +915,11 @@ public partial class HubWindow : Window
         }
         board.SettingsOpen = page == PanelPage.Settings;
         if (board.SettingsOpen) _ = RefreshLoginAsync();
-        if (!board.SettingsOpen) FinishRecording(null);
+        if (!board.SettingsOpen)
+        {
+            NotificationDiagnostics.IsExpanded = false;
+            FinishRecording(null);
+        }
         pointerLeftAt = null;
         board.Notifications.Open = page == PanelPage.Notifications;
         board.GitHub.Open = page == PanelPage.GitHub;
@@ -1075,6 +1079,27 @@ public partial class HubWindow : Window
     {
         board.Monitor.Paused = !board.Monitor.Paused;
         if (!board.Monitor.Paused) RefreshSystem();
+    }
+
+    private void DismissNotificationGuide(object sender, RoutedEventArgs e) => board.Notifications.DismissGuide();
+
+    private void OpenNotificationSettings(object sender, RoutedEventArgs e)
+    {
+        ShowPage(PanelPage.Settings, sender as FrameworkElement);
+        NotificationOptions.IsExpanded = true;
+        Dispatcher.BeginInvoke(() => NotificationOptions.BringIntoView(new Rect(0, 0, 1, 25)), DispatcherPriority.Loaded);
+    }
+
+    private void OpenSystemNotifications(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:notifications") { UseShellExecute = true });
+        }
+        catch (Exception)
+        {
+            board.Notifications.Status = "请在 Windows 设置 → 系统 → 通知中调整。";
+        }
     }
 
     private void ReadToast(object sender, RoutedEventArgs e)

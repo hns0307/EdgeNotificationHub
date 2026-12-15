@@ -751,21 +751,19 @@
                         <Button DockPanel.Dock="Right" Content="GitHub" Click="GitHubClick" Padding="5,3" FontSize="12" Margin="4,0,5,0" />
                         <TextBlock Text="{Binding Heading}" FontWeight="SemiBold" FontSize="15" VerticalAlignment="Center" />
                     </DockPanel>
-                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <ScrollViewer x:Name="NotificationScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                         <StackPanel Margin="0,0,4,0">
-                            <TextBlock Text="{Binding Explanation}" Style="{StaticResource StatusText}" />
-                            <TextBlock Text="点击消息仅在本次 Hub 中标为已读。Windows 不提供已读同步。静音和关闭不移除系统通知。"
-                                       Style="{StaticResource StatusText}" Margin="0,3,0,6" />
-                            <StackPanel Visibility="{Binding Packaged, Converter={StaticResource VisibleIf}}">
-                                <WrapPanel>
-                                    <Button Style="{StaticResource PrimaryButton}" Content="{Binding ToggleLabel}" Click="ToggleListener" Margin="0,0,6,6" />
-                                    <Button Content="发送测试通知" Click="SendProbe" Margin="0,0,0,6" IsEnabled="{Binding CanProbe}" />
-                                </WrapPanel>
-                                <CheckBox Content="允许从 Windows 移除单条通知（本次监听）" IsChecked="{Binding AllowRemoval}" IsEnabled="{Binding Enabled}" Margin="0,3,0,6" />
-                                <TextBlock Text="{Binding RemovalStatus}" TextWrapping="Wrap" Style="{StaticResource StatusText}" />
-                                <TextBlock Text="{Binding ProbeStatus}" TextWrapping="Wrap" Style="{StaticResource StatusText}" />
-                            </StackPanel>
-                            <TextBlock Text="{Binding Status}" Foreground="{DynamicResource Accent}" Margin="0,0,0,6" />
+                            <Border Style="{StaticResource Pane}" Visibility="{Binding ShowGuide, Converter={StaticResource VisibleIf}}">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Guide}" TextWrapping="Wrap" />
+                                    <Button Content="知道了" HorizontalAlignment="Left" Click="DismissNotificationGuide" Margin="0,6,0,0" />
+                                </StackPanel>
+                            </Border>
+                            <WrapPanel Margin="0,0,0,5">
+                                <Button Content="通知设置 ›" Click="OpenNotificationSettings" Style="{StaticResource QuietButton}" />
+                                <TextBlock Text="{Binding Status}" Foreground="{DynamicResource Accent}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                            </WrapPanel>
+                            <TextBlock Text="{Binding RemovalStatus}" TextWrapping="Wrap" Style="{StaticResource StatusText}" />
                             <ItemsControl ItemsSource="{Binding Rows}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
@@ -1389,6 +1387,28 @@
                         </GroupBox>
                         <GroupBox Header="通知与集成" Tag="{StaticResource BellIcon}">
                             <StackPanel>
+                                <Expander x:Name="NotificationOptions" Header="Windows 通知" DataContext="{Binding Notifications}" Foreground="{DynamicResource Ink}" Margin="0,4,0,6">
+                                    <StackPanel Margin="0,6,0,0">
+                                        <TextBlock Text="{Binding Explanation}" Style="{StaticResource StatusText}" TextWrapping="Wrap" />
+                                        <TextBlock Text="仅 Hub 已读 · 静音和关闭仅在 Hub 生效。系统横幅与提示音请在 Windows 设置中调整。" TextWrapping="Wrap" Margin="0,5" />
+                                        <Button Content="打开 Windows 通知设置 ↗" HorizontalAlignment="Left" Click="OpenSystemNotifications" />
+                                        <StackPanel Visibility="{Binding Packaged, Converter={StaticResource VisibleIf}}">
+                                            <Button Content="{Binding ToggleLabel}" HorizontalAlignment="Left" Click="ToggleListener" Margin="0,6" />
+                                            <CheckBox IsChecked="{Binding AllowRemoval}" IsEnabled="{Binding Enabled}">
+                                                <TextBlock Text="本次监听允许单条移除" TextWrapping="Wrap" />
+                                            </CheckBox>
+                                            <Expander Header="测试与诊断" Foreground="{DynamicResource Ink}" Margin="0,8,0,0" x:Name="NotificationDiagnostics">
+                                                <StackPanel>
+                                                    <Button Content="发送测试通知" Click="SendProbe" IsEnabled="{Binding CanProbe}" HorizontalAlignment="Left" />
+                                                    <TextBlock Text="{Binding ProbeStatus}" TextWrapping="Wrap" Style="{StaticResource StatusText}" />
+                                                </StackPanel>
+                                            </Expander>
+                                        </StackPanel>
+                                        <Expander Header="使用说明" Foreground="{DynamicResource Ink}" Margin="0,6,0,0">
+                                            <TextBlock Text="{Binding Guide}" TextWrapping="Wrap" />
+                                        </Expander>
+                                    </StackPanel>
+                                </Expander>
                                 <Button Content="通知与静音规则  ›" Style="{StaticResource QuietButton}" HorizontalAlignment="Left" Click="NotificationClick" Margin="-7,3,0,0" />
                                 <TextBlock Text="{Binding Notifications.Status}" Style="{StaticResource StatusText}" TextWrapping="Wrap" />
                                 <Button Content="GitHub  ›" Style="{StaticResource QuietButton}" HorizontalAlignment="Left" Click="GitHubClick" Margin="-7,3,0,0" />

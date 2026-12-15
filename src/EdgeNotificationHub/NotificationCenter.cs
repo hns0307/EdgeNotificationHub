@@ -39,6 +39,17 @@ internal sealed partial class NotificationCenter : ObservableObject
     private IEnumerable<KeyValuePair<string, NotificationRule>> CurrentRules =>
         rules.Where(pair => pair.Key.StartsWith(Prefix, StringComparison.Ordinal));
 
+    public bool ShowGuide => !board.Document.NotificationGuideDismissed;
+    public string Guide => (Demo ? "当前为演示。签名版授权后可读取各应用的通知。" : "授权后可读取各应用的通知。") +
+        "已读、静音只影响 Hub。仅单独确认移除才会删除系统通知。监听与测试位于「设置 → 通知与集成 → Windows 通知」。";
+
+    internal void DismissGuide()
+    {
+        board.Document.NotificationGuideDismissed = true;
+        board.Save();
+        OnPropertyChanged(nameof(ShowGuide));
+    }
+
     public bool Demo => reader is null;
     public bool Packaged => !Demo;
     public string Heading => Demo ? "通知 · 演示数据" : "Windows 通知";
@@ -320,7 +331,7 @@ internal sealed partial class NotificationCenter : ObservableObject
         }
         foreach (var (key, rule) in CurrentRules)
         {
-            string status = rule.Until is { } until ? $"静音至 {until.ToLocalTime():MM-dd HH:mm}" : "已持续关闭";
+            string status = rule.Until is { } until ? $"仅 Hub 静音至 {until.ToLocalTime():MM-dd HH:mm}" : "仅 Hub 已关闭";
             sources.Add(new(key, rule.Name, status, false, false, []));
         }
 

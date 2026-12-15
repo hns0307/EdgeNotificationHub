@@ -58,6 +58,12 @@ internal static partial class Program
             NotificationCenter StartCenter() => new BoardViewModel(store.Read(), store, DemoCards.All, reader).Notifications;
             var center = StartCenter();
             await center.EnableAsync();
+            Require(center.ShowGuide && !center.AllowRemoval, "first use notice");
+            int requests = reader.Requests;
+            center.DismissGuide();
+            var reopened = StartCenter();
+            Require(!reopened.ShowGuide && reader.Requests == requests && store.Read().ResumeNotifications == true &&
+                !reopened.AllowRemoval, "guide dismissal persists without changing permission or listener");
             center.ReadOne(a);
             await center.RemoveOneAsync(b);
             Require(center.UnreadCount == 1 && reader.Removes == 0 && reader.Items.Length == 2, "read local and opt in");
