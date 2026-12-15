@@ -4,7 +4,7 @@ $root=Split-Path -Parent $PSScriptRoot
 if(!$OutputRoot){$OutputRoot=Join-Path $root 'artifacts'}
 $src=(Resolve-Path -LiteralPath (Join-Path $OutputRoot 'win-x64')).Path
 $level=if($Baseline){[IO.Compression.CompressionLevel]::Optimal}else{[IO.Compression.CompressionLevel]::SmallestSize}
-if (!$OutputZip) {$OutputZip=Join-Path $OutputRoot 'EdgeNotificationHub-0.5.4-win-x64-simple.zip'}
+if (!$OutputZip) {$OutputZip=Join-Path $OutputRoot 'EdgeNotificationHub-0.5.5-win-x64-simple.zip'}
 $target=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputZip)
 if ([IO.Path]::GetExtension($target) -ne '.zip' -or (Test-Path -LiteralPath $target)) {throw 'Choose a new ZIP output path.'}
 $files=@(& (Join-Path $PSScriptRoot 'Verify.ps1') -OutputRoot $OutputRoot -PassThru)
@@ -25,7 +25,7 @@ if not exist "%~dp0App\EdgeNotificationHub.exe" (
 start "" "%~dp0App\EdgeNotificationHub.exe" %*
 "@
 $guide=@"
-EdgeNotificationHub 0.5.4 · Windows 11 x64 便携版
+EdgeNotificationHub 0.5.5 · Windows 11 x64 便携版
 
 完整解压后，双击「启动 Hub.cmd」。无需另装 .NET。
 App 文件夹是程序和运行依赖，请与启动文件一起移动。

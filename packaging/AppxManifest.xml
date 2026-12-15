@@ -7,7 +7,7 @@
          xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
          IgnorableNamespaces="uap uap3 rescap desktop uap10">
   <Identity Name="EdgeNotificationHub.Desktop" Publisher="CN=EdgeNotificationHub"
-            Version="0.5.4.0" ProcessorArchitecture="x64" />
+            Version="0.5.5.0" ProcessorArchitecture="x64" />
   <Properties>
     <DisplayName>Edge Notification Hub</DisplayName>
     <PublisherDisplayName>EdgeNotificationHub</PublisherDisplayName>

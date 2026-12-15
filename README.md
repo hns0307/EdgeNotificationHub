@@ -11,7 +11,7 @@ Windows 11 x64 的独立 WPF 贴边面板。便携版和 MSIX 版均可查看本
 
 ## 安装版与便携版
 
-普通 x64 安装包 `EdgeNotificationHub-0.5.4-Setup-x64.exe` 自带 .NET 10，安装到当前用户目录，开始菜单入口为 Edge Notification Hub (Desktop)。桌面快捷方式可选，默认不自启。此测试版未签名，不要绕过系统安全警告。升级或卸载前请退出普通版。卸载移除程序、快捷方式和该安装创建的登录启动项，默认保留用户布局。真实 Windows 通知请继续使用签名 MSIX。
+普通 x64 安装包 `EdgeNotificationHub-0.5.5-Setup-x64.exe` 自带 .NET 10，安装到当前用户目录，开始菜单入口为 Edge Notification Hub (Desktop)。桌面快捷方式可选，默认不自启。此测试版未签名，不要绕过系统安全警告。升级或卸载前请退出普通版。卸载移除程序、快捷方式和该安装创建的登录启动项，默认保留用户布局。真实 Windows 通知请继续使用签名 MSIX。
 
 在装有 Inno Setup 7.1.1 和 .NET 10 SDK 的 Windows x64 上使用 PowerShell 7 构建。运行 `./packaging/New-Setup.ps1 -Compiler 'ISCC.exe 的绝对路径'`。产物和 SHA-256 记录位于 `artifacts/release`。脚本使用独立发布目录，默认不覆盖同名安装包。附加 `-Baseline` 生成同功能的普通压缩对照包。
 
@@ -101,16 +101,18 @@ gh auth login --hostname github.com --web --scopes notifications
 
 ## 通知试用
 
-- **直接试用**。在便携 EXE 右上角点「通知演示」，初始有 QQ 两条、日历一条。可设为已读、静音 1 小时或持续关闭。在同一页点「恢复显示」可立即撤销规则。点「返回卡片」或按 Esc 返回。便携入口不会请求通知权限。
-- **MSIX 构件**。`artifacts\release-0.5.4\EdgeNotificationHub-0.5.4-x64-unsigned.msix` 未签名，不能直接作为受信任安装包试用。本地测试可在构建后运行 `./packaging/Sign-LocalTest.ps1 -OutputRoot $out` 生成单独的签名副本。脚本不自动授信或安装。见 [签名安装与自检](docs/windows-notification-test.md)。
+点应用卡片定位到该来源。点消息正文进入详情，在 Hub 标为已读。点「标为已读」可留在列表。消息消失时详情会提示，不会跳到相邻消息。右键空白处、Esc 和「返回」沿访问路径退一级。编辑框与已有右键菜单优先。首次提示点「知道了」后不再重复，可在通知设置的「使用说明」重看。自检位于「测试与诊断」。
 
-1. 从开始菜单启动已签名安装的 Edge Notification Hub。打开「通知」可查看监听状态。未授权时不会自动请求，已有授权且未手动停止时自动恢复。只有点击「开启只读监听」才请求 Windows 授权。拒绝或关闭提示后应停止读取，不自动重试。
+- **直接试用**。在便携 EXE 右上角点「通知演示」，初始有 QQ 两条、日历一条。可设为已读、静音 1 小时或持续关闭。在同一页点「恢复显示」可立即撤销规则。点「返回」、按 Esc 或在无独立菜单的区域右键返回上一级。便携入口不会请求通知权限。
+- **MSIX 构件**。`artifacts\release-0.5.5\EdgeNotificationHub-0.5.5-x64-unsigned.msix` 未签名，不能直接作为受信任安装包试用。本地测试可在构建后运行 `./packaging/Sign-LocalTest.ps1 -OutputRoot $out` 生成单独的签名副本。脚本不自动授信或安装。见 [签名安装与自检](docs/windows-notification-test.md)。
+
+1. 从开始菜单启动已签名安装的 Edge Notification Hub。打开「通知」可查看监听状态。未授权时不会自动请求，已有授权且未手动停止时自动恢复。在「设置 → 通知与集成 → Windows 通知」点击「开启只读监听」才请求 Windows 授权。拒绝或关闭提示后应停止读取，不自动重试。
 2. 在隔离测试账户允许访问，由两个测试应用各发送带唯一测试编号的合成 Toast，等待约 5 秒。检查来源、消息、计数及连续刷新无重复。系统通知中心清除一条测试消息后，Hub 应同步减少。
 3. 在 Hub 静音一个来源、持续关闭另一个来源，确认 Windows 通知中心仍保留测试消息。点「停止监听」后重启，监听应保持关闭，规则仍可恢复。重新开启后检查静音到期。在隔离环境撤权后，下一轮检查应移除消息并显示撤权提示。
 
 **范围与隐私**。Windows 提供的应用标识 AUMID 用于分组，每个有可见消息的应用一张卡。缺少标识就跳过，缺少标准文本只显示占位。暂不从标题猜测 QQ 群名。每次读取当前 Toast 快照，按应用与通知 ID 去重。未读是 Hub 本次监听中尚未手动标为已读的消息数。静音和关闭只隐藏 Hub 卡片、正文和角标，到期恢复仍在系统列表里的消息。
 
-SQLite 保存卡位的应用标识摘要、过滤规则对应的应用名与到期时间。消息原文和已读状态仅在内存中使用，停止、撤权或退出时清除。不写原文日志、不上传、不读取聊天记录、不对系统通知执行写入或清理操作。演示与真实来源的规则相互独立。
+SQLite 保存卡位的应用标识摘要、过滤规则对应的应用名与到期时间。消息原文和已读状态仅在内存中使用，停止、撤权或退出时清除。不写原文日志、不上传、不读取聊天记录、只有在允许单条移除并确认后会移除指定系统通知。演示与真实来源的规则相互独立。
 
 布局数据库被占用时，Hub 会立即停止监听或隐藏未授权的任务，在数据库旁写入空的 `.edgehub-stop.pending` 或 `.edgehub-clear.pending` 文件。重启时优先应用这些标记，写入成功后自动移除。若目录也不可写，页脚会提示重启后可能失效。请恢复写入权限并等待提示消失。
 
@@ -118,7 +120,7 @@ SQLite 保存卡位的应用标识摘要、过滤规则对应的应用名与到�
 
 ```powershell
 $env:NUGET_PACKAGES = Join-Path (Get-Location) '.nuget'
-$out = Join-Path (Get-Location) 'artifacts/release-0.5.4'
+$out = Join-Path (Get-Location) 'artifacts/release-0.5.5'
 .\packaging\Publish.ps1 -OutputRoot $out
 .\packaging\Verify.ps1 -OutputRoot $out
 .\packaging\New-SimplePortableZip.ps1 -OutputRoot $out
