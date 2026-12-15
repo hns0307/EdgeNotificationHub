@@ -72,6 +72,45 @@ internal static partial class Program
             Right();
             Require(hub.IsVisible && !hub.CanGoBack(hub), "dashboard is stable");
         }
+        CheckListenerSettings();
         Console.WriteLine("PASS #43 #44 WPF guide, exact toast, history, narrow and wide, right-click exclusions");
+    }
+
+    private static void CheckListenerSettings()
+    {
+        var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"hub-options-{Guid.NewGuid():N}.db");
+        var reader = new TestReader();
+        var store = new LayoutStore(path);
+        var doc = LayoutDocument.CreateDefault();
+        doc.ResumeNotifications = true;
+        var board = new BoardViewModel(doc, store, DemoCards.All, reader);
+        var hub = new HubWindow(board) { ShowInTaskbar = false, Left = -30000, Top = -30000, Width = 280, Height = 330 };
+        try
+        {
+            board.Notifications.ResumeAsync().GetAwaiter().GetResult();
+            board.Notifications.Open = true;
+            hub.Show();
+            hub.UpdateLayout();
+            var probe = (Button)hub.FindName("SendTestToast");
+            Require(!probe.IsVisible && board.Notifications.ShowGuide, "first visit without diagnostics");
+            Find<Button>(hub, b => b.IsVisible && b.Content is "通知设置 ›")!
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            hub.UpdateLayout();
+            var expander = (Expander)hub.FindName("NotificationDiagnostics");
+            Require(expander.IsVisible && !expander.IsExpanded && !probe.IsVisible, "advanced diagnostics start collapsed");
+            expander.IsExpanded = true;
+            hub.UpdateLayout();
+            Require(probe.IsVisible && probe.IsEnabled && board.Notifications.Enabled &&
+                reader.Requests == 0 && !board.Notifications.AllowRemoval, "existing permission, no new prompt");
+            Find<Button>(hub, b => b.IsVisible && b.Content is "返回")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            hub.UpdateLayout();
+            Require(board.Notifications.Open && !probe.IsVisible && !expander.IsExpanded, "diagnostics hidden on return");
+        }
+        finally
+        {
+            hub.Close();
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            System.IO.File.Delete(path);
+        }
     }
 }

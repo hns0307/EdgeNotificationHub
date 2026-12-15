@@ -1410,7 +1410,7 @@
                                             </CheckBox>
                                             <Expander Header="测试与诊断" Foreground="{DynamicResource Ink}" Margin="0,8,0,0" x:Name="NotificationDiagnostics">
                                                 <StackPanel>
-                                                    <Button Content="发送测试通知" Click="SendProbe" IsEnabled="{Binding CanProbe}" HorizontalAlignment="Left" />
+                                                    <Button x:Name="SendTestToast" Content="发送测试通知" Click="SendProbe" IsEnabled="{Binding CanProbe}" HorizontalAlignment="Left" />
                                                     <TextBlock Text="{Binding ProbeStatus}" TextWrapping="Wrap" Style="{StaticResource StatusText}" />
                                                 </StackPanel>
                                             </Expander>
