@@ -22,7 +22,7 @@ internal sealed partial class GitHubViewModel(IGitHubSource source, Notification
     private GitHubVault? vault;
     private string? pendingSave;
     [ObservableProperty] private string storage = "此布局仅在本次连接使用令牌。";
-    public string StopLabel => saved ? "停止并清除授权" : "停止";
+    public string StopLabel => Saved ? "停止并清除授权" : "停止";
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(StopLabel))]
     private bool saved;
