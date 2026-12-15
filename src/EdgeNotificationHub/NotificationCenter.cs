@@ -6,7 +6,14 @@ namespace EdgeNotificationHub;
 
 internal sealed record NotificationRule(string Name, DateTimeOffset? Until);
 internal sealed record AppRow(string Key, string Name, string Status, bool Visible, bool HasUnread,
-    IReadOnlyList<CardLine> Messages);
+    IReadOnlyList<ToastRow> Messages);
+internal readonly record struct ToastKey(string App, uint Id, DateTimeOffset Created);
+internal sealed record ToastRow(ToastItem Item, bool Unread)
+{
+    public ToastKey Key => new(Item.AppId, Item.Id, Item.Created);
+    public string Label => Item.Created.ToLocalTime().ToString("MM-dd HH:mm") + (Unread ? " · 未读" : " · 已读");
+    public string Value => Item.Preview;
+}
 
 internal sealed partial class NotificationCenter : ObservableObject
 {
@@ -34,11 +41,22 @@ internal sealed partial class NotificationCenter : ObservableObject
     private IEnumerable<KeyValuePair<string, NotificationRule>> CurrentRules =>
         rules.Where(pair => pair.Key.StartsWith(Prefix, StringComparison.Ordinal));
 
+    public bool ShowGuide => !board.Document.NotificationGuideDismissed;
+    public string Guide => (Demo ? "当前为演示。签名版授权后可读取各应用的通知。" : "授权后可读取各应用的通知。") +
+        "已读、静音只影响 Hub。仅单独确认移除才会删除系统通知。监听与测试位于「设置 → 通知与集成 → Windows 通知」。";
+
+    internal void DismissGuide()
+    {
+        board.Document.NotificationGuideDismissed = true;
+        board.Save();
+        OnPropertyChanged(nameof(ShowGuide));
+    }
+
     public bool Demo => reader is null;
     public bool Packaged => !Demo;
     public string Heading => Demo ? "通知 · 演示数据" : "Windows 通知";
     public string Explanation => Demo
-        ? "便携版仅使用合成通知。可在这里试用静音、关闭与恢复。"
+        ? "便携版仅使用合成通知，不支持从 Windows 移除。可在这里试用静音、关闭与恢复。"
         : "开启后，Hub 每 5 秒读取所有应用的通知，仅在内存中显示。下次启动有权限时自动监听。点「停止监听」可取消自动恢复。";
     [ObservableProperty] private string status = "监听已关闭";
     [ObservableProperty] private string toggleLabel = "开启只读监听";
@@ -70,7 +88,47 @@ internal sealed partial class NotificationCenter : ObservableObject
         }
     }
 
-    internal bool Enabled { get; private set; }
+    [ObservableProperty] private bool allowRemoval;
+    [ObservableProperty] private string removalStatus = "";
+    [ObservableProperty] private bool enabled;
+    partial void OnAllowRemovalChanged(bool value) => RemovalStatus = "";
+
+    private bool Visible(ToastItem item) => items.Contains(item) && !IsDuplicate(item) && !rules.ContainsKey(Key(item.AppId));
+
+    internal void ReadOne(ToastItem item)
+    {
+        if (Visible(item) && seen.Add((item.AppId, item.Id, item.Created))) Render();
+    }
+
+    internal async Task RemoveOneAsync(ToastItem item)
+    {
+        if (reader is null || !Enabled || !AllowRemoval || Busy || !Visible(item))
+        {
+            RemovalStatus = Demo ? "便携版不支持系统移除。" : "未移除，请检查监听、同步开关和通知状态。";
+            return;
+        }
+        Busy = true;
+        try
+        {
+            RemovalStatus = "正在核对系统通知…";
+            if (!CheckAccess()) return;
+            bool requested = reader.TryRemove(item);
+            await ReadAsync();
+            if (!Enabled) return;
+            RemovalStatus = !requested ? "原通知已变化，未执行移除。" :
+                items.Any(t => t.Id == item.Id && t.AppId == item.AppId && t.Created == item.Created)
+                ? "系统仍显示这条通知，未确认移除。" : "已确认该通知不在 Windows 通知中心。";
+        }
+        catch (UnauthorizedAccessException error) { Fail(error); }
+        catch (Exception)
+        {
+            if (!Enabled) return;
+            RemovalStatus = "无法确认移除结果，请检查 Windows 通知中心。";
+            try { await ReadAsync(); }
+            catch (Exception error) { Fail(error); }
+        }
+        finally { Busy = false; }
+    }
     internal bool Busy { get; private set; }
 
     internal NotificationCenter(BoardViewModel board, IToastReader? reader, TimeProvider? clock = null)
@@ -213,6 +271,8 @@ internal sealed partial class NotificationCenter : ObservableObject
     internal void Stop(string reason = "监听已关闭")
     {
         Enabled = false;
+        AllowRemoval = false;
+        RemovalStatus = "";
         CanProbe = false;
         pendingProbe = null;
         ProbeStatus = "";
@@ -244,6 +304,33 @@ internal sealed partial class NotificationCenter : ObservableObject
         Render();
     }
 
+    private ToastKey? selected;
+    public bool InMessage => selected.HasValue;
+    public bool InList => !InMessage;
+    public ToastRow? CurrentMessage => selected is { } key
+        ? Rows.SelectMany(r => r.Messages).FirstOrDefault(m => m.Key == key) : null;
+    public string MessageHeading => CurrentMessage?.Item.Name ?? "消息已移除或不可见";
+    public string MessageBody => CurrentMessage?.Value ?? "请返回通知列表查看最新消息。";
+
+    internal ToastKey? Selected
+    {
+        get => selected;
+        set
+        {
+            selected = value;
+            OnPropertyChanged(nameof(InMessage));
+            OnPropertyChanged(nameof(InList));
+            RefreshMessage();
+        }
+    }
+
+    private void RefreshMessage()
+    {
+        OnPropertyChanged(nameof(CurrentMessage));
+        OnPropertyChanged(nameof(MessageHeading));
+        OnPropertyChanged(nameof(MessageBody));
+    }
+
     private void Render()
     {
         var now = clock.GetUtcNow();
@@ -266,18 +353,19 @@ internal sealed partial class NotificationCenter : ObservableObject
             unread += count;
             string name = group.First().Name;
             string state = count > 0 ? $"{count} 未读" : "已读";
-            var messages = group.Select(t => new CardLine(t.Created.ToLocalTime().ToString("MM-dd HH:mm"), t.Preview)).ToArray();
+            var messages = group.Select(t => new ToastRow(t, !seen.Contains((t.AppId, t.Id, t.Created)))).ToArray();
             sources.Add(new(key, name, state, true, count > 0, messages));
             cards.Add(new(key, CardKind.Notifications, $"通知 · {state}", name,
-                group.First().Preview, messages.Take(4).ToArray(), Demo) { UnreadCount = count });
+                group.First().Preview, messages.Take(4).Select(m => new CardLine(m.Label, m.Value)).ToArray(), Demo) { UnreadCount = count });
         }
         foreach (var (key, rule) in CurrentRules)
         {
-            string status = rule.Until is { } until ? $"静音至 {until.ToLocalTime():MM-dd HH:mm}" : "已持续关闭";
+            string status = rule.Until is { } until ? $"仅 Hub 静音至 {until.ToLocalTime():MM-dd HH:mm}" : "仅 Hub 已关闭";
             sources.Add(new(key, rule.Name, status, false, false, []));
         }
 
         Rows = sources;
+        if (InMessage) RefreshMessage();
         if (Demo || Enabled)
             Status = items.Length == 0 ? "已连接 · 暂无通知"
                 : merged == items.Length ? "相关消息已合并至 GitHub 卡片"

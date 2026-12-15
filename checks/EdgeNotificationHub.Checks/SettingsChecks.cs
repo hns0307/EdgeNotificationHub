@@ -6,6 +6,16 @@ internal static partial class Program
 {
     private static void CheckSettings(HubWindow hub, BoardViewModel board)
     {
+        string command = LoginStartup.Command(@"C:\Hub Test\EdgeNotificationHub.exe");
+        Require(command == "\"C:\\Hub Test\\EdgeNotificationHub.exe\" --startup" &&
+            LoginStartup.Inspect(command, null, null) is { Editable: true, Enabled: false } &&
+            LoginStartup.Inspect(command, command, null).Enabled &&
+            !LoginStartup.Inspect(command, "foreign", null).Editable &&
+            !LoginStartup.Inspect(command, command, new byte[] { 3, 0, 0, 0 }).Editable &&
+            !LoginStartup.PackageState(Windows.ApplicationModel.StartupTaskState.DisabledByUser).Editable &&
+            LoginStartup.PackageState(Windows.ApplicationModel.StartupTaskState.Enabled).Enabled,
+            "startup ownership, default off and Windows disable");
+        Console.WriteLine("PASS #40 startup ownership and Windows disable states");
         var opener = (Button)hub.FindName("SettingsButton");
         var settings = (ScrollViewer)hub.FindName("SettingsScroll");
         var cards = (ScrollViewer)hub.FindName("BoardScroll");
@@ -29,6 +39,7 @@ internal static partial class Program
                 var button = Find<Button>(settings, b => b.Content as string == label);
                 Require(button is { IsVisible: true } && button.ActualWidth <= settings.ViewportWidth, "accessible setting " + label);
             }
+            Require(((CheckBox)hub.FindName("LoginToggle")).IsVisible, "login switch visible");
             var input = (TextBox)hub.FindName("HotkeyInput");
             var original = board.Document.Hotkey;
             board.HotkeyText = "F14";
@@ -65,7 +76,7 @@ internal static partial class Program
             settings.ScrollToBottom();
             hub.UpdateLayout();
             Require(settings.VerticalOffset > 0, "settings can scroll");
-            Click(Find<Button>(hub, b => b.IsVisible && b.Content as string == "返回卡片")!);
+            Click(Find<Button>(hub, b => b.IsVisible && b.Content as string == "返回")!);
             Require(!board.SettingsOpen && cards.IsVisible && opener.IsVisible, "return from settings");
         }
         Console.WriteLine("PASS WPF settings at 280x285 and 420x220, integrations, scroll and return");

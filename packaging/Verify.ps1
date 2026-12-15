@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 if (!$OutputRoot) { $OutputRoot = Join-Path $root 'artifacts' }
 $portable = Join-Path $OutputRoot 'win-x64'
-$file = Join-Path $OutputRoot 'EdgeNotificationHub-0.5.3-x64-unsigned.msix'
+$file = Join-Path $OutputRoot 'EdgeNotificationHub-0.5.5-x64-unsigned.msix'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip = [IO.Compression.ZipFile]::OpenRead($file)
 try {
@@ -14,6 +14,12 @@ try {
     if ($identity.Name -cne 'EdgeNotificationHub.Desktop' -or $identity.ProcessorArchitecture -ne 'x64' -or
         $app.Executable -ne 'EdgeNotificationHub.exe' -or $app.EntryPoint -ne 'Windows.FullTrustApplication') {
         throw 'Unexpected application identity or entry point'
+    }
+    $login = $app.Extensions.Extension
+    if ($login.Category -ne 'windows.startupTask' -or $login.Executable -ne $app.Executable -or
+        $login.StartupTask.TaskId -ne 'EdgeHubLogin' -or $login.StartupTask.Enabled -cne 'false' -or
+        $login.GetAttribute('Parameters','http://schemas.microsoft.com/appx/manifest/uap/windows10/10') -ne '--startup') {
+        throw 'Unexpected startup registration'
     }
     $caps = @($manifest.Package.Capabilities.ChildNodes | ForEach-Object { $_.GetAttribute('Name') } | Sort-Object)
     if (($caps -join ',') -cne 'runFullTrust,userNotificationListener') { throw 'Unexpected capabilities' }

@@ -17,7 +17,16 @@ internal static partial class Program
     {
         public bool Supported { get; set; } = true;
         internal ListenerAccess Access = ListenerAccess.Allowed;
-        internal int Requests, Reads, Checks;
+        internal int Requests, Reads, Checks, Removes;
+        internal bool Reject, Ignore;
+        public bool TryRemove(ToastItem expected)
+        {
+            if (!Items.Contains(expected)) return false;
+            Removes++;
+            if (Reject) throw new InvalidOperationException();
+            if (!Ignore) Items = Items.Where(t => t != expected).ToArray();
+            return true;
+        }
         internal ToastItem[] Items = [];
         internal Func<Task<IReadOnlyList<ToastItem>>>? Override;
         public Task<ListenerAccess> RequestAsync()
@@ -35,6 +44,65 @@ internal static partial class Program
             Reads++;
             return Override?.Invoke() ?? Task.FromResult<IReadOnlyList<ToastItem>>(Items);
         }
+    }
+
+    private static async Task CheckSingleToast()
+    {
+        var folder = Directory.CreateTempSubdirectory("HubSingle-");
+        try
+        {
+            var store = new LayoutStore(Path.Combine(folder.FullName, "layout.db"));
+            var a = new ToastItem("app", "test", 11, DateTimeOffset.UtcNow, "first");
+            var b = a with { Id = 12, Preview = "second" };
+            var reader = new TestReader { Items = [a, b] };
+            NotificationCenter StartCenter() => new BoardViewModel(store.Read(), store, DemoCards.All, reader).Notifications;
+            var center = StartCenter();
+            await center.EnableAsync();
+            Require(center.ShowGuide && !center.AllowRemoval, "first use notice");
+            int requests = reader.Requests;
+            center.DismissGuide();
+            var reopened = StartCenter();
+            Require(!reopened.ShowGuide && reader.Requests == requests && store.Read().ResumeNotifications == true &&
+                !reopened.AllowRemoval, "guide dismissal persists without changing permission or listener");
+            center.ReadOne(a);
+            await center.RemoveOneAsync(b);
+            Require(center.UnreadCount == 1 && reader.Removes == 0 && reader.Items.Length == 2, "read local and opt in");
+            center.AllowRemoval = true;
+            center.SetRule(center.Rows.Single(), null);
+            await center.RemoveOneAsync(a);
+            Require(reader.Removes == 0, "hidden source");
+            center.Restore(center.Rows.Single());
+            reader.Reject = true;
+            await center.RemoveOneAsync(b);
+            Require(center.RemovalStatus.Contains("无法") && center.UnreadCount == 1, "failure");
+            reader.Reject = false;
+            reader.Ignore = true;
+            await center.RemoveOneAsync(b);
+            Require(center.RemovalStatus.Contains("未确认"), "verify after remove");
+            reader.Ignore = false;
+            await center.RemoveOneAsync(b);
+            await center.RemoveOneAsync(b);
+            Require(reader.Removes == 3 && reader.Items.Single() == a && center.UnreadCount == 0, "only selected, repeat ignored");
+            var restarted = StartCenter();
+            await restarted.ResumeAsync();
+            Require(!restarted.AllowRemoval && restarted.UnreadCount == 1, "restart from system");
+            restarted.Selected = restarted.Rows.Single().Messages.Single().Key;
+            reader.Items = [a with { Created = a.Created.AddSeconds(1) }];
+            restarted.AllowRemoval = true;
+            await restarted.RemoveOneAsync(a);
+            Require(reader.Removes == 3 && restarted.UnreadCount == 1 && restarted.CurrentMessage is null,
+                "reused id never redirects the open detail");
+            reader.Items = [];
+            await restarted.TickAsync();
+            Require(restarted.UnreadCount == 0 && restarted.Rows.Count == 0, "system removal");
+            reader.Items = [a];
+            await restarted.TickAsync();
+            reader.Access = ListenerAccess.Denied;
+            await restarted.RemoveOneAsync(a);
+            Require(!restarted.Enabled && !restarted.AllowRemoval && reader.Removes == 3, "revocation");
+            Console.WriteLine("PASS #39 single removal, read, mute, revoke, stale ID and restart");
+        }
+        finally { SqliteConnection.ClearAllPools(); folder.Delete(true); }
     }
 
     private static async Task CheckPrivacyWrites()
@@ -127,6 +195,7 @@ internal static partial class Program
     {
         CheckLayoutRecovery();
         await CheckPrivacyWrites();
+        await CheckSingleToast();
         var path = Path.Combine(AppContext.BaseDirectory, $"notify-{Guid.NewGuid():N}.db");
         var store = new LayoutStore(path);
         var clock = new TestClock();

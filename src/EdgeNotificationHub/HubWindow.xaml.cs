@@ -49,6 +49,9 @@ public partial class HubWindow : Window
     private ContextMenu? actionMenu;
     internal ContextMenu? ActiveActionMenu => actionMenu;
     private BoardReturn? boardReturn;
+    private sealed record PageVisit(PanelPage Page, FrameworkElement? Anchor, double Offset, string? CardId, ToastKey? Message);
+    private readonly List<PageVisit> visits = [];
+    private bool backCandidate;
     private bool restoringCardFocus;
 
     public static readonly DependencyProperty DetailCardProperty = DependencyProperty.Register(
@@ -75,7 +78,17 @@ public partial class HubWindow : Window
     {
         this.board = board;
         InitializeComponent();
+        PreviewMouseRightButtonDown += (_, e) => backCandidate = CanGoBack(e.OriginalSource as DependencyObject);
+        MouseRightButtonUp += (_, e) =>
+        {
+            bool go = backCandidate && !e.Handled && CanGoBack(e.OriginalSource as DependencyObject);
+            backCandidate = false;
+            if (!go) return;
+            GoBack();
+            e.Handled = true;
+        };
         Deactivated += (_, _) => FinishRecording(null);
+        Activated += async (_, _) => { if (board.SettingsOpen) await RefreshLoginAsync(); };
         Binding.AddTargetUpdatedHandler(this, CardUpdated);
         CreateResizeGrips();
         DockVisual.RenderTransform = slideOffset;
@@ -108,7 +121,28 @@ public partial class HubWindow : Window
         };
     }
 
-    internal void Start()
+    private bool checkingLogin;
+    private async void ChangeLoginStartup(object sender, RoutedEventArgs e) =>
+        await RefreshLoginAsync(LoginToggle.IsChecked == true);
+
+    private async Task RefreshLoginAsync(bool? enable = null)
+    {
+        if (checkingLogin) return;
+        checkingLogin = true;
+        LoginToggle.IsEnabled = false;
+        var state = await LoginStartup.UpdateAsync(enable);
+        LoginToggle.IsChecked = state.Enabled;
+        LoginToggle.IsEnabled = state.Editable;
+        LoginHint.Text = state.Message;
+        checkingLogin = false;
+    }
+
+    internal void ShowIfHidden()
+    {
+        if (!IsVisible && !closing) Reveal(activate: false, graceMilliseconds: 2800);
+    }
+
+    internal void Start(bool login = false)
     {
         nint handle = new WindowInteropHelper(this).EnsureHandle();
         source = HwndSource.FromHwnd(handle);
@@ -116,16 +150,16 @@ public partial class HubWindow : Window
         hotkey = new GlobalHotkey(handle);
         rawShortcut = new RawShortcutInput(handle);
         bool registered = ConfigureHotkey(board.Document.Hotkey, board.Document.HotkeyTrigger, out string? error);
-        if (!registered)
+        if (!registered && !login)
         {
             ShowPage(PanelPage.Settings, SettingsButton);
             Dispatcher.BeginInvoke(() => HotkeyInput.BringIntoView(), DispatcherPriority.Loaded);
         }
         board.HotkeyStatus = error ?? "";
         RefreshDisplays();
-        if (board.IsDocked && !board.Document.Placement.Pinned && registered)
+        if (board.IsDocked && (login || !board.Document.Placement.Pinned && registered))
             Collapse();
-        else
+        else if (!login)
             Reveal(activate: false, graceMilliseconds: registered ? 650 : 8000);
         pointerTimer.Start();
         themeTimer.Start();
@@ -490,8 +524,7 @@ public partial class HubWindow : Window
         }
         if (e.Key == Key.Escape && resize is null && CurrentPage != PanelPage.Board)
         {
-            if (board.Taskbar.Open && board.Taskbar.Selected is not null) board.Taskbar.Selected = null;
-            else ShowPage(PanelPage.Board, null);
+            GoBack();
             e.Handled = true;
             return;
         }
@@ -869,8 +902,11 @@ public partial class HubWindow : Window
         if (page == PanelPage.Card) DetailCard = card;
         ShowPage(page, item);
         if (page == PanelPage.Notifications && card.Id != "notifications")
-            Dispatcher.BeginInvoke(() => FindInVisualTree<FrameworkElement>(this, x => x.Tag is AppRow row && row.Key == card.Id)?.BringIntoView(),
-                DispatcherPriority.Loaded);
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (board.Notifications.Open && FindInVisualTree<Border>(NotificationScroll,
+                    x => x.Tag is AppRow row && row.Key == card.Id) is { } section) Highlight(section);
+            }, DispatcherPriority.Loaded);
     }
 
     private static T? FindInVisualTree<T>(DependencyObject parent, Func<T, bool> match) where T : DependencyObject
@@ -881,18 +917,107 @@ public partial class HubWindow : Window
         return null;
     }
 
-    private void TogglePage(PanelPage page, object sender) =>
-        ShowPage(CurrentPage == page ? PanelPage.Board : page, sender as FrameworkElement);
-
-    private void ShowPage(PanelPage page, FrameworkElement? anchor)
+    internal bool CanGoBack(DependencyObject? origin)
     {
+        if (CurrentPage == PanelPage.Board || recordingHotkey || resize is not null || moving ||
+            cardDrag is not null || themeDialogOpen || extensionPromptOpen || displayDialogOpen ||
+            actionMenu?.IsOpen == true || Mouse.LeftButton == MouseButtonState.Pressed) return false;
+        for (var node = origin; node is not null; node = node is Visual
+                 ? VisualTreeHelper.GetParent(node) : LogicalTreeHelper.GetParent(node))
+        {
+            if (node is TextBoxBase or PasswordBox or ComboBox or Thumb or ScrollBar or MenuBase or MenuItem ||
+                node is FrameworkElement { ContextMenu: not null } ||
+                node is Button { DataContext: GitHubThread or DeskApp or DeskWindow } ||
+                node is ListBoxItem { Content: HubCard }) return false;
+        }
+        return true;
+    }
+
+    private void TogglePage(PanelPage page, object sender)
+    {
+        if (CurrentPage == page) GoBack();
+        else ShowPage(page, sender as FrameworkElement);
+    }
+
+    private static void Highlight(FrameworkElement target)
+    {
+        target.BringIntoView();
+        target.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(
+            0.55, 1, TimeSpan.FromMilliseconds(450)) { FillBehavior = System.Windows.Media.Animation.FillBehavior.Stop });
+    }
+
+    private void OpenToast(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: ToastRow row }) return;
+        var center = board.Notifications;
+        if (!center.Open || center.InMessage) return;
+        if (!center.Rows.SelectMany(r => r.Messages).Any(m => m.Key == row.Key)) return;
+        var offset = NotificationScroll.VerticalOffset;
+        center.ReadOne(row.Item);
+        center.Selected = row.Key;
+        messageOffset = offset;
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (center.Open && center.Selected == row.Key)
+            {
+                ToastDetail.Focus();
+                Highlight(ToastDetail);
+            }
+        }, DispatcherPriority.Loaded);
+    }
+
+    private double messageOffset;
+
+    private void GoBack()
+    {
+        if (board.Taskbar.Open && board.Taskbar.Selected is not null) { board.Taskbar.Selected = null; return; }
+        if (board.Notifications.Open && board.Notifications.Selected is { } key)
+        {
+            board.Notifications.Selected = null;
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (!board.Notifications.Open || board.Notifications.InMessage) return;
+                var row = FindInVisualTree<Button>(NotificationScroll, b => b.Tag is ToastKey id && id == key);
+                if (row is not null) { row.Focus(); Highlight(row); }
+                NotificationScroll.ScrollToVerticalOffset(messageOffset);
+            }, DispatcherPriority.Loaded);
+            return;
+        }
+        if (visits.Count == 0) { ShowPage(PanelPage.Board, null); return; }
+        var last = visits[^1];
+        visits.RemoveAt(visits.Count - 1);
+        if (last.Page == PanelPage.Card)
+        {
+            DetailCard = board.Sections.SelectMany(s => s.Cards).FirstOrDefault(c => c.Id == last.CardId);
+            if (DetailCard is null) { GoBack(); return; }
+        }
+        ShowPage(last.Page, null, last);
+    }
+
+    private void ShowPage(PanelPage page, FrameworkElement? anchor, PageVisit? returning = null)
+    {
+        if (page == PanelPage.Board) visits.Clear();
+        else if (returning is null && CurrentPage != PanelPage.Board && CurrentPage != page)
+        {
+            if (visits.Count >= 32) visits.RemoveAt(0);
+            double offset = board.SettingsOpen ? SettingsScroll.VerticalOffset :
+                board.Notifications.InMessage ? messageOffset : NotificationScroll.VerticalOffset;
+            visits.Add(new(CurrentPage, anchor, offset, DetailCard?.Id, board.Notifications.Selected));
+        }
+        board.Notifications.Selected = returning?.Message;
+        if (returning?.Message is not null) messageOffset = returning.Offset;
         if (CurrentPage == PanelPage.Board && page != PanelPage.Board)
         {
             var row = Ancestor<ScrollViewer>(anchor);
             boardReturn = new(anchor, row, row?.HorizontalOffset ?? 0, BoardScroll.HorizontalOffset, BoardScroll.VerticalOffset);
         }
         board.SettingsOpen = page == PanelPage.Settings;
-        if (!board.SettingsOpen) FinishRecording(null);
+        if (board.SettingsOpen) _ = RefreshLoginAsync();
+        if (!board.SettingsOpen)
+        {
+            NotificationDiagnostics.IsExpanded = false;
+            FinishRecording(null);
+        }
         pointerLeftAt = null;
         board.Notifications.Open = page == PanelPage.Notifications;
         board.GitHub.Open = page == PanelPage.GitHub;
@@ -924,8 +1049,14 @@ public partial class HubWindow : Window
             Dispatcher.BeginInvoke(() =>
             {
                 if (CurrentPage != page || closing) return;
-                FindInVisualTree<Button>(this, b => b.IsVisible &&
-                    b.Content is string label && (label == "返回卡片" || label == "返回面板"))?.Focus();
+                if (returning?.Anchor is { IsVisible: true } target) target.Focus();
+                else FindInVisualTree<Button>(this, b => b.IsVisible && b.Content is "返回")?.Focus();
+                if (returning is not null)
+                {
+                    if (page == PanelPage.Settings) SettingsScroll.ScrollToVerticalOffset(returning.Offset);
+                    if (page == PanelPage.Notifications && returning.Message is null)
+                        NotificationScroll.ScrollToVerticalOffset(returning.Offset);
+                }
             }, DispatcherPriority.Loaded);
         }
         RefreshVisibleCards();
@@ -944,7 +1075,7 @@ public partial class HubWindow : Window
         if (sender is Button { DataContext: TodoRow task }) await board.Todo.Sync(force: true, complete: task.Id);
     }
 
-    private void GenericBackClick(object sender, RoutedEventArgs e) => ShowPage(PanelPage.Board, null);
+    private void GenericBackClick(object sender, RoutedEventArgs e) => GoBack();
 
     private void RefreshVisibleCards()
     {
@@ -988,7 +1119,10 @@ public partial class HubWindow : Window
         GitHubSecret.Clear();
         await board.GitHub.RefreshAsync(true, windowLifetime.Token);
     }
-    private void StopGitHub(object sender, RoutedEventArgs e) => board.GitHub.Stop();
+    internal void RestoreGitHub(GitHubVault vault) =>
+        _ = board.GitHub.RestoreAsync(vault, windowLifetime.Token);
+
+    private void StopGitHub(object sender, RoutedEventArgs e) => board.GitHub.Forget();
     private void PreviewGitHub(object sender, RoutedEventArgs e) { GitHubSecret.Clear(); board.GitHub.Preview(); }
     private void OpenGitHub(object sender, RoutedEventArgs e)
     {
@@ -1049,6 +1183,40 @@ public partial class HubWindow : Window
     {
         board.Monitor.Paused = !board.Monitor.Paused;
         if (!board.Monitor.Paused) RefreshSystem();
+    }
+
+    private void DismissNotificationGuide(object sender, RoutedEventArgs e) => board.Notifications.DismissGuide();
+
+    private void OpenNotificationSettings(object sender, RoutedEventArgs e)
+    {
+        ShowPage(PanelPage.Settings, sender as FrameworkElement);
+        NotificationOptions.IsExpanded = true;
+        Dispatcher.BeginInvoke(() => NotificationOptions.BringIntoView(new Rect(0, 0, 1, 25)), DispatcherPriority.Loaded);
+    }
+
+    private void OpenSystemNotifications(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:notifications") { UseShellExecute = true });
+        }
+        catch (Exception)
+        {
+            board.Notifications.Status = "请在 Windows 设置 → 系统 → 通知中调整。";
+        }
+    }
+
+    private void ReadToast(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: ToastRow row }) board.Notifications.ReadOne(row.Item);
+    }
+
+    private async void RemoveToast(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: ToastRow row }) return;
+        if (MessageBox.Show(this, $"从 Windows 通知中心移除 {row.Item.Name} 的这条通知？此操作无法撤销。",
+            "移除单条通知", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes)
+            await board.Notifications.RemoveOneAsync(row.Item);
     }
 
     private void NotificationClick(object sender, RoutedEventArgs e) => TogglePage(PanelPage.Notifications, sender);

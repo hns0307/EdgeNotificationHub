@@ -61,6 +61,7 @@ internal sealed class LayoutDocument
     public ThemePreferences Theme { get; set; } = new();
     public WindowLook WindowLook { get; set; } = new();
     public TodoCache Todo { get; set; } = new();
+    public bool NotificationGuideDismissed { get; set; }
     public bool? ResumeNotifications { get; set; }
     public Dictionary<string, NotificationRule> NotificationRules { get; set; } = new();
     public HotkeySpec Hotkey { get; set; } = HotkeySpec.Default;

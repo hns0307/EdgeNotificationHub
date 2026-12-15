@@ -16,6 +16,7 @@ internal interface IToastReader
     Task<ListenerAccess> RequestAsync();
     ListenerAccess Check();
     Task<IReadOnlyList<ToastItem>> ReadAsync();
+    bool TryRemove(ToastItem expected);
 }
 
 internal sealed class WindowsToastReader : IToastReader
@@ -54,6 +55,17 @@ internal sealed class WindowsToastReader : IToastReader
 
     public async Task<ListenerAccess> RequestAsync() => Map(await UserNotificationListener.Current.RequestAccessAsync());
     public ListenerAccess Check() => Map(UserNotificationListener.Current.GetAccessStatus());
+
+    public bool TryRemove(ToastItem expected)
+    {
+        var listener = UserNotificationListener.Current;
+        var current = listener.GetNotification(expected.Id);
+        if (current is null || current.Id != expected.Id || current.CreationTime != expected.Created ||
+            current.AppInfo?.AppUserModelId != expected.AppId) return false;
+        if (Check() != ListenerAccess.Allowed) throw new UnauthorizedAccessException();
+        listener.RemoveNotification(expected.Id);
+        return true;
+    }
 
     public async Task<IReadOnlyList<ToastItem>> ReadAsync()
     {
