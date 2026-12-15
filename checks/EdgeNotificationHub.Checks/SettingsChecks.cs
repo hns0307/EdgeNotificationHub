@@ -76,7 +76,7 @@ internal static partial class Program
             settings.ScrollToBottom();
             hub.UpdateLayout();
             Require(settings.VerticalOffset > 0, "settings can scroll");
-            Click(Find<Button>(hub, b => b.IsVisible && b.Content as string == "返回卡片")!);
+            Click(Find<Button>(hub, b => b.IsVisible && b.Content as string == "返回")!);
             Require(!board.SettingsOpen && cards.IsVisible && opener.IsVisible, "return from settings");
         }
         Console.WriteLine("PASS WPF settings at 280x285 and 420x220, integrations, scroll and return");

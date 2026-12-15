@@ -7,8 +7,10 @@ namespace EdgeNotificationHub;
 internal sealed record NotificationRule(string Name, DateTimeOffset? Until);
 internal sealed record AppRow(string Key, string Name, string Status, bool Visible, bool HasUnread,
     IReadOnlyList<ToastRow> Messages);
+internal readonly record struct ToastKey(string App, uint Id, DateTimeOffset Created);
 internal sealed record ToastRow(ToastItem Item, bool Unread)
 {
+    public ToastKey Key => new(Item.AppId, Item.Id, Item.Created);
     public string Label => Item.Created.ToLocalTime().ToString("MM-dd HH:mm") + (Unread ? " · 未读" : " · 已读");
     public string Value => Item.Preview;
 }
@@ -302,6 +304,33 @@ internal sealed partial class NotificationCenter : ObservableObject
         Render();
     }
 
+    private ToastKey? selected;
+    public bool InMessage => selected.HasValue;
+    public bool InList => !InMessage;
+    public ToastRow? CurrentMessage => selected is { } key
+        ? Rows.SelectMany(r => r.Messages).FirstOrDefault(m => m.Key == key) : null;
+    public string MessageHeading => CurrentMessage?.Item.Name ?? "消息已移除或不可见";
+    public string MessageBody => CurrentMessage?.Value ?? "请返回通知列表查看最新消息。";
+
+    internal ToastKey? Selected
+    {
+        get => selected;
+        set
+        {
+            selected = value;
+            OnPropertyChanged(nameof(InMessage));
+            OnPropertyChanged(nameof(InList));
+            RefreshMessage();
+        }
+    }
+
+    private void RefreshMessage()
+    {
+        OnPropertyChanged(nameof(CurrentMessage));
+        OnPropertyChanged(nameof(MessageHeading));
+        OnPropertyChanged(nameof(MessageBody));
+    }
+
     private void Render()
     {
         var now = clock.GetUtcNow();
@@ -336,6 +365,7 @@ internal sealed partial class NotificationCenter : ObservableObject
         }
 
         Rows = sources;
+        if (InMessage) RefreshMessage();
         if (Demo || Enabled)
             Status = items.Length == 0 ? "已连接 · 暂无通知"
                 : merged == items.Length ? "相关消息已合并至 GitHub 卡片"

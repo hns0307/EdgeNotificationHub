@@ -9,6 +9,7 @@ namespace EdgeNotificationHub;
 
 public partial class App : Application
 {
+    internal bool ResourcesOnly { get; init; }
     private Mutex? profileLock;
     private bool ownsLock;
     private EventWaitHandle? manualLaunch;
@@ -16,6 +17,7 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        if (ResourcesOnly) return;
         base.OnStartup(e);
         try
         {

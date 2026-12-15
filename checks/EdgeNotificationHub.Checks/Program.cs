@@ -9,6 +9,11 @@ internal static partial class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        if (args is ["--desktop-edges"])
+        {
+            CheckDesktopEdges();
+            return;
+        }
         if (args is ["--github"])
         {
             CheckGitHub().GetAwaiter().GetResult();
@@ -54,9 +59,10 @@ internal static partial class Program
         Console.WriteLine("PASS all Hub checks");
     }
 
+    // Pumping the WPF dispatcher must never launch the user's real profile or acquire its mutex.
     private static void CheckResizeHitTargets()
     {
-        var app = new App();
+        var app = new App { ResourcesOnly = true };
         app.InitializeComponent();
         HubTheme.Apply(app.Resources, new());
         var board = new BoardViewModel(LayoutDocument.CreateDefault(),
@@ -109,6 +115,7 @@ internal static partial class Program
             CheckCardInteraction(window, board);
             CheckCardSizing(window, board);
             CheckSettings(window, board);
+            CheckNotificationNavigation(window, board);
             CheckWindowLook(window, board);
         }
         finally { window.Close(); }

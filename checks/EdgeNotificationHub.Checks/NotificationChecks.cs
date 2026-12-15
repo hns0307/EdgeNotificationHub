@@ -86,10 +86,12 @@ internal static partial class Program
             var restarted = StartCenter();
             await restarted.ResumeAsync();
             Require(!restarted.AllowRemoval && restarted.UnreadCount == 1, "restart from system");
+            restarted.Selected = restarted.Rows.Single().Messages.Single().Key;
             reader.Items = [a with { Created = a.Created.AddSeconds(1) }];
             restarted.AllowRemoval = true;
             await restarted.RemoveOneAsync(a);
-            Require(reader.Removes == 3 && restarted.UnreadCount == 1, "reused id");
+            Require(reader.Removes == 3 && restarted.UnreadCount == 1 && restarted.CurrentMessage is null,
+                "reused id never redirects the open detail");
             reader.Items = [];
             await restarted.TickAsync();
             Require(restarted.UnreadCount == 0 && restarted.Rows.Count == 0, "system removal");

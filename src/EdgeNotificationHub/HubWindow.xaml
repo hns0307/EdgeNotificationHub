@@ -747,11 +747,21 @@
                   DataContext="{Binding Notifications}" Visibility="{Binding Open, Converter={StaticResource VisibleIf}}">
                 <DockPanel Margin="12,0,10,5">
                     <DockPanel DockPanel.Dock="Top" Margin="0,2,0,9">
-                        <Button DockPanel.Dock="Right" Content="返回卡片" Click="NotificationClick" Style="{StaticResource BackButton}" />
+                        <Button DockPanel.Dock="Right" Content="返回" Click="NotificationClick" Style="{StaticResource BackButton}" />
                         <Button DockPanel.Dock="Right" Content="GitHub" Click="GitHubClick" Padding="5,3" FontSize="12" Margin="4,0,5,0" />
                         <TextBlock Text="{Binding Heading}" FontWeight="SemiBold" FontSize="15" VerticalAlignment="Center" />
                     </DockPanel>
-                    <ScrollViewer x:Name="NotificationScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <Grid>
+                    <ScrollViewer Visibility="{Binding InMessage, Converter={StaticResource VisibleIf}}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <Border x:Name="ToastDetail" Style="{StaticResource Pane}" VerticalAlignment="Top" Focusable="True">
+                            <StackPanel>
+                                <TextBlock Text="{Binding MessageHeading}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding CurrentMessage.Label}" Style="{StaticResource StatusText}" Margin="0,4,0,9" />
+                                <TextBlock Text="{Binding MessageBody}" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+                    </ScrollViewer>
+                    <ScrollViewer Visibility="{Binding InList, Converter={StaticResource VisibleIf}}" x:Name="NotificationScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                         <StackPanel Margin="0,0,4,0">
                             <Border Style="{StaticResource Pane}" Visibility="{Binding ShowGuide, Converter={StaticResource VisibleIf}}">
                                 <StackPanel>
@@ -777,7 +787,7 @@
                                                     <ItemsControl.ItemTemplate>
                                                         <DataTemplate>
                                                             <StackPanel Margin="0,8,0,0">
-                                                                <Button Click="ReadToast" Style="{StaticResource QuietButton}" HorizontalContentAlignment="Stretch" ToolTip="仅在 Hub 标为已读">
+                                                                <Button Tag="{Binding Key}" Click="OpenToast" Style="{StaticResource QuietButton}" HorizontalContentAlignment="Stretch" ToolTip="查看消息并在 Hub 标为已读">
                                                                     <StackPanel>
                                                                         <TextBlock Text="{Binding Label}" Style="{StaticResource StatusText}" />
                                                                         <TextBlock Text="{Binding Value}" TextWrapping="Wrap" />
@@ -815,12 +825,13 @@
                             </ItemsControl>
                         </StackPanel>
                     </ScrollViewer>
+                    </Grid>
                 </DockPanel>
             </Grid>
             <DockPanel Grid.Row="1" Margin="12,2,11,4" DataContext="{Binding GitHub}"
                        Visibility="{Binding Open, Converter={StaticResource VisibleIf}}">
                 <DockPanel DockPanel.Dock="Top" Margin="0,0,0,9">
-                    <Button DockPanel.Dock="Right" Content="返回卡片" Click="GitHubClick" Style="{StaticResource BackButton}" />
+                    <Button DockPanel.Dock="Right" Content="返回" Click="GitHubClick" Style="{StaticResource BackButton}" />
                     <TextBlock Text="GitHub 通知" Style="{StaticResource PageTitle}" />
                 </DockPanel>
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
@@ -895,7 +906,7 @@
             <DockPanel Grid.Row="1" Margin="12,2,11,4" DataContext="{Binding Usage}"
                        Visibility="{Binding Open, Converter={StaticResource VisibleIf}}">
                 <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
-                    <Button DockPanel.Dock="Right" Content="返回卡片" Click="UsageClick" Style="{StaticResource BackButton}" />
+                    <Button DockPanel.Dock="Right" Content="返回" Click="UsageClick" Style="{StaticResource BackButton}" />
                     <Button DockPanel.Dock="Right" Content="刷新" Click="RefreshUsageClick" Padding="8,3"
                             IsEnabled="{Binding CanRefresh}" Margin="4,0,6,0" AutomationProperties.Name="刷新额度" />
                     <TextBlock Text="额度详情" Style="{StaticResource PageTitle}" />
@@ -969,7 +980,7 @@
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
                 <DockPanel>
-                    <Button DockPanel.Dock="Right" Style="{StaticResource BackButton}" Content="返回卡片" Click="SystemClick" />
+                    <Button DockPanel.Dock="Right" Style="{StaticResource BackButton}" Content="返回" Click="SystemClick" />
                     <Button DockPanel.Dock="Right" Style="{StaticResource CompactButton}" Content="{Binding PauseLabel}"
                             Margin="6,0" Click="PauseClick" ToolTip="暂停或继续刷新，不影响正在运行的进程" />
                     <Grid>
@@ -1105,7 +1116,7 @@
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
                 <DockPanel LastChildFill="True" Margin="0,1,0,8">
-                    <Button DockPanel.Dock="Right" Content="返回面板" Click="TaskbarClick" Style="{StaticResource BackButton}" />
+                    <Button DockPanel.Dock="Right" Content="返回" Click="TaskbarClick" Style="{StaticResource BackButton}" />
                     <StackPanel>
                         <TextBlock Text="正在运行" Style="{StaticResource PageTitle}" />
                         <TextBlock Text="{Binding Status}" Style="{StaticResource StatusText}" />
@@ -1204,7 +1215,7 @@
                   Visibility="{Binding CardDetails, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource VisibleIf}}">
                 <DockPanel DataContext="{Binding DetailCard, RelativeSource={RelativeSource AncestorType=Window}}">
                     <DockPanel DockPanel.Dock="Top" Margin="0,1,0,8">
-                        <Button DockPanel.Dock="Right" Content="返回卡片" Click="GenericBackClick" Style="{StaticResource BackButton}" />
+                        <Button DockPanel.Dock="Right" Content="返回" Click="GenericBackClick" Style="{StaticResource BackButton}" />
                         <TextBlock Text="{Binding Title}" Style="{StaticResource PageTitle}" />
                     </DockPanel>
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
@@ -1302,7 +1313,7 @@
             </Grid>
             <DockPanel Grid.Row="1" Margin="12,0,8,0" Visibility="{Binding SettingsOpen, Converter={StaticResource VisibleIf}}">
                 <DockPanel DockPanel.Dock="Top" Margin="0,0,4,9">
-                    <Button Content="返回卡片" DockPanel.Dock="Right" Click="GenericBackClick" Style="{StaticResource BackButton}" />
+                    <Button Content="返回" DockPanel.Dock="Right" Click="GenericBackClick" Style="{StaticResource BackButton}" />
                     <TextBlock Text="设置" Style="{StaticResource PageTitle}" />
                 </DockPanel>
                 <ScrollViewer x:Name="SettingsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
