@@ -42,6 +42,18 @@ internal static partial class Program
         Require(Parse("""{"rateLimits":{"limitId":"other","primary":{"usedPercent":1}}}""").Codex.Length == 0, "unrelated limits");
         var dot = Parse("""{"rateLimitsByLimitId":{"dot":{"limitId":"dot","primary":{"usedPercent":20,"windowDurationMins":300},"secondary":{"usedPercent":33,"windowDurationMins":1440}}}}""");
         Require(dot.Dot?.Remaining == 67 && dot.Codex.Length == 0, "only separate daily Dot data");
+        foreach (string invalid in new[]
+        {
+            """{"limitId":"codex","primary":{"usedPercent":20,"windowDurationMins":1440}}""",
+            """{"spendControlReached":true,"primary":{"usedPercent":20,"windowDurationMins":1440}}""",
+            """{"primary":{"usedPercent":20,"windowDurationMins":1440,"resetsAt":9999999999999}}""",
+            """{"primary":{"usedPercent":20,"windowDurationMins":1440},"secondary":{"usedPercent":52,"windowDurationMins":1440}}"""
+        })
+        {
+            var isolated = Parse($$$"""{"rateLimitsByLimitId":{"codex":{"primary":{"usedPercent":15,"windowDurationMins":300}},"dot":{{{invalid}}}}}""");
+            Require(isolated.Dot is null && isolated.Codex is [{ Remaining: 85 }] && !isolated.Restricted,
+                "ambiguous or restricted Dot data cannot supply a number or alter the independent Codex bucket");
+        }
         var denied = Parse("""{"ordinaryUsageAllowed":false,"rateLimits":{"primary":{"usedPercent":10}}}""");
         Require(denied.Restricted, "do not infer permission from a percentage");
 

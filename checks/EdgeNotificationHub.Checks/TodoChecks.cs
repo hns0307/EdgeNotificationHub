@@ -65,6 +65,8 @@ internal static partial class Program
         internal int Reads, Writes;
         internal string? Cursor;
         internal JsonElement Sent;
+        internal bool LoseReply, IncompleteSnapshot, DelayedIssue;
+        internal (Guid Uuid, Guid TempId) LastAdd;
         internal TaskCompletionSource? ReadGate, WriteGate;
         internal readonly TaskCompletionSource Writing = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal HttpStatusCode Code = HttpStatusCode.OK;
@@ -80,8 +82,11 @@ internal static partial class Program
                 using var json = JsonDocument.Parse(commands);
                 var command = json.RootElement[0];
                 Sent = command.GetProperty("args").Clone();
+                if (command.GetProperty("type").GetString() == "item_add")
+                    LastAdd = (command.GetProperty("uuid").GetGuid(), command.GetProperty("temp_id").GetGuid());
                 Writing.TrySetResult();
                 if (WriteGate != null) await WriteGate.Task;
+                if (LoseReply) throw new HttpRequestException("connection lost after command");
                 body = JsonSerializer.Serialize(new { sync_status = new Dictionary<string, string>
                     { [command.GetProperty("uuid").GetString()!] = "ok" } });
             }
@@ -90,11 +95,61 @@ internal static partial class Program
                 var id = (++Reads).ToString();
                 Cursor = form["sync_token"];
                 if (ReadGate != null) await ReadGate.Task; // Simulate cancellation observed late.
-                body = JsonSerializer.Serialize(new { full_sync = true, sync_token = id,
+                if (IncompleteSnapshot) body = """{"full_sync":true,"sync_token":"broken"}""";
+                else if (DelayedIssue && Cursor == "snapshot")
+                    body = """{"full_sync":false,"sync_token":"fresh","items":[{"id":"t","project_id":"p","content":"linked","description":"https://github.com/example/hub/issues/8"}]}""";
+                else body = JsonSerializer.Serialize(new { full_sync = true, sync_token = DelayedIssue ? "snapshot" : id,
                     items = new[] { new { id, project_id = "p", content = "task" } } });
             }
             return new(Code) { Content = new StringContent(body) };
         }
+    }
+
+    private static async Task CheckTodoRetries(LayoutStore store)
+    {
+        var handler = new DelayedTodo { LoseReply = true };
+        using var client = new HttpClient(handler);
+        TodoBoard Start() => new(new BoardViewModel(store.Read(), store, DemoCards.All), client,
+            () => (new TodoTarget("p", "example/hub"), "retry-token"));
+        var vm = Start();
+        await vm.Toggle();
+        vm.Title = "synthetic unsaved draft";
+        await vm.Sync(force: true, add: true);
+        var first = handler.LastAdd;
+        var cached = store.Read().Todo;
+        string payload = JsonSerializer.Serialize(cached);
+        Require(vm.Status.Contains("不确定") && cached.PendingAdds.Count == 1 &&
+            !payload.Contains(vm.Title) && !payload.Contains("retry-token"), "lost reply retains only opaque retry metadata");
+        var expiry = cached.PendingAdds.Single().Value.Created.AddDays(14);
+        using var delta = JsonDocument.Parse("""{"full_sync":false,"sync_token":"next","items":[]}""");
+        Require(cached.Merge(delta.RootElement, new("p", "example/hub"), expiry).PendingAdds.Count == 0,
+            "expired command IDs are retired on the next successful sync");
+        vm.Stop();
+        vm = Start();
+        handler.LoseReply = false;
+        await vm.Toggle();
+        await vm.Sync(force: true);
+        Require(handler.Writes == 1, "restart and refresh never replay an uncertain write");
+        vm.Title = "synthetic unsaved draft";
+        await vm.Sync(force: true, add: true);
+        Require(handler.Writes == 2 && handler.LastAdd == first && store.Read().Todo.PendingAdds.Count == 0,
+            "manual retry reuses both Todoist IDs across restart until acknowledged");
+        vm.Title = "synthetic unsaved draft";
+        await vm.Sync(force: true, add: true);
+        Require(handler.LastAdd != first, "new action after acknowledgement receives fresh IDs");
+        handler.IncompleteSnapshot = true;
+        cached = store.Read().Todo;
+        vm.Title = "skip write";
+        await vm.Sync(force: true, add: true);
+        Require(handler.Writes == 3 && store.Read().Todo.Cursor == cached.Cursor && vm.Rows.Single().Id == cached.Rows.Keys.Single(),
+            "incomplete full sync cannot wipe a good cache or authorize a write");
+        handler.IncompleteSnapshot = false;
+        handler.DelayedIssue = true;
+        vm.Issue = "8";
+        await vm.Sync(force: true, add: true);
+        Require(handler.Writes == 3 && vm.Status.Contains("不重复") && store.Read().Todo.Cursor == "fresh",
+            "incremental catch-up after a delayed full snapshot prevents duplicate Issue tasks");
+        vm.Stop();
     }
 
     private static async Task CheckTodoSessions(LayoutStore store)
@@ -223,6 +278,7 @@ internal static partial class Program
             Require(!vm.Enabled && vm.Rows.Length == 0 && fixture.Writes == 2 &&
                 store.Read().Todo.Rows.Count == 0 && store.Read().Todo.Cursor == "*" && vm.Status.Contains("验证邮箱", StringComparison.Ordinal), "auth failures stop and do not retry mutations");
             await CheckTodoSessions(store);
+            await CheckTodoRetries(store);
             Console.WriteLine("PASS Todoist opt-in, project-only cache, cursor, writes, stable IDs, external update and auth/offline paths");
         }
         finally

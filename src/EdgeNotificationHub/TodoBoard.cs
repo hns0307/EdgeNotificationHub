@@ -50,18 +50,23 @@ internal sealed record TodoRow(string Id, string Name, string Issue, string Due)
     public string Info => string.Join(" · ", new[] { Issue, Due }.Where(value => value.Length > 0));
 }
 
+internal sealed record PendingTodoAdd(Guid Uuid, Guid TempId, DateTimeOffset Created);
+
 internal sealed class TodoCache
 {
     public string Scope { get; set; } = "";
     public string Cursor { get; set; } = "*";
     public Dictionary<string, TodoRow> Rows { get; set; } = new();
     public DateTimeOffset? Updated { get; set; }
+    public Dictionary<string, PendingTodoAdd> PendingAdds { get; set; } = new();
 
     internal TodoCache Merge(JsonElement delta, TodoTarget target, DateTimeOffset now)
     {
         string cursor = delta.GetProperty("sync_token").GetString() ?? "";
-        if (cursor.Length == 0) throw new InvalidDataException();
-        var rows = delta.GetProperty("full_sync").GetBoolean() ? new Dictionary<string, TodoRow>() : new(Rows);
+        bool full = delta.GetProperty("full_sync").GetBoolean();
+        if (string.IsNullOrWhiteSpace(cursor) || cursor == "*" || (full && !delta.TryGetProperty("items", out _)))
+            throw new InvalidDataException();
+        var rows = full ? new Dictionary<string, TodoRow>() : new(Rows);
         if (delta.TryGetProperty("items", out var items))
         {
             foreach (var item in items.EnumerateArray())
@@ -91,7 +96,10 @@ internal sealed class TodoCache
                 rows[id] = new(id, Field("content"), issue is null ? "" : target.Repository + "#" + issue[target.IssuePrefix.Length..], due);
             }
         }
-        return new() { Scope = Scope, Cursor = cursor, Rows = rows, Updated = now };
+        // Todoist guarantees command UUID deduplication for at least 14 days.
+        var pending = (PendingAdds ?? []).Where(pair => pair.Value is { } add &&
+            add.Created <= now && now - add.Created < TimeSpan.FromDays(14)).ToDictionary();
+        return new() { Scope = Scope, Cursor = cursor, Rows = rows, Updated = now, PendingAdds = pending };
     }
 }
 
@@ -205,7 +213,7 @@ internal sealed partial class TodoBoard(
             if (cache.Scope != current.Scope) cache = new() { Scope = current.Scope! };
             ShowRows(cache);
             Status = "同步中…";
-            cache = await ReadDelta(cache, target, token, ct);
+            cache = await ReadDelta(cache, target, token, ct, beforeWrite: add || complete is not null);
             if (ct.IsCancellationRequested || session != current) return;
             Persist(cache);
 
@@ -219,16 +227,44 @@ internal sealed partial class TodoBoard(
                 if (complete is not null && !cache.Rows.ContainsKey(complete))
                 { Status = "任务已完成、已删除或已移出此项目，未发送修改。"; return; }
 
-                string uuid = Guid.NewGuid().ToString();
-                object command = add
-                    ? new { type = "item_add", uuid, temp_id = Guid.NewGuid().ToString(),
+                string? draftKey = null;
+                object command;
+                string uuid;
+                if (add)
+                {
+                    // A connection can drop after Todoist applied the command. Keep only
+                    // opaque IDs and a scoped fingerprint for the next manual retry.
+                    draftKey = Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(token),
+                        Encoding.UTF8.GetBytes($"EdgeHub/Todoist/add|{cache.Scope}|{number}|{title}")));
+                    if (!cache.PendingAdds.TryGetValue(draftKey, out var pending))
+                    {
+                        pending = new(Guid.NewGuid(), Guid.NewGuid(), DateTimeOffset.UtcNow);
+                        cache.PendingAdds[draftKey] = pending;
+                        board.Save();
+                    }
+                    uuid = pending.Uuid.ToString();
+                    command = new { type = "item_add", uuid, temp_id = pending.TempId,
                         args = new { project_id = target.ProjectId, content = title,
-                            description = number.Length == 0 ? "" : target.IssuePrefix + number } }
-                    : new { type = "item_close", uuid, args = new { id = complete } };
+                            description = number.Length == 0 ? "" : target.IssuePrefix + number } };
+                }
+                else
+                {
+                    uuid = Guid.NewGuid().ToString();
+                    command = new { type = "item_close", uuid, args = new { id = complete } };
+                }
                 attemptedWrite = true;
                 var result = await Post(token, new() { ["commands"] = JsonSerializer.Serialize(new[] { command }) }, ct);
                 if (session != current) return;
-                if (result.GetProperty("sync_status").GetProperty(uuid).ToString() != "ok")
+                var outcome = result.GetProperty("sync_status").GetProperty(uuid);
+                bool accepted = outcome.ValueKind == JsonValueKind.String && outcome.GetString() == "ok";
+                if (!accepted && outcome.ValueKind != JsonValueKind.Object)
+                    throw new InvalidDataException();
+                if (draftKey is not null)
+                {
+                    cache.PendingAdds.Remove(draftKey);
+                    board.Save();
+                }
+                if (!accepted)
                 { Status = "Todoist 拒绝此操作；请从项目核对任务状态。"; return; }
                 wrote = true;
                 if (ct.IsCancellationRequested || session != current) return;
@@ -288,15 +324,24 @@ internal sealed partial class TodoBoard(
         .OrderBy(row => row.Due.Length == 0 ? "\uffff" : row.Due, StringComparer.Ordinal)
         .ThenBy(row => row.Name, StringComparer.CurrentCulture).ToArray();
 
-    private async Task<TodoCache> ReadDelta(TodoCache cache, TodoTarget target, string token, CancellationToken ct)
+    private async Task<TodoCache> ReadDelta(TodoCache cache, TodoTarget target, string token, CancellationToken ct,
+        bool beforeWrite = false)
     {
         async Task<JsonElement> Read(string cursor) =>
             await Post(token, new() { ["resource_types"] = "[\"items\"]", ["sync_token"] = cursor }, ct);
         JsonElement delta;
-        try { delta = await Read(cache.Cursor); }
+        string cursor = cache.Cursor;
+        try { delta = await Read(cursor); }
         catch (HttpRequestException error) when (cache.Cursor != "*" && error.StatusCode == HttpStatusCode.BadRequest)
-        { delta = await Read("*"); }
-        return cache.Merge(delta, target, DateTimeOffset.UtcNow);
+        { cursor = "*"; delta = await Read(cursor); }
+        bool full = delta.GetProperty("full_sync").GetBoolean();
+        if (cursor == "*" && !full) throw new InvalidDataException();
+        var next = cache.Merge(delta, target, DateTimeOffset.UtcNow);
+        // Full snapshots may lag for large accounts. Reconcile once before
+        // deciding whether an Issue already has a task or a task can be closed.
+        if (beforeWrite && full)
+            next = next.Merge(await Read(next.Cursor), target, DateTimeOffset.UtcNow);
+        return next;
     }
 
     private async Task<JsonElement> Post(string token, Dictionary<string, string> form, CancellationToken ct)
