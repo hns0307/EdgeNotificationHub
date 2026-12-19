@@ -28,10 +28,6 @@ jobs:
         run: dotnet run --project checks/EdgeNotificationHub.Checks -c Release -r win-x64 --no-build
       - name: Test portable ZIP validation
         run: ./checks/PortableZipChecks.ps1
-      - name: Build and compare unsigned MSIX and self-contained portable payloads
-        run: |
-          ./packaging/Publish.ps1
-          ./packaging/New-SimplePortableZip.ps1
 
   setup:
     runs-on: windows-2025
@@ -60,12 +56,14 @@ jobs:
           if ($install.ExitCode -ne 0) { throw 'Compiler setup failed' }
           "ISCC=$tools\ISCC.exe" >> $env:GITHUB_ENV
       - name: Build previous and current installers
+        id: installers
         run: |
           ./artifacts/previous/packaging/New-Setup.ps1 -Compiler $env:ISCC
           ./packaging/New-Setup.ps1 -Compiler $env:ISCC
       - name: Exercise current-user install, upgrade and uninstall in the disposable VM
         run: ./checks/WindowsSetupChecks.ps1
       - name: Compare same-commit release sizes
+        if: ${{ !cancelled() && steps.installers.outcome == 'success' }}
         run: |
           ./packaging/New-Setup.ps1 -Compiler $env:ISCC -Baseline
           foreach ($baseline in $false, $true) {

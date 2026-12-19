@@ -23,12 +23,18 @@ function Test-StartMenu([string]$version) {
     Start-Process -FilePath $link
     for ($i = 0; $i -lt 80; $i++) {
         Start-Sleep -Milliseconds 250
-        $hub = Get-Process -Name EdgeNotificationHub -ErrorAction SilentlyContinue | Where-Object Path -eq $exe
-        if ($hub -and $hub.MainWindowHandle -ne [IntPtr]::Zero -and (Test-Path $layout)) { break }
+        $hub = Get-Process -Name EdgeNotificationHub -ErrorAction SilentlyContinue |
+            Where-Object { $_.Path -eq $exe -and $_.MainWindowTitle -eq 'Edge Notification Hub' }
+        if ($hub -and (Test-Path $layout)) { break }
     }
-    if (!$hub -or $hub.MainWindowHandle -eq [IntPtr]::Zero -or !(Test-Path $layout)) { throw 'Start menu launch failed' }
+    if (!$hub -or !$hub.WaitForInputIdle(15000) -or !(Test-Path $layout)) { throw "Start menu launch failed for $version" }
     if ($hub.Modules.FileName -notcontains (Join-Path $app 'coreclr.dll')) { throw 'The bundled runtime was not loaded' }
-    if (!$hub.CloseMainWindow() -or !$hub.WaitForExit(15000) -or $hub.ExitCode -ne 0) { throw 'Hub did not close cleanly' }
+    # Get-Process attaches by PID. Hold a process handle before closing, so the exit
+    # status is still queryable after the last window and the process disappear.
+    $null = $hub.Handle
+    if (!$hub.CloseMainWindow()) { throw "Could not request close for $version" }
+    if (!$hub.WaitForExit(15000)) { throw "Timeout closing $version" }
+    if ($hub.ExitCode -ne 0) { throw "Hub $version exited with code [$($hub.ExitCode)]" }
     "PASS Start menu launch $version with private runtime"
 }
 $old = Get-Item './artifacts/previous/artifacts/release/EdgeNotificationHub-0.5.4-Setup-x64.exe'
