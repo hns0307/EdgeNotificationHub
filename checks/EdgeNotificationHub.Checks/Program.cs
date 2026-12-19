@@ -14,6 +14,11 @@ internal static partial class Program
             CheckDesktopEdges();
             return;
         }
+        if (args is ["--live-github"])
+        {
+            CheckLiveGitHub().GetAwaiter().GetResult();
+            return;
+        }
         if (args is ["--github"])
         {
             CheckGitHub().GetAwaiter().GetResult();
