@@ -32,3 +32,45 @@ jobs:
         run: |
           ./packaging/Publish.ps1
           ./packaging/New-SimplePortableZip.ps1
+
+  setup:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          ref: 18410b5d6b4b4b3e79bafaf25ef107d048c10a03
+          path: artifacts/previous
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - name: Prepare Inno Setup 7.1.1 x64
+        run: |
+          $installer = Join-Path $env:RUNNER_TEMP 'innosetup-7.1.1-x64.exe'
+          Invoke-WebRequest 'https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe' -OutFile $installer
+          if ((Get-FileHash $installer).Hash -ne '8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0') {
+            throw 'Inno Setup checksum mismatch'
+          }
+          $tools = Join-Path $env:RUNNER_TEMP Inno
+          $install = Start-Process $installer -Wait -PassThru -ArgumentList "/VERYSILENT /CURRENTUSER /NORESTART /SUPPRESSMSGBOXES /DIR=`"$tools`""
+          if ($install.ExitCode -ne 0) { throw 'Compiler setup failed' }
+          "ISCC=$tools\ISCC.exe" >> $env:GITHUB_ENV
+      - name: Build previous and current installers
+        run: |
+          ./artifacts/previous/packaging/New-Setup.ps1 -Compiler $env:ISCC
+          ./packaging/New-Setup.ps1 -Compiler $env:ISCC
+      - name: Exercise current-user install, upgrade and uninstall in the disposable VM
+        run: ./checks/WindowsSetupChecks.ps1
+      - name: Compare same-commit release sizes
+        run: |
+          ./packaging/New-Setup.ps1 -Compiler $env:ISCC -Baseline
+          foreach ($baseline in $false, $true) {
+            $out = if ($baseline) { 'artifacts/release/baseline' } else { 'artifacts/release' }
+            ./packaging/Publish.ps1 -OutputRoot $out -Baseline:$baseline
+            ./packaging/New-SimplePortableZip.ps1 -OutputRoot $out -Baseline:$baseline
+          }
+          ./packaging/Measure-Release.ps1

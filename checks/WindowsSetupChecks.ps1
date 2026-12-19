@@ -1,0 +1,80 @@
+# Exercise only the ephemeral current user on GitHub's clean Windows runner.
+$ErrorActionPreference = 'Stop'
+if (!$IsWindows -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Requires a disposable GitHub-hosted Windows runner' }
+$app = Join-Path $env:LOCALAPPDATA 'Programs/EdgeNotificationHub'
+$exe = Join-Path $app 'EdgeNotificationHub.exe'
+$link = Join-Path ([Environment]::GetFolderPath('Programs')) 'Edge Notification Hub (Desktop).lnk'
+$layout = Join-Path $env:LOCALAPPDATA 'EdgeNotificationHub/layout.db'
+$uninstall = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{A46C101B-DDF8-4F1C-B7BA-182B7E2B6476}_is1'
+function Test-HubLoginEntry {
+    $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+    (Test-Path $run) -and $null -ne (Get-Item $run).GetValue('EdgeNotificationHub.Desktop.A46C101B')
+}
+if ((Test-Path $app) -or (Test-Path $layout) -or (Test-Path $link) -or (Test-Path $uninstall) -or (Test-HubLoginEntry)) {
+    throw 'Existing installation or user data'
+}
+function Invoke-Setup([string]$file) {
+    $process = Start-Process -FilePath $file -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -PassThru -Wait
+    if ($process.ExitCode -ne 0) { throw "Setup failed with exit code $($process.ExitCode)" }
+}
+function Test-StartMenu([string]$version) {
+    if ((Get-ItemProperty $uninstall).DisplayVersion -ne $version -or (Test-HubLoginEntry)) { throw 'Unexpected installer registration' }
+    if ((New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath -ne $exe) { throw 'Unexpected shortcut target' }
+    Start-Process -FilePath $link
+    for ($i = 0; $i -lt 80; $i++) {
+        Start-Sleep -Milliseconds 250
+        $hub = Get-Process -Name EdgeNotificationHub -ErrorAction SilentlyContinue | Where-Object Path -eq $exe
+        if ($hub -and $hub.MainWindowHandle -ne [IntPtr]::Zero -and (Test-Path $layout)) { break }
+    }
+    if (!$hub -or $hub.MainWindowHandle -eq [IntPtr]::Zero -or !(Test-Path $layout)) { throw 'Start menu launch failed' }
+    if ($hub.Modules.FileName -notcontains (Join-Path $app 'coreclr.dll')) { throw 'The bundled runtime was not loaded' }
+    if (!$hub.CloseMainWindow() -or !$hub.WaitForExit(15000) -or $hub.ExitCode -ne 0) { throw 'Hub did not close cleanly' }
+    "PASS Start menu launch $version with private runtime"
+}
+$old = Get-Item './artifacts/previous/artifacts/release/EdgeNotificationHub-0.5.4-Setup-x64.exe'
+$new = Get-Item './artifacts/release/EdgeNotificationHub-*-Setup-x64.exe'
+Invoke-Setup $old.FullName
+Test-StartMenu '0.5.4'
+# Use a synthetic layout to exercise upgrade preservation without a desktop session or credentials.
+@'
+import json, sqlite3, sys
+with sqlite3.connect(sys.argv[1]) as db:
+    row = db.execute("SELECT json FROM layout WHERE id=1").fetchone()
+    doc = json.loads(row[0])
+    doc["Sections"][0]["Name"] = "Upgrade fixture"
+    doc["Theme"] = {"Mode": 2, "Accent": "#128F53"}
+    doc["Hotkey"] = {"Modifiers": 0, "Key": 125}
+    doc["Updates"] = {"Automatic": False}
+    db.execute("UPDATE layout SET json=? WHERE id=1", (json.dumps(doc),))
+'@ | python - $layout
+if ($LASTEXITCODE) { throw 'Could not prepare isolated layout' }
+$before = (Get-FileHash $layout).Hash
+Invoke-Setup $new.FullName
+if ((Get-FileHash $layout).Hash -ne $before) { throw 'Upgrade changed user data' }
+$metadata = Get-Content "$($new.FullName).json" -Raw | ConvertFrom-Json
+if ((Get-FileHash "$app/EdgeNotificationHub.dll").Hash -ne $metadata.AppSHA256) { throw 'Upgrade did not replace the binary' }
+# Simulate Windows invoking the registered command, without changing the user's login settings.
+$login = Start-Process $exe -ArgumentList '--startup' -PassThru
+if (!$login.WaitForInputIdle(15000)) { throw 'Login launch did not initialize' }
+$second = Start-Process $exe -ArgumentList '--startup' -PassThru
+if (!$second.WaitForExit(10000) -or $second.ExitCode -ne 0) { throw 'Duplicate startup did not exit' }
+$login.Refresh()
+if ($login.HasExited -or $login.MainWindowHandle -ne [IntPtr]::Zero) { throw 'Login launch did not stay hidden' }
+Test-StartMenu $metadata.Version
+if (!$login.WaitForExit(5000)) { throw 'Manual activation did not reuse the login process' }
+'PASS simulated login launch, duplicate suppression and manual activation'
+@'
+import json, sqlite3, sys
+with sqlite3.connect(sys.argv[1]) as db:
+    doc = json.loads(db.execute("SELECT json FROM layout WHERE id=1").fetchone()[0])
+    assert doc["Sections"][0]["Name"] == "Upgrade fixture"
+    assert doc["Theme"] == {"Mode": 2, "Accent": "#128F53"}
+    assert doc["Hotkey"] == {"Modifiers": 0, "Key": 125}
+'@ | python - $layout
+if ($LASTEXITCODE) { throw 'Profile lost settings after relaunch' }
+"Installed bytes=$((Get-ChildItem $app -File -Recurse | Measure-Object Length -Sum).Sum)"
+$before = (Get-FileHash $layout).Hash
+Invoke-Setup (Get-Item "$app/unins*.exe").FullName
+if ((Test-Path $app) -or (Test-Path $link) -or (Test-Path $uninstall) -or (Test-HubLoginEntry) -or
+    (Get-FileHash $layout).Hash -ne $before) { throw 'Unexpected state after uninstall' }
+'PASS current-user upgrade, default startup off, unchanged profile and uninstall cleanup'
