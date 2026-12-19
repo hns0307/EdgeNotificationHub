@@ -54,6 +54,7 @@ try {
         [void]$remaining.Remove($name)
     }
     if ($remaining.Count) { throw "Unexpected portable files: $($remaining.Keys -join ', '). Choose a fresh -OutputRoot." }
+    & (Join-Path $PSScriptRoot 'Assert-PublishPayload.ps1') -Directory $portable
     if ($PassThru) { return $verified }
     $count = $verified.Count
     Write-Output "PASS unsigned MSIX manifest, capabilities, entry point, $count identical portable payload files"

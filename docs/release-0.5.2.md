@@ -51,3 +51,15 @@ foreach($base in $false,$true){
 - Setup EXE `A78CFE3E2B2520CF106FE6F8D203F5A996792C27D3D97AECEDB20CEFF75A5B6F`
 - ZIP `CB5788C13D235B7CF4955D8A996258A996B8620666D5DF07A6C9B6B25D74BFCC`
 - 未签名 MSIX `2DD603E63956A5FBFD2A7FA6D8ACDF523912622B2FD18A5CACC45ECB2ECAE45F`
+
+## 后续构建的核验方法
+
+当前打包脚本在生成 Setup、MSIX 和便携 ZIP 前，按发布目录的 `EdgeNotificationHub.deps.json` 核对 win-x64 运行文件，按仓库第三方声明核对许可。缺失核心文件、额外的测试程序集、`github.dpapi` 或混入许可目录的本地文件会中止打包。生成 MSIX 时请为每次构建选择新的输出目录。保留同名产物时，换用新的检出目录执行上面的对照流程。
+
+Setup 旁的 `.exe.json` 包含版本、源码提交、工作区是否有改动、安装程序和主程序集的 SHA-256、下载及应用负载字节数。使用干净检出生成两组包，确认 `Dirty` 为 `false`。运行 `Measure-Release.ps1` 会核对两组提交、安装程序哈希和三种格式中的主程序集哈希。可在 PowerShell 7 下单独运行 `./checks/PortableZipChecks.ps1`，使用合成附件验证拒绝条件。
+
+干净 Windows 11 x64 的跨版本验收仍需另做。请使用没有预装 .NET Desktop Runtime 的测试用户环境，分别记录下列结果。
+
+1. 安装旧版，从开始菜单启动，验证贴边、SQLite 布局、主题、快捷键和 GitHub 公开示例。默认不启用登录启动，退出 Hub 后注销并重新登录，确认没有 Hub 实例。
+2. 在 Hub 设置启用登录启动，退出后覆盖升级。重新登录后确认只运行一个收起的实例，前台窗口未被 Hub 激活。用快捷键呼出并核对布局、主题和快捷键。检查 Windows 禁用该启动项后 Hub 会明确提示。
+3. 在 Windows 恢复该项，再在 Hub 关闭它，重新登录验证不再启动。再次开启后卸载，核对当前用户的专用 Run 值、程序目录和快捷方式已清除，布局保留。签名 MSIX 的 StartupTask 需单独复测。

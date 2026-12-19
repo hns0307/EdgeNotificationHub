@@ -14,11 +14,33 @@ internal static class LoginStartup
     private const string Installer = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\{A46C101B-DDF8-4F1C-B7BA-182B7E2B6476}_is1";
     internal static string Command(string exe) => "\"" + exe + "\" " + Argument;
 
+    // The portable and installed executables are identical. Reuse the installer's
+    // per-user registration for both startup and download selection.
+    internal static bool? IsSetupInstall()
+    {
+        try
+        {
+            using var install = Registry.CurrentUser.OpenSubKey(Installer);
+            return install is null ? false : MatchesInstallLocation(install.GetValue("InstallLocation"), Environment.ProcessPath);
+        }
+        catch (Exception e) when (e is UnauthorizedAccessException or System.Security.SecurityException or System.IO.IOException)
+        {
+            return null;
+        }
+    }
+
+    internal static bool? MatchesInstallLocation(object? location, string? executable)
+    {
+        if (location is not string path || !System.IO.Path.IsPathFullyQualified(path) || string.IsNullOrWhiteSpace(executable))
+            return null;
+        return string.Equals(System.IO.Path.Combine(path, "EdgeNotificationHub.exe"), executable, StringComparison.OrdinalIgnoreCase);
+    }
+
     internal static LoginState Inspect(string command, object? entry, object? approval)
     {
         if (entry is not null && !Equals(entry, command))
             return new(false, false, "同名启动项由其他程序管理，未修改。");
-        if (approval is not null && (approval is not byte[] bytes || bytes.Length < 4 || bytes[0] is not (2 or 6)))
+        if (approval is not null && (approval is not byte[] bytes || bytes.Length < 4 || BitConverter.ToUInt32(bytes) is not (2 or 6)))
             return new(false, false, "Windows 已禁用或限制此项，请在系统的启动应用中检查。");
         if (command.Length > 260) return new(false, false, "安装路径过长，无法注册。");
         return new(entry is not null, true, entry is null ? "仅当前用户，默认关闭。" : "已开启 · 登录后静默收起");
@@ -46,9 +68,10 @@ internal static class LoginStartup
                 task.Disable();
                 return PackageState(task.State);
             }
-            using var install = Registry.CurrentUser.OpenSubKey(Installer);
-            if (install?.GetValue("InstallLocation") is not string path || string.IsNullOrWhiteSpace(path) ||
-                !string.Equals(System.IO.Path.Combine(path, "EdgeNotificationHub.exe"), Environment.ProcessPath, StringComparison.OrdinalIgnoreCase))
+            var installed = IsSetupInstall();
+            if (installed is null)
+                return new(false, false, "无法确认安装位置，请检查当前用户的安装信息。");
+            if (!installed.Value)
                 return new(false, false, "便携版不注册自启。请使用普通安装版或 MSIX。");
             string command = Command(Environment.ProcessPath!);
             LoginState Read()
