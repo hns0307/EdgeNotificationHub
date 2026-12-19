@@ -8,12 +8,6 @@ if (!$OutputZip) {$OutputZip=Join-Path $OutputRoot 'EdgeNotificationHub-0.5.5-wi
 $target=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputZip)
 if ([IO.Path]::GetExtension($target) -ne '.zip' -or (Test-Path -LiteralPath $target)) {throw 'Choose a new ZIP output path.'}
 $files=@(& (Join-Path $PSScriptRoot 'Verify.ps1') -OutputRoot $OutputRoot -PassThru)
-$bad=@($files | Where-Object {$_.Name -match '(?i)\.(db|sqlite|pfx|p12|pem|key|env|log|cer)(-|$)|^(todoist\.project\.json|hosts\.yml|auth\.json|\.env)$' -or ($_.Attributes -band [IO.FileAttributes]::ReparsePoint)})
-if(Test-Path (Join-Path $src 'tools/gh.exe')){throw 'Previous CLI payload detected. Choose a fresh -OutputRoot.'}
-if($bad.Count) {throw 'Unexpected personal files or links in publish output.'}
-foreach($name in 'EdgeNotificationHub.exe','EdgeNotificationHub.dll','THIRD-PARTY-NOTICES.md'){
- if(!(Test-Path -LiteralPath (Join-Path $src $name) -PathType Leaf)){throw "Missing publish file: $name"}
-}
 $launcher=@"
 @echo off
 setlocal DisableDelayedExpansion

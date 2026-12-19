@@ -14,13 +14,13 @@ internal static partial class Program
             hub.UpdateLayout();
             return Find<ListBoxItem>(hub, item => item.Content is HubCard { Id: "tasks" })!;
         }
-        void Drag(string axis, int x, int y)
+        void Drag(string axis, int x, int y, bool canceled = false)
         {
             var grip = Find<Thumb>(Current(), t => t.Tag as string == axis)!;
             grip.RaiseEvent(new DragStartedEventArgs(0, 0) { RoutedEvent = Thumb.DragStartedEvent });
             grip.RaiseEvent(new DragDeltaEventArgs(x, y) { RoutedEvent = Thumb.DragDeltaEvent });
             hub.UpdateLayout();
-            grip.RaiseEvent(new DragCompletedEventArgs(x, y, false) { RoutedEvent = Thumb.DragCompletedEvent });
+            grip.RaiseEvent(new DragCompletedEventArgs(x, y, canceled) { RoutedEvent = Thumb.DragCompletedEvent });
             hub.UpdateLayout();
         }
         board.LayoutIndex = (int)LayoutMode.Horizontal;
@@ -40,6 +40,10 @@ internal static partial class Program
         Require(scroll.ScrollableWidth > 0 && scroll.ViewportWidth > item.ActualWidth,
             "overflowing cards scroll in device-independent pixels");
         double h = item.ActualHeight;
+        Drag("Width", 0, 30);
+        Drag("Both", 50, 30, canceled: true);
+        Require(!board.Document.HorizontalCards.ContainsKey("tasks") && Math.Abs(item.ActualWidth - 166) < 1 &&
+            Math.Abs(item.ActualHeight - h) < 1, "off-axis and canceled drags leave automatic sizing intact");
         Drag("Width", 40, 19);
         Require(item.ActualWidth > 190 && Math.Abs(item.ActualHeight - h) < 1, "width grip only");
         double customWidth = item.ActualWidth;
@@ -58,6 +62,14 @@ internal static partial class Program
         Require(Math.Abs(item.ActualWidth - narrow) < 1 && !hub.CardDetails && hub.Width == 370, "height grip, no click or window change");
         Drag("Both", 5000, 5000);
         Require(item.ActualWidth <= item.MaxWidth + 1 && item.ActualHeight <= 481, "bounded resize");
+        var preferred = board.Document.VerticalCards["tasks"];
+        hub.Width = 280;
+        hub.UpdateLayout();
+        Require(Current().ActualWidth < preferred.Width, "narrower window clips the saved width");
+        Drag("Both", 0, -50);
+        hub.Width = 370;
+        Require(Math.Abs(Current().ActualWidth - preferred.Width) < 1 && Current().ActualHeight < preferred.Height,
+            "vertical corner drag preserves preferred width across clipping");
         board.LayoutIndex = (int)LayoutMode.Horizontal;
         Require(Math.Abs(Current().ActualWidth - wide) < 1, "orientation restores size");
         hub.ResetCard(Current(), (HubCard)Current().Content);

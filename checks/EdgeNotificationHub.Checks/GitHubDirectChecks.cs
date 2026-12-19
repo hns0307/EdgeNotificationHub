@@ -59,6 +59,12 @@ internal static partial class Program
         Require(vm.Status.Contains("没有未读") && vm.Groups.Length == 0, "empty differs from failure");
         vm.Stop();
         Require(!Encoding.UTF8.GetString(File.ReadAllBytes(path)).Contains(value), "no direct token in SQLite");
+        Console.WriteLine("PASS GitHub native REST, pagination, status, rate limits, recovery and privacy");
+        if (!OperatingSystem.IsWindows())
+        {
+            Console.WriteLine("SKIP GitHub DPAPI checks require Windows");
+            return;
+        }
         var file = path + ".dpapi";
         var vault = new GitHubVault(file);
         GitHubViewModel Fresh() => new(new GitHubSource(), alerts, clock);
@@ -90,6 +96,5 @@ internal static partial class Program
             Console.WriteLine("PASS GitHub DPAPI reconnect, forget, corrupt and expired credentials");
         }
         finally { vault.Clear(); }
-        Console.WriteLine("PASS GitHub native REST, pagination, status, rate limits, recovery and privacy");
     }
 }

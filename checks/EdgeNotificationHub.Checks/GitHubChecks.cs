@@ -15,17 +15,48 @@ internal static partial class Program
         }
     }
 
+    // Explicit --live-github only. Use a dedicated test account with an unread Issue and PR.
+    // The CLI handles credentials. Never print its output, error details, links or thread data.
+    private static async Task CheckLiveGitHub()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        try
+        {
+            int pages = 0;
+            var inbox = await GitHubSource.ReadPages(async (page, token) =>
+            {
+                var result = await GitHubSource.ReadPage(page, token, perPage: 1);
+                pages++;
+                return result;
+            }, timeout.Token);
+            if (pages >= 2 && inbox.Threads.Any(t => t.IsPull) && inbox.Threads.Any(t => !t.IsPull))
+            {
+                Console.WriteLine("PASS GitHub CLI online pagination with unread Issue and PR");
+                return;
+            }
+            Console.Error.WriteLine("INCOMPLETE Need an unread Issue and PR within the first ten notifications and at least two pages.");
+        }
+        catch (FileNotFoundException) { Console.Error.WriteLine("FAIL Install GitHub CLI in a supported location."); }
+        catch (GitHubFailure e) { Console.Error.WriteLine($"FAIL GitHub CLI request: {e.Problem}"); }
+        catch (Exception) { Console.Error.WriteLine("FAIL Could not read GitHub notifications."); }
+        Environment.ExitCode = 1;
+    }
+
     private static async Task CheckGitHub()
     {
         var args = GitHubSource.Request(1).ArgumentList;
         Require(args.SequenceEqual(["api","--hostname","github.com","--method","GET","--include",
             "/notifications?all=false&per_page=50&page=1"]), "only GET GitHub notifications");
+        Require(GitHubSource.Request(2, 1).ArgumentList[^1] == "/notifications?all=false&per_page=1&page=2",
+            "small live fixture can exercise the next page");
         var first = GitHubSource.ParsePage("""
             HTTP/2.0 200 OK
             Link: <https://api.github.com/notifications?page=2>; rel="next"
+            Link: <https://api.github.com/notifications?page=2>; rel="last"
             X-Poll-Interval: 120
 
             [
+              null,
               {"id":"a","unread":true,"updated_at":"2026-12-10T01:01:00Z","repository":{"full_name":"team/main"},"subject":{"type":"Issue","title":"one","url":"https://api.github.com/repos/team/main/issues/3"}},
               {"id":"b","unread":true,"updated_at":"2026-12-11T01:01:00Z","repository":{"full_name":"Team/Main"},"subject":{"type":"PullRequest","title":"two","url":"https://api.github.com/repos/team/main/pulls/8"}},
               {"id":"c","unread":true,"updated_at":"2026-12-09T01:01:00Z","repository":{"full_name":"org/other"},"subject":{"type":"Issue","title":"one","url":"https://api.github.com/repos/org/other/issues/3"}},
@@ -40,6 +71,13 @@ internal static partial class Program
             Task.FromResult(page == 1 ? first : new GitHubPage([first.Threads[0], first.Threads[1] with { Id = "n" }], false, 60)), default);
         Require(inbox.Threads.Length == 3 && inbox.Threads[0].IsPull && !inbox.Truncated && inbox.PollSeconds == 120,
             "pagination, duplicates and poll interval");
+        int requested = 0;
+        var capped = await GitHubSource.ReadPages((page, _) =>
+        {
+            Require(page == ++requested && page <= 10, "next page is sequential and bounded");
+            return Task.FromResult(first);
+        }, default);
+        Require(capped.Truncated && requested == 10 && capped.Threads.Length == 3, "bounded pagination deduplicates repeated pages");
         Require(GitHubSource.ParsePage("HTTP/1.1 200 OK\r\n\r\n[]").Threads.Length == 0, "empty inbox");
         Require(GitHubMatch.Identify("Re: [team/main] Hello (#3)") == "team/main#3" &&
             GitHubMatch.Identify("team/main#3 and team/main#8") is null &&
@@ -54,6 +92,8 @@ internal static partial class Program
             "keep forwarded chat links, accept explicit mail and browser references");
 
         Require(GitHubMatch.ForToast("browser", "Microsoft Edge", "Slack · Alice: see " + link) is null &&
+            GitHubMatch.ForToast("io.github.owner.chat", "Chat", link) is null &&
+            GitHubMatch.ForToast("mail", "Outlook", "[team/main] Re: [other/main] same title (#3)") is null &&
             GitHubMatch.ForToast("mail", "Outlook", "[team/main] Revert “Test update (#12)” (#34)") is null &&
             GitHubMatch.ForToast("mail", "Outlook", "[team/main] Revert #12 (#34)") is null &&
             GitHubMatch.ForToast("browser", "Chrome", "github.com · team/main#8") == "team/main#8",
@@ -109,15 +149,16 @@ internal static partial class Program
             win.Items = [
                 new("browser", "Microsoft Edge", 1, clock.Now, "Slack · Alice: see " + link),
                 new("mail", "Outlook", 2, clock.Now, "[team/main] Revert (#3) (#34)"),
-                new("github", "GitHub", 3, clock.Now, link)
+                new("github", "GitHub", 3, clock.Now, link),
+                new("mail", "Outlook", 4, clock.Now, "[team/main] Re: [other/main] one (#3)")
             ];
             await alerts.TickAsync();
             alerts.SetGitHubThreads(inbox.Threads);
-            Require(alerts.Badge == "通知 2" && alerts.Rows.All(r => r.Name != "GitHub"),
+            Require(alerts.Badge == "通知 3" && alerts.Rows.All(r => r.Name != "GitHub"),
                 "dedup only the actual GitHub notification");
             alerts.SetGitHubThreads([]);
             gh.Preview();
-            Require(gh.Demo && gh.Groups.Length == 2 && alerts.Badge == "通知 3", "demo stays separate");
+            Require(gh.Demo && gh.Groups.Length == 2 && alerts.Badge == "通知 4", "demo stays separate");
         }
         finally { if (File.Exists(path)) File.Delete(path); }
         Console.WriteLine("PASS GitHub GET, filtering, pagination, grouping, safe issue/PR links, Windows dedup both orders and no task creation");

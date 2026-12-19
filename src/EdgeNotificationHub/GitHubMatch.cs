@@ -13,9 +13,10 @@ internal static class GitHubMatch
         Options, TimeSpan.FromMilliseconds(40));
     private static readonly Regex Mail = new(@"\[" + Repo + @"\].{0,300}?\(#" + Number + @"\)",
         Options, TimeSpan.FromMilliseconds(40));
+    private static readonly Regex MailRepository = new(@"\[" + Repo + @"\]", Options, TimeSpan.FromMilliseconds(40));
 
     private static readonly Regex Mention = new(@"#" + Number, Options, TimeSpan.FromMilliseconds(40));
-    private static readonly Regex Sender = new(@"(?:^|[^a-z0-9])github(?:$|[^a-z0-9])", Options, TimeSpan.FromMilliseconds(40));
+    private static readonly Regex Sender = new(@"^github(?:$|[ .!_])", Options, TimeSpan.FromMilliseconds(40));
     private static readonly Regex MailClient = new(@"Outlook|Thunderbird|WindowsCommunicationsApps|Gmail|邮件",
         Options, TimeSpan.FromMilliseconds(40));
     private static readonly Regex Browser = new(@"Chrome|Edge|Firefox|Brave|Vivaldi|浏览器",
@@ -24,7 +25,8 @@ internal static class GitHubMatch
     internal static string? ForToast(string appId, string name, string text)
     {
         string source = name + " " + appId;
-        if (Sender.IsMatch(source) ||
+        // An unrelated application may have a reverse-domain ID such as io.github.owner.chat.
+        if (Sender.IsMatch(name) || Sender.IsMatch(appId) ||
             (MailClient.IsMatch(source) && (text.Contains("@github.com", StringComparison.OrdinalIgnoreCase) ||
                 text.StartsWith('[') || text.StartsWith("Re: [", StringComparison.OrdinalIgnoreCase))) ||
             (Browser.IsMatch(source) && IsGitHubBrowserText(text)))
@@ -52,9 +54,11 @@ internal static class GitHubMatch
                 .Select(m => m.Groups["repo"].Value + "#" + m.Groups["number"].Value)
                 .Distinct(StringComparer.OrdinalIgnoreCase).Take(2).ToArray();
             if (keys.Length != 1) return null;
-            // A GitHub email title can itself contain an earlier "(#123)".
-            string number = keys[0][(keys[0].LastIndexOf('#') + 1)..];
-            return Mention.Matches(text).All(m => m.Groups["number"].Value == number) ? keys[0] : null;
+            // A subject can quote another "[owner/repo]" or "(#123)" before its own reference.
+            int separator = keys[0].LastIndexOf('#');
+            string repo = keys[0][..separator], number = keys[0][(separator + 1)..];
+            return MailRepository.Matches(text).All(m => repo.Equals(m.Groups["repo"].Value, StringComparison.OrdinalIgnoreCase))
+                && Mention.Matches(text).All(m => m.Groups["number"].Value == number) ? keys[0] : null;
         }
         catch (RegexMatchTimeoutException) { return null; }
     }

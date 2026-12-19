@@ -41,7 +41,7 @@ internal sealed class GitHubSource : IGitHubSource
         return null;
     }
 
-    internal static ProcessStartInfo Request(int page)
+    internal static ProcessStartInfo Request(int page, int perPage = 50)
     {
         var command = new ProcessStartInfo(LocalCli() ?? "")
         {
@@ -50,7 +50,7 @@ internal sealed class GitHubSource : IGitHubSource
             WorkingDirectory = AppContext.BaseDirectory
         };
         foreach (string arg in new[] { "api", "--hostname", "github.com", "--method", "GET", "--include",
-            $"/notifications?all=false&per_page=50&page={page}" })
+            $"/notifications?all=false&per_page={perPage}&page={page}" })
             command.ArgumentList.Add(arg);
         command.Environment["GH_PROMPT_DISABLED"] = "1";
         command.Environment["GH_NO_UPDATE_NOTIFIER"] = "1";
@@ -60,9 +60,9 @@ internal sealed class GitHubSource : IGitHubSource
         return command;
     }
 
-    private static async Task<GitHubPage> ReadPage(int page, CancellationToken token)
+    internal static async Task<GitHubPage> ReadPage(int page, CancellationToken token, int perPage = 50)
     {
-        var start = Request(page);
+        var start = Request(page, perPage);
         if (!File.Exists(start.FileName)) throw new FileNotFoundException();
         token.ThrowIfCancellationRequested();
         using var child = Process.Start(start) ?? throw new IOException();
@@ -97,7 +97,7 @@ internal sealed class GitHubSource : IGitHubSource
         while (reader.ReadLine() is { Length: > 0 } header)
         {
             if (header.StartsWith("Link:", StringComparison.OrdinalIgnoreCase))
-                more = header.Contains("rel=\"next\"", StringComparison.OrdinalIgnoreCase);
+                more |= header.Contains("rel=\"next\"", StringComparison.OrdinalIgnoreCase);
             if (header.StartsWith("X-Poll-Interval:", StringComparison.OrdinalIgnoreCase) &&
                 int.TryParse(header.AsSpan(header.IndexOf(':') + 1), out int seconds))
                 interval = Math.Max(interval, seconds);
@@ -111,7 +111,8 @@ internal sealed class GitHubSource : IGitHubSource
         List<GitHubThread> threads = [];
         foreach (var item in json.RootElement.EnumerateArray())
         {
-            if (!item.TryGetProperty("unread", out var unread) || unread.ValueKind != JsonValueKind.True ||
+            if (item.ValueKind != JsonValueKind.Object ||
+                !item.TryGetProperty("unread", out var unread) || unread.ValueKind != JsonValueKind.True ||
                 !item.TryGetProperty("subject", out var subject) || subject.ValueKind != JsonValueKind.Object ||
                 !item.TryGetProperty("repository", out var repository) || repository.ValueKind != JsonValueKind.Object ||
                 Text(item, "id") is not { Length: > 0 } id ||
@@ -134,7 +135,7 @@ internal sealed class GitHubSource : IGitHubSource
     private static string? Text(JsonElement obj, string key) =>
         obj.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
-    public Task<GitHubInbox> ReadAsync(CancellationToken token) => ReadPages(ReadPage, token);
+    public Task<GitHubInbox> ReadAsync(CancellationToken token) => ReadPages((page, ct) => ReadPage(page, ct), token);
 
     internal static async Task<GitHubInbox> ReadPages(Func<int, CancellationToken, Task<GitHubPage>> read,
         CancellationToken token)
@@ -143,6 +144,7 @@ internal sealed class GitHubSource : IGitHubSource
         int poll = 60;
         for (int page = 1; ; page++)
         {
+            token.ThrowIfCancellationRequested();
             var response = await read(page, token).ConfigureAwait(false);
             rows.AddRange(response.Threads);
             poll = Math.Max(poll, response.PollSeconds);

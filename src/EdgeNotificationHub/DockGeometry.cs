@@ -24,8 +24,9 @@ internal enum ResizeEdge { Left = 1, Top = 2, Right = 4, Bottom = 8 }
 internal static class DockGeometry
 {
     internal static DisplayArea Resolve(IReadOnlyList<DisplayArea> displays, string? id) =>
-        displays.FirstOrDefault(display => display.Id == id)
-        ?? displays.First(display => display.Primary);
+        displays.FirstOrDefault(display => string.Equals(display.Id, id, StringComparison.OrdinalIgnoreCase))
+        ?? displays.FirstOrDefault(display => display.Primary)
+        ?? displays[0]; // A display change can temporarily leave no monitor marked primary.
 
     internal static DockEdge FindEdge(DisplayArea display, PixelRect panel, PixelPoint cursor)
     {

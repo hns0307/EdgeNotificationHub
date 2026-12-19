@@ -8,7 +8,10 @@ namespace EdgeNotificationHub;
 
 internal enum ListenerAccess { Allowed, Denied, Unspecified }
 internal sealed record ToastItem(string AppId, string Name, uint Id, DateTimeOffset Created, string Preview,
-    string? GitHubKey = null);
+    string? GitHubKey = null)
+{
+    internal ToastKey Key => new(AppId, Id, Created);
+}
 
 internal interface IToastReader
 {
@@ -17,6 +20,7 @@ internal interface IToastReader
     ListenerAccess Check();
     Task<IReadOnlyList<ToastItem>> ReadAsync();
     bool TryRemove(ToastItem expected);
+    bool IsAbsent(uint id);
 }
 
 internal sealed class WindowsToastReader : IToastReader
@@ -55,13 +59,13 @@ internal sealed class WindowsToastReader : IToastReader
 
     public async Task<ListenerAccess> RequestAsync() => Map(await UserNotificationListener.Current.RequestAccessAsync());
     public ListenerAccess Check() => Map(UserNotificationListener.Current.GetAccessStatus());
+    public bool IsAbsent(uint id) => UserNotificationListener.Current.GetNotification(id) is null;
 
     public bool TryRemove(ToastItem expected)
     {
         var listener = UserNotificationListener.Current;
         var current = listener.GetNotification(expected.Id);
-        if (current is null || current.Id != expected.Id || current.CreationTime != expected.Created ||
-            current.AppInfo?.AppUserModelId != expected.AppId) return false;
+        if (current is null || ReadItem(current) != expected) return false;
         if (Check() != ListenerAccess.Allowed) throw new UnauthorizedAccessException();
         listener.RemoveNotification(expected.Id);
         return true;
@@ -75,33 +79,7 @@ internal sealed class WindowsToastReader : IToastReader
         {
             try
             {
-                var app = item.AppInfo;
-                var id = app?.AppUserModelId;
-                if (string.IsNullOrWhiteSpace(id))
-                    continue;
-
-                string name = id;
-                string preview = "无可用文本";
-                string? github = null;
-                try
-                {
-                    if (app!.DisplayInfo.DisplayName is { Length: > 0 } display)
-                        name = display;
-                    var binding = item.Notification.Visual.GetBinding(KnownNotificationBindings.ToastGeneric);
-                    if (binding is not null)
-                    {
-                        string text = string.Join(" · ", binding.GetTextElements().Select(t => t.Text)
-                            .Where(t => !string.IsNullOrWhiteSpace(t))).ReplaceLineEndings(" ");
-                        github = GitHubMatch.ForToast(id, name, text);
-                        if (text.Length > 0)
-                            preview = text.Length > 320 ? text[..320] + "…" : text;
-                    }
-                }
-                catch (Exception e) when (e is COMException or ArgumentException or InvalidOperationException)
-                {
-                    // Keep the count when an app does not provide standard Toast text.
-                }
-                result.Add(new(id, name, item.Id, item.CreationTime, preview, github));
+                if (ReadItem(item) is { } toast) result.Add(toast);
             }
             catch (Exception e) when (e is COMException or ArgumentException or InvalidOperationException)
             {
@@ -109,5 +87,36 @@ internal sealed class WindowsToastReader : IToastReader
             }
         }
         return result;
+    }
+
+    private static ToastItem? ReadItem(UserNotification item)
+    {
+        var app = item.AppInfo;
+        var id = app?.AppUserModelId;
+        if (string.IsNullOrWhiteSpace(id))
+            return null;
+
+        string name = id;
+        string preview = "无可用文本";
+        string? github = null;
+        try
+        {
+            if (app!.DisplayInfo.DisplayName is { Length: > 0 } display)
+                name = display;
+            var binding = item.Notification.Visual.GetBinding(KnownNotificationBindings.ToastGeneric);
+            if (binding is not null)
+            {
+                string text = string.Join(" · ", binding.GetTextElements().Select(t => t.Text)
+                    .Where(t => !string.IsNullOrWhiteSpace(t))).ReplaceLineEndings(" ");
+                github = GitHubMatch.ForToast(id, name, text);
+                if (text.Length > 0)
+                    preview = text.Length > 320 ? text[..320] + "…" : text;
+            }
+        }
+        catch (Exception e) when (e is COMException or ArgumentException or InvalidOperationException)
+        {
+            // Keep the count when an app does not provide standard Toast text.
+        }
+        return new(id, name, item.Id, item.CreationTime, preview, github);
     }
 }

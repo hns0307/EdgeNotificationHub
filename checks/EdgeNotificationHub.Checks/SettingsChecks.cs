@@ -6,12 +6,23 @@ internal static partial class Program
 {
     private static void CheckSettings(HubWindow hub, BoardViewModel board)
     {
+        string install = System.IO.Path.GetFullPath("Hub Test");
+        string executable = System.IO.Path.Combine(install, "EdgeNotificationHub.exe");
+        Require(LoginStartup.MatchesInstallLocation(install, executable.ToUpperInvariant()) is true &&
+            LoginStartup.MatchesInstallLocation(install + System.IO.Path.DirectorySeparatorChar, executable) is true &&
+            LoginStartup.MatchesInstallLocation(install, System.IO.Path.Combine(install, "App", "EdgeNotificationHub.exe")) is false &&
+            LoginStartup.MatchesInstallLocation("relative", executable) is null &&
+            LoginStartup.MatchesInstallLocation(null, executable) is null &&
+            LoginStartup.MatchesInstallLocation(install, null) is null,
+            "distinguish installed, portable and indeterminate paths");
         string command = LoginStartup.Command(@"C:\Hub Test\EdgeNotificationHub.exe");
         Require(command == "\"C:\\Hub Test\\EdgeNotificationHub.exe\" --startup" &&
             LoginStartup.Inspect(command, null, null) is { Editable: true, Enabled: false } &&
             LoginStartup.Inspect(command, command, null).Enabled &&
+            LoginStartup.Inspect(command, command, new byte[] { 2, 0, 0, 0 }).Enabled &&
             !LoginStartup.Inspect(command, "foreign", null).Editable &&
             !LoginStartup.Inspect(command, command, new byte[] { 3, 0, 0, 0 }).Editable &&
+            !LoginStartup.Inspect(command, command, new byte[] { 2, 1, 0, 0 }).Editable &&
             !LoginStartup.PackageState(Windows.ApplicationModel.StartupTaskState.DisabledByUser).Editable &&
             LoginStartup.PackageState(Windows.ApplicationModel.StartupTaskState.Enabled).Enabled,
             "startup ownership, default off and Windows disable");
