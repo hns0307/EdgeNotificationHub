@@ -768,6 +768,7 @@
                         <Button DockPanel.Dock="Right" Content="GitHub" Click="GitHubClick" Padding="5,3" FontSize="12" Margin="4,0,5,0" />
                         <TextBlock Text="{Binding Heading}" FontWeight="SemiBold" FontSize="15" VerticalAlignment="Center" />
                     </DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Text="{Binding RemovalStatus}" TextWrapping="Wrap" Style="{StaticResource StatusText}" />
                     <Grid>
                     <ScrollViewer Visibility="{Binding InMessage, Converter={StaticResource VisibleIf}}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                         <Border x:Name="ToastDetail" Style="{StaticResource Pane}" VerticalAlignment="Top" Focusable="True">
@@ -790,7 +791,8 @@
                                 <Button Content="通知设置 ›" Click="OpenNotificationSettings" Style="{StaticResource QuietButton}" />
                                 <TextBlock Text="{Binding Status}" Foreground="{DynamicResource Accent}" TextWrapping="Wrap" VerticalAlignment="Center" />
                             </WrapPanel>
-                            <TextBlock Text="{Binding RemovalStatus}" TextWrapping="Wrap" Style="{StaticResource StatusText}" />
+                            <TextBlock Text="查看单条未读消息或标为已读时，将同时移除该条系统通知。" TextWrapping="Wrap"
+                                       Visibility="{Binding RemoveOnRead, Converter={StaticResource VisibleIf}}" Style="{StaticResource StatusText}" />
                             <ItemsControl ItemsSource="{Binding Rows}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
@@ -800,7 +802,8 @@
                                                     <TextBlock DockPanel.Dock="Right" Text="{Binding Status}" Style="{StaticResource StatusText}" Foreground="{DynamicResource Accent}" />
                                                     <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="14" Margin="0,0,8,0" />
                                                 </DockPanel>
-                                                <ItemsControl ItemsSource="{Binding Messages}">
+                                                <ItemsControl ItemsSource="{Binding Messages}"
+                                                              IsEnabled="{Binding DataContext.Notifications.CanSelectToast, RelativeSource={RelativeSource AncestorType=Window}}">
                                                     <ItemsControl.ItemTemplate>
                                                         <DataTemplate>
                                                             <StackPanel Margin="0,8,0,0">
@@ -1418,13 +1421,20 @@
                                 <Expander x:Name="NotificationOptions" Header="Windows 通知" DataContext="{Binding Notifications}" Foreground="{DynamicResource Ink}" Margin="0,4,0,6">
                                     <StackPanel Margin="0,6,0,0">
                                         <TextBlock Text="{Binding Explanation}" Style="{StaticResource StatusText}" TextWrapping="Wrap" />
-                                        <TextBlock Text="仅 Hub 已读 · 静音和关闭仅在 Hub 生效。系统横幅与提示音请在 Windows 设置中调整。" TextWrapping="Wrap" Margin="0,5" />
+                                        <TextBlock Text="静音和关闭仅在 Hub 生效。系统横幅、提示音和通知中心留存请在 Windows 设置中按应用调整。" TextWrapping="Wrap" Margin="0,5" />
                                         <Button Content="打开 Windows 通知设置 ↗" HorizontalAlignment="Left" Click="OpenSystemNotifications" />
                                         <StackPanel Visibility="{Binding Packaged, Converter={StaticResource VisibleIf}}">
                                             <Button Content="{Binding ToggleLabel}" HorizontalAlignment="Left" Click="ToggleListener" Margin="0,6" />
                                             <CheckBox IsChecked="{Binding AllowRemoval}" IsEnabled="{Binding Enabled}">
-                                                <TextBlock Text="本次监听允许单条移除" TextWrapping="Wrap" />
+                                                <TextBlock Text="本次监听允许手动移除单条通知（逐条确认）" TextWrapping="Wrap" />
                                             </CheckBox>
+                                            <CheckBox x:Name="ReadRemovalToggle" IsChecked="{Binding RemoveOnRead, Mode=OneWay}"
+                                                      IsEnabled="{Binding CanChangeReadRemoval}" Margin="0,6,0,0"
+                                                      Checked="ChangeReadRemoval" Unchecked="ChangeReadRemoval">
+                                                <TextBlock Text="在 Hub 标为已读时，同时从 Windows 通知中心移除" TextWrapping="Wrap" />
+                                            </CheckBox>
+                                            <TextBlock Text="只对主动查看或标记的单条未读消息生效。批量已读仅影响 Hub。Windows 不提供逐条已读状态，来源应用的收件箱不会改变。"
+                                                       Style="{StaticResource StatusText}" TextWrapping="Wrap" Margin="0,3,0,0" />
                                             <Expander Header="测试与诊断" Foreground="{DynamicResource Ink}" Margin="0,8,0,0" x:Name="NotificationDiagnostics">
                                                 <StackPanel>
                                                     <Button x:Name="SendTestToast" Content="发送测试通知" Click="SendProbe" IsEnabled="{Binding CanProbe}" HorizontalAlignment="Left" />

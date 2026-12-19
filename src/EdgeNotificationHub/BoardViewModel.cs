@@ -198,6 +198,7 @@ internal sealed partial class BoardViewModel : ObservableObject
             else
             {
                 string action = (pending.HasFlag(PrivacyChange.StopListener) ? "停止监听 " : "") +
+                    (pending.HasFlag(PrivacyChange.DisableReadRemoval) ? "关闭已读移除 " : "") +
                     (pending.HasFlag(PrivacyChange.ClearTodo) ? "清除待办缓存 " : "");
                 try
                 {

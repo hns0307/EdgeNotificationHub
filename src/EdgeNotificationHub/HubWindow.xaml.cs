@@ -973,17 +973,16 @@ public partial class HubWindow : Window
             0.55, 1, TimeSpan.FromMilliseconds(450)) { FillBehavior = System.Windows.Media.Animation.FillBehavior.Stop });
     }
 
-    private void OpenToast(object sender, RoutedEventArgs e)
+    private async void OpenToast(object sender, RoutedEventArgs e)
     {
         if (sender is not Button { DataContext: ToastRow row }) return;
         var center = board.Notifications;
         if (!center.Open || center.InMessage) return;
-        if (!center.Rows.SelectMany(r => r.Messages).Any(m => m.Key == row.Key)) return;
+        if (!center.Rows.SelectMany(r => r.Messages).Contains(row)) return;
         var offset = NotificationScroll.VerticalOffset;
-        center.ReadOne(row.Item);
         center.Selected = row.Key;
         messageOffset = offset;
-        Dispatcher.BeginInvoke(() =>
+        _ = Dispatcher.BeginInvoke(() =>
         {
             if (center.Open && center.Selected == row.Key)
             {
@@ -991,6 +990,7 @@ public partial class HubWindow : Window
                 Highlight(ToastDetail);
             }
         }, DispatcherPriority.Loaded);
+        await center.ReadOneAsync(row.Item);
     }
 
     private double messageOffset;
@@ -1233,9 +1233,17 @@ public partial class HubWindow : Window
         }
     }
 
-    private void ReadToast(object sender, RoutedEventArgs e)
+    private void ChangeReadRemoval(object sender, RoutedEventArgs e)
     {
-        if (sender is FrameworkElement { DataContext: ToastRow row }) board.Notifications.ReadOne(row.Item);
+        if (sender is not CheckBox { DataContext: NotificationCenter center } toggle) return;
+        center.ChangeReadRemoval(toggle.IsChecked == true, () => MessageBox.Show(this,
+            "查看单条未读消息或点击「标为已读」时，该条通知也会从 Windows 通知中心消失，无法撤销。不会修改来源应用的收件箱。可随时在这里关闭。是否开启？",
+            "同时移除系统通知", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes);
+    }
+
+    private async void ReadToast(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: ToastRow row }) await board.Notifications.ReadOneAsync(row.Item);
     }
 
     private async void RemoveToast(object sender, RoutedEventArgs e)

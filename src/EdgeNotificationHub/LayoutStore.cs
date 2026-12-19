@@ -5,7 +5,7 @@ using Microsoft.Data.Sqlite;
 namespace EdgeNotificationHub;
 
 [Flags]
-internal enum PrivacyChange { None = 0, StopListener = 1, ClearTodo = 2 }
+internal enum PrivacyChange { None = 0, StopListener = 1, ClearTodo = 2, DisableReadRemoval = 4 }
 
 internal sealed class LayoutStore(string path)
 {
@@ -18,6 +18,7 @@ internal sealed class LayoutStore(string path)
 
     private string StopMarker => path + ".edgehub-stop.pending";
     private string ClearMarker => path + ".edgehub-clear.pending";
+    private string ReadRemovalMarker => path + ".edgehub-no-read-removal.pending";
     internal PrivacyChange Pending { get; private set; }
 
     // A locked database must not undo an opt-out on the next launch. The empty
@@ -27,6 +28,7 @@ internal sealed class LayoutStore(string path)
         Pending |= change;
         if (change.HasFlag(PrivacyChange.StopListener)) Mark(StopMarker);
         if (change.HasFlag(PrivacyChange.ClearTodo)) Mark(ClearMarker);
+        if (change.HasFlag(PrivacyChange.DisableReadRemoval)) Mark(ReadRemovalMarker);
     }
 
     private static void Mark(string file)
@@ -88,6 +90,11 @@ internal sealed class LayoutStore(string path)
             Pending |= PrivacyChange.ClearTodo;
             document.Todo = new();
         }
+        if (File.Exists(ReadRemovalMarker))
+        {
+            Pending |= PrivacyChange.DisableReadRemoval;
+            document.RemoveOnRead = false;
+        }
         return document;
     }
 
@@ -110,6 +117,7 @@ internal sealed class LayoutStore(string path)
 
         if (Pending.HasFlag(PrivacyChange.StopListener)) Retire(StopMarker);
         if (Pending.HasFlag(PrivacyChange.ClearTodo)) Retire(ClearMarker);
+        if (Pending.HasFlag(PrivacyChange.DisableReadRemoval)) Retire(ReadRemovalMarker);
         Pending = PrivacyChange.None;
     }
 

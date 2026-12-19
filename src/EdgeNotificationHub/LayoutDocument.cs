@@ -64,6 +64,8 @@ internal sealed class LayoutDocument
     public TodoCache Todo { get; set; } = new();
     public bool NotificationGuideDismissed { get; set; }
     public bool? ResumeNotifications { get; set; }
+    // Null is off until the user has confirmed the consequences at least once.
+    public bool? RemoveOnRead { get; set; }
     public Dictionary<string, NotificationRule> NotificationRules { get; set; } = new();
     public HotkeySpec Hotkey { get; set; } = HotkeySpec.Default;
     public HotkeyTrigger HotkeyTrigger { get; set; }
