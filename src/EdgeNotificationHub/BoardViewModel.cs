@@ -14,6 +14,7 @@ internal sealed partial class BoardViewModel : ObservableObject
     internal LayoutDocument Document { get; }
     public NotificationCenter Notifications { get; }
     public GitHubViewModel GitHub { get; }
+    public UpdateViewModel Updates { get; }
     public SystemMonitorViewModel Monitor { get; } = new();
     public TaskbarViewModel Taskbar { get; } = new();
     public ExtensionBoard Extensions { get; }
@@ -57,6 +58,7 @@ internal sealed partial class BoardViewModel : ObservableObject
         this.cards["quota"] = new("quota", CardKind.Usage, "额度", "Codex 额度", "", []);
         this.cards["github"] = new("github", CardKind.GitHub, "协作", "GitHub", "", []);
         Document = document;
+        Updates = new(document.Updates, clock ?? TimeProvider.System, () => Save());
         layoutIndex = (int)document.Mode;
         horizontal = document.Mode != LayoutMode.Vertical;
         hotkeyText = document.Hotkey.ToString();

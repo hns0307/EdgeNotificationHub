@@ -667,7 +667,24 @@
                         </Style.Triggers>
                     </Style>
                 </Grid.Style>
-                <ScrollViewer x:Name="BoardScroll" VerticalScrollBarVisibility="Auto" Padding="8,0,0,0">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <Border x:Name="UpdateNotice" Margin="9,0,9,6" Padding="9,2,3,2" CornerRadius="6"
+                        Background="{DynamicResource AccentTint}" DataContext="{Binding Updates}"
+                        Visibility="{Binding ShowReminder, Converter={StaticResource VisibleIf}}"
+                        IsVisibleChanged="UpdateNoticeVisibility">
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="稍后" Click="UpdateLater" ToolTip="一天后再提醒"
+                                Style="{StaticResource QuietButton}" Padding="7,3" />
+                        <Button DockPanel.Dock="Right" Content="查看" Click="ViewUpdate" Padding="7,3"
+                                Style="{StaticResource QuietButton}" Foreground="{DynamicResource Accent}" />
+                        <TextBlock Text="{Binding AvailableVersion, StringFormat=新版 {0}}" VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" ToolTip="{Binding AvailableVersion}" />
+                    </DockPanel>
+                </Border>
+                <ScrollViewer x:Name="BoardScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="8,0,0,0">
                     <ScrollViewer.Style>
                         <Style TargetType="ScrollViewer">
                             <Setter Property="HorizontalScrollBarVisibility" Value="Disabled" />
@@ -1429,6 +1446,32 @@
                                 <Button Content="额度  ›" Style="{StaticResource QuietButton}" HorizontalAlignment="Left" Click="UsageClick" Margin="-7,3,0,0" />
                                 <TextBlock Text="{Binding Usage.Status}" Style="{StaticResource StatusText}" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding Usage.DotValue, StringFormat=Dot 日额度 · {0}}" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Style="{StaticResource StatusText}" />
+                            </StackPanel>
+                        </GroupBox>
+                        <GroupBox x:Name="UpdateOptions" Header="版本与更新" DataContext="{Binding Updates}"
+                                  Tag="M18,8 A8,8 0 1 0 17,14 M18,2 V8 H12">
+                            <StackPanel>
+                                <WrapPanel>
+                                    <TextBlock Text="{Binding Current, StringFormat=当前版本 {0}}" Margin="0,0,8,5" />
+                                    <TextBlock Text="{Binding Edition}" Style="{StaticResource StatusText}" />
+                                </WrapPanel>
+                                <CheckBox Content="自动检查新版本" IsChecked="{Binding Automatic}" />
+                                <CheckBox Content="包括预发布版" IsChecked="{Binding IncludePrereleases}" />
+                                <TextBlock Text="每天检查 GitHub 公开版本，无需登录。仅在你选择下载后打开附件，不自动安装。"
+                                           Style="{StaticResource StatusText}" TextWrapping="Wrap" Margin="0,3,0,7" />
+                                <Button Content="检查更新" Click="CheckUpdates" IsEnabled="{Binding CanCheck}" HorizontalAlignment="Left" />
+                                <TextBlock Text="{Binding Status}" Style="{StaticResource StatusText}" TextWrapping="Wrap" Margin="0,5,0,0" />
+                                <StackPanel Visibility="{Binding HasUpdate, Converter={StaticResource VisibleIf}}" Margin="0,7,0,0">
+                                    <TextBlock Text="{Binding AvailableVersion, StringFormat=可用版本 {0}}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding PackageMessage}" TextWrapping="Wrap" Style="{StaticResource StatusText}" />
+                                    <TextBlock Text="{Binding FileName}" TextWrapping="Wrap" Style="{StaticResource StatusText}" />
+                                    <WrapPanel Margin="0,6,0,0">
+                                        <Button Content="发布说明 ↗" Click="OpenReleaseNotes" Margin="0,0,6,4" />
+                                        <Button Content="下载 ↗" Click="DownloadUpdate" Style="{StaticResource PrimaryButton}"
+                                                ToolTip="{Binding FileName}" Margin="0,0,0,4"
+                                                Visibility="{Binding CanDownload, Converter={StaticResource VisibleIf}}" />
+                                    </WrapPanel>
+                                </StackPanel>
                             </StackPanel>
                         </GroupBox>
                         <GroupBox Header="扩展" Tag="M0,4 H6 A3,3 0 1 1 12,4 H18 V10 A3,3 0 1 1 18,16 V20 H0 V14 A3,3 0 1 0 0,8 Z" DataContext="{Binding Extensions}">

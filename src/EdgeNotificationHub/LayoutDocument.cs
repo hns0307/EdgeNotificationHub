@@ -60,6 +60,7 @@ internal sealed class LayoutDocument
     public PanelSizes Sizes { get; set; } = new();
     public ThemePreferences Theme { get; set; } = new();
     public WindowLook WindowLook { get; set; } = new();
+    public UpdatePreferences Updates { get; set; } = new();
     public TodoCache Todo { get; set; } = new();
     public bool NotificationGuideDismissed { get; set; }
     public bool? ResumeNotifications { get; set; }

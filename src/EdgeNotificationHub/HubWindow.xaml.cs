@@ -27,6 +27,7 @@ public partial class HubWindow : Window
     private bool collapsing;
     private readonly DispatcherTimer notificationTimer = new() { Interval = TimeSpan.FromSeconds(5) };
     private readonly DispatcherTimer systemTimer = new() { Interval = TimeSpan.FromSeconds(2) };
+    private readonly DispatcherTimer updateTimer = new() { Interval = TimeSpan.FromMinutes(1) };
     private readonly SystemSampler sampler = new();
     private readonly CancellationTokenSource windowLifetime = new();
     private bool sampling;
@@ -110,6 +111,7 @@ public partial class HubWindow : Window
             await board.Notifications.TickAsync();
         };
         systemTimer.Tick += (_, _) => RefreshVisibleCards();
+        updateTimer.Tick += async (_, _) => await board.Updates.CheckAsync(false, windowLifetime.Token);
         IsVisibleChanged += (_, _) =>
         {
             if (IsVisible && !closing)
@@ -165,6 +167,8 @@ public partial class HubWindow : Window
         themeTimer.Start();
         notificationTimer.Start();
         _ = board.Notifications.ResumeAsync();
+        updateTimer.Start();
+        _ = board.Updates.CheckAsync(false, windowLifetime.Token);
     }
 
     private nint WindowMessage(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
@@ -622,6 +626,26 @@ public partial class HubWindow : Window
         ShowPage(PanelPage.Settings, SettingsButton);
         SettingsScroll.ScrollToTop();
     }
+
+    private void UpdateNoticeVisibility(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (e.NewValue is true) board.Updates.RememberShown();
+    }
+
+    private void UpdateLater(object sender, RoutedEventArgs e) => board.Updates.Dismiss(later: true);
+
+    private void ViewUpdate(object sender, RoutedEventArgs e)
+    {
+        board.Updates.Dismiss(later: false);
+        SettingsClick(sender, e);
+        Dispatcher.BeginInvoke(() => UpdateOptions.BringIntoView(), DispatcherPriority.Loaded);
+    }
+
+    private async void CheckUpdates(object sender, RoutedEventArgs e) =>
+        await board.Updates.CheckAsync(true, windowLifetime.Token);
+
+    private void OpenReleaseNotes(object sender, RoutedEventArgs e) => board.Updates.Open(download: false);
+    private void DownloadUpdate(object sender, RoutedEventArgs e) => board.Updates.Open(download: true);
 
     private void SettingsTodoClick(object sender, RoutedEventArgs e)
     {
@@ -1275,6 +1299,7 @@ public partial class HubWindow : Window
         slideTimer.Stop();
         notificationTimer.Stop();
         systemTimer.Stop();
+        updateTimer.Stop();
         if (!sampling) sampler.Dispose();
         if (board.Notifications.Enabled)
             board.Notifications.Stop();
