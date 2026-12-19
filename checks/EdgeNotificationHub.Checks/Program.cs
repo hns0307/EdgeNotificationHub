@@ -399,6 +399,10 @@ internal static partial class Program
         Require(primary.Bounds.Contains(new(0, 500)) && !portrait.Bounds.Contains(new(0, 500)), "primary side of seam");
         Require(DockGeometry.Resolve([primary, portrait], "portrait") == portrait, "restore saved monitor");
         Require(DockGeometry.Resolve([primary], "portrait") == primary, "unplugged monitor fallback");
+        Require(DockGeometry.Resolve([portrait], "primary") == portrait,
+            "display change can temporarily enumerate a remaining monitor without the primary flag");
+        Require(DockGeometry.Resolve([primary, portrait], "PORTRAIT") == portrait,
+            "reconnected Windows monitor path may differ in case");
         foreach (var side in new[] { DockEdge.Left, DockEdge.Right, DockEdge.Top, DockEdge.Bottom })
         {
             var saved = new PanelPlacement { Monitor = portrait.Id, Edge = side, X = .73, Y = .27 };
@@ -606,6 +610,19 @@ internal static partial class Program
         Require(latch.Input(combo, combo.Key, 0, 1, up: true), "a valid combination fires on key release");
         latch.Input(combo, combo.Key, 0, 1, up: false);
         Require(!latch.Input(combo, combo.Key, 0, 1, up: true), "modifier mismatch is ignored");
+        var recorded = HotkeySpec.Default;
+        foreach (bool rawFirst in new[] { false, true })
+        {
+            if (rawFirst) latch.Input(recorded, recorded.Key, recorded.Modifiers, 1, up: false);
+            latch.Reset(suppressUntilUp: true);
+            latch.Input(recorded, recorded.Key, recorded.Modifiers, 1, up: false);
+            latch.Input(recorded, recorded.Key, recorded.Modifiers, 1, up: false);
+            Require(!latch.Input(recorded, recorded.Key, 0, 1, up: true),
+                "captured Ctrl+Alt+Space and autorepeats never activate on release");
+            latch.Input(recorded, recorded.Key, recorded.Modifiers, 1, up: false);
+            Require(latch.Input(recorded, recorded.Key, 0, 1, up: true),
+                "next Ctrl+Alt+Space restores the original binding");
+        }
         using var target = new HwndSource(new HwndSourceParameters("Edge Hub checks: raw hotkey"));
         using var input = new RawShortcutInput(target.Handle);
         Require(input.Enable(out var error) && input.Enabled, error ?? "raw release registration accepted by Windows");

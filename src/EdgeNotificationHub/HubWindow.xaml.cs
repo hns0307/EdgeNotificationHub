@@ -357,7 +357,10 @@ public partial class HubWindow : Window
 
     private void PointerTick(object? sender, EventArgs e)
     {
-        if (closing || moving || resize is not null || cardDrag is not null || board.SettingsOpen || themeDialogOpen || extensionPromptOpen || displayDialogOpen || actionMenu?.IsOpen == true || !board.IsDocked || board.Document.Placement.Pinned ||
+        // Login startup also collapses pinned panels. Keep the whole edge active until revealed.
+        if (closing || moving || resize is not null || cardDrag is not null || board.SettingsOpen ||
+            themeDialogOpen || extensionPromptOpen || displayDialogOpen || actionMenu?.IsOpen == true ||
+            !board.IsDocked || (IsVisible && board.Document.Placement.Pinned) ||
             display is null || !NativeWindow.TryCursor(out var cursor))
             return;
         if (!IsVisible)
@@ -671,7 +674,7 @@ public partial class HubWindow : Window
         if (!recordingHotkey) return;
         recordingHotkey = false;
         HotkeyInput.IsReadOnly = false;
-        rawShortcut?.Reset();
+        rawShortcut?.Reset(suppressUntilUp: choice is { } recorded && hotkey?.Current?.Key == recorded.Key);
         board.HotkeyText = choice?.ToString() ?? beforeRecording;
         board.HotkeyStatus = choice is null ? "已取消录入，原绑定不变。" : $"已录入 {choice}，请保存后生效。";
     }
