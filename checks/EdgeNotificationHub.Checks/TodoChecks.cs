@@ -67,6 +67,7 @@ internal static partial class Program
         internal JsonElement Sent;
         internal bool LoseReply, IncompleteSnapshot, DelayedIssue;
         internal (Guid Uuid, Guid TempId) LastAdd;
+        internal Action? AddReceived;
         internal TaskCompletionSource? ReadGate, WriteGate;
         internal readonly TaskCompletionSource Writing = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal HttpStatusCode Code = HttpStatusCode.OK;
@@ -83,7 +84,10 @@ internal static partial class Program
                 var command = json.RootElement[0];
                 Sent = command.GetProperty("args").Clone();
                 if (command.GetProperty("type").GetString() == "item_add")
+                {
                     LastAdd = (command.GetProperty("uuid").GetGuid(), command.GetProperty("temp_id").GetGuid());
+                    AddReceived?.Invoke();
+                }
                 Writing.TrySetResult();
                 if (WriteGate != null) await WriteGate.Task;
                 if (LoseReply) throw new HttpRequestException("connection lost after command");
@@ -231,6 +235,29 @@ internal static partial class Program
         Console.WriteLine("PASS Todoist draft, destination, offline scope and restart races");
     }
 
+    private static async Task CheckTemporaryTodo(string path)
+    {
+        const string damaged = "invalid temporary test database";
+        File.WriteAllText(path, damaged);
+        try
+        {
+            var store = new LayoutStore(path);
+            var board = new BoardViewModel(store.ReadForStartup(() => true)!, store, DemoCards.All);
+            var handler = new DelayedTodo();
+            using var client = new HttpClient(handler);
+            var vm = new TodoBoard(board, client, () => (new TodoTarget("p", "example/hub"), "synthetic"));
+            await vm.Toggle();
+            vm.Title = "draft in temporary mode";
+            vm.Issue = "10";
+            await vm.Sync(force: true, add: true);
+            Require(store.Temporary && vm.Rows.Length == 1 && handler.Writes == 0 && vm.Status.Contains("本次未发送") &&
+                vm.Title == "draft in temporary mode" && vm.Issue == "10" && board.Document.Todo.PendingAdds.Count == 0 &&
+                File.ReadAllText(path) == damaged, "temporary recovery can read but must not send an untracked add");
+            vm.Stop();
+        }
+        finally { File.Delete(path); }
+    }
+
     private static async Task CheckTodo()
     {
         var dir = Path.Combine(Path.GetTempPath(), $"hub-todo-{Guid.NewGuid():N}");
@@ -279,6 +306,8 @@ internal static partial class Program
                 store.Read().Todo.Rows.Count == 0 && store.Read().Todo.Cursor == "*" && vm.Status.Contains("验证邮箱", StringComparison.Ordinal), "auth failures stop and do not retry mutations");
             await CheckTodoSessions(store);
             await CheckTodoRetries(store);
+            await CheckTemporaryTodo(Path.Combine(dir, "recovery.db"));
+            Console.WriteLine("PASS #10 Todoist temporary layout protects unsaved drafts and original database");
             Console.WriteLine("PASS Todoist opt-in, project-only cache, cursor, writes, stable IDs, external update and auth/offline paths");
         }
         finally

@@ -215,7 +215,7 @@ internal sealed partial class TodoBoard(
             Status = "同步中…";
             cache = await ReadDelta(cache, target, token, ct, beforeWrite: add || complete is not null);
             if (ct.IsCancellationRequested || session != current) return;
-            Persist(cache);
+            bool persisted = Persist(cache);
 
             if (add || complete is not null)
             {
@@ -240,7 +240,15 @@ internal sealed partial class TodoBoard(
                     {
                         pending = new(Guid.NewGuid(), Guid.NewGuid(), DateTimeOffset.UtcNow);
                         cache.PendingAdds[draftKey] = pending;
-                        board.Save();
+                        persisted = board.Save();
+                        // A later layout save must not retain IDs for an unsent command.
+                        if (!persisted) cache.PendingAdds.Remove(draftKey);
+                    }
+                    // A retry must keep the original IDs if its preflight save failed.
+                    if (!persisted)
+                    {
+                        Status = "无法保存重试记录，本次未发送。请先解决布局保存问题，核对待办后再手动重试。";
+                        return;
                     }
                     uuid = pending.Uuid.ToString();
                     command = new { type = "item_add", uuid, temp_id = pending.TempId,
@@ -313,11 +321,12 @@ internal sealed partial class TodoBoard(
         Status = message;
     }
 
-    private void Persist(TodoCache cache)
+    private bool Persist(TodoCache cache)
     {
         board.Document.Todo = cache;
-        board.Save();
+        bool saved = board.Save();
         ShowRows(cache);
+        return saved;
     }
 
     private void ShowRows(TodoCache cache) => Rows = cache.Rows.Values

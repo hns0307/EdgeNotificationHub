@@ -46,12 +46,13 @@ internal sealed partial class BoardViewModel : ObservableObject
     [ObservableProperty] private bool settingsOpen;
 
     internal BoardViewModel(LayoutDocument document, LayoutStore store, IEnumerable<HubCard> cards,
-        IToastReader? reader = null, TimeProvider? clock = null)
+        IToastReader? reader = null, TimeProvider? clock = null,
+        Func<BoardViewModel, TodoBoard>? createTodo = null)
     {
         this.store = store;
         if (store.Temporary) StorageError = "临时布局，退出后不保存更改。";
         Extensions = new(this);
-        Todo = new(this);
+        Todo = createTodo?.Invoke(this) ?? new(this);
         this.cards = cards.ToDictionary(card => card.Id, StringComparer.Ordinal);
         // Live values bind independently of the stable drag item.
         this.cards["system"] = new("system", CardKind.System, "系统", "系统状态", "", []);
