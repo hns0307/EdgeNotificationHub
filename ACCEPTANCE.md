@@ -1,5 +1,13 @@
 # Edge Notification Hub 验收
 
+## #40 登录启动开关 · Windows 隔离检查
+
+在 Windows x64 上运行 `dotnet run --project checks/EdgeNotificationHub.Checks -c Release -r win-x64 -- --login`。检查使用临时布局，从 Hub 设置页操作真实 WPF 开关。普通安装版和 MSIX 的启动项响应都由内存模拟，不访问真实启动项。
+
+- 首次打开设置只读取状态。等待 Windows 确认时，开关居中且不可操作。确认后显示实际状态。
+- 系统禁用或策略强制开启时，开关不可编辑。核对失败时不显示为已关闭，重新打开设置只读取状态，不重试写入。
+- 真实注销再登录、安装升级与卸载、MSIX 安装与系统授权仍需独立验收。
+
 ## 0.5.5 后续开发 · 2026-12-19
 
 基线 `63140f9`。Linux 上使用 .NET SDK 10.0.405 按锁文件还原，交叉编译 win-x64 Release 应用及检查项目，0 个警告、0 个错误。用 Linux 原生 SQLite 和 .NET 运行非界面检查，另执行 PowerShell 7 打包回归。以下结果与历史实机记录分开列出。没有发布新版本，也没有覆盖发行附件。
