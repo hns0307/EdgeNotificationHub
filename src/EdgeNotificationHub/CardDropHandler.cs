@@ -10,7 +10,7 @@ public sealed class CardDropHandler : IDropTarget
     {
         if (drop.Data is not HubCard card ||
             drop.VisualTarget is not FrameworkElement { DataContext: SectionViewModel { IsExpanded: true } section } ||
-            section.Board.SourceOf(card) is not { IsExpanded: true })
+            section.Board.CardsLocked || section.Board.SourceOf(card) is not { IsExpanded: true })
         {
             drop.Effects = DragDropEffects.None;
             return;

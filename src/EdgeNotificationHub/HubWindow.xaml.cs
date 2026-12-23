@@ -870,7 +870,7 @@ public partial class HubWindow : Window
             if (sourceRow.HasUnread) actions.Add(("设为已读", () => board.Notifications.MarkRead(sourceRow)));
             actions.Add(("静音 1 小时", () => board.Notifications.SetRule(sourceRow, TimeSpan.FromHours(1))));
         }
-        actions.Add(("恢复卡片默认尺寸", () => ResetCard(item, card)));
+        if (!board.CardsLocked) actions.Add(("恢复卡片默认尺寸", () => ResetCard(item, card)));
         ShowActionMenu(item, actions);
     }
 

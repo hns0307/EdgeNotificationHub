@@ -56,6 +56,7 @@ public partial class HubWindow
 
     internal void ResetCard(ListBoxItem item, HubCard card)
     {
+        if (board.CardsLocked) return;
         board.Document.CardSizes(board.Horizontal).Remove(card.Id);
         ApplyCardSize(item);
         board.Save();
@@ -63,7 +64,7 @@ public partial class HubWindow
 
     private void CardSizeStart(object sender, DragStartedEventArgs e)
     {
-        if (sender is not Thumb grip || Ancestor<ListBoxItem>(grip) is not { Content: HubCard card } item) return;
+        if (board.CardsLocked || sender is not Thumb grip || Ancestor<ListBoxItem>(grip) is not { Content: HubCard card } item) return;
         cardGesture.Clear();
         cardDrag = new(grip, item, card, board.Horizontal, item.ActualWidth, item.ActualHeight,
             item.Height == CompactWorkCard.Height);
@@ -73,6 +74,7 @@ public partial class HubWindow
     private void CardSizeDelta(object sender, DragDeltaEventArgs e)
     {
         if (cardDrag is not { } drag || sender != drag.Grip) return;
+        if (board.CardsLocked) return;
         var item = drag.Item;
         // WPF Thumb reports the remaining displacement relative to its moving origin.
         if (drag.Grip.Tag is "Width" or "Both")
@@ -99,7 +101,7 @@ public partial class HubWindow
         if (cardDrag is not { } drag || sender != drag.Grip) return;
         cardDrag = null;
         var item = drag.Item;
-        if (!e.Canceled && board.Horizontal == drag.Horizontal && ReferenceEquals(item.Content, drag.Card))
+        if (!board.CardsLocked && !e.Canceled && board.Horizontal == drag.Horizontal && ReferenceEquals(item.Content, drag.Card))
         {
             item.UpdateLayout();
             // Keep automatic sizing and unclipped preferences on axes the user didn't resize.
