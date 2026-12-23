@@ -17,7 +17,7 @@ internal static class CardSizing
 public partial class HubWindow
 {
     private sealed record CardDrag(Thumb Grip, ListBoxItem Item, HubCard Card, bool Horizontal,
-        double StartWidth, double StartHeight);
+        double StartWidth, double StartHeight, bool StartedCompact);
     private CardDrag? cardDrag;
 
     private void CardLoaded(object sender, RoutedEventArgs e) => ApplyCardSize((ListBoxItem)sender);
@@ -65,7 +65,8 @@ public partial class HubWindow
     {
         if (sender is not Thumb grip || Ancestor<ListBoxItem>(grip) is not { Content: HubCard card } item) return;
         cardGesture.Clear();
-        cardDrag = new(grip, item, card, board.Horizontal, item.ActualWidth, item.ActualHeight);
+        cardDrag = new(grip, item, card, board.Horizontal, item.ActualWidth, item.ActualHeight,
+            item.Height == CompactWorkCard.Height);
         e.Handled = true;
     }
 
@@ -83,7 +84,12 @@ public partial class HubWindow
         if (drag.Grip.Tag is "Height" or "Both")
         {
             int minimum = CardSizing.MinimumHeight(drag.Card, drag.Horizontal);
-            item.Height = Math.Clamp(item.ActualHeight + e.VerticalChange, minimum, Math.Clamp(BoardScroll.ViewportHeight, minimum, 480));
+            double requested = item.ActualHeight + e.VerticalChange;
+            // Do not enlarge an automatic single row when the user drags upward.
+            if (drag.StartedCompact && requested < minimum)
+                item.ClearValue(HeightProperty);
+            else
+                item.Height = Math.Clamp(requested, minimum, Math.Clamp(BoardScroll.ViewportHeight, minimum, 480));
         }
         e.Handled = true;
     }
@@ -100,7 +106,8 @@ public partial class HubWindow
             bool widthChanged = (drag.Grip.Tag is "Width" or "Both") &&
                 e.HorizontalChange != 0 && item.ActualWidth != drag.StartWidth;
             bool heightChanged = (drag.Grip.Tag is "Height" or "Both") &&
-                e.VerticalChange != 0 && item.ActualHeight != drag.StartHeight;
+                e.VerticalChange != 0 && item.ActualHeight != drag.StartHeight &&
+                item.ReadLocalValue(HeightProperty) != DependencyProperty.UnsetValue;
             if (widthChanged || heightChanged)
             {
                 var sizes = board.Document.CardSizes(board.Horizontal);

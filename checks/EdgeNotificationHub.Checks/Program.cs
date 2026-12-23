@@ -29,12 +29,13 @@ internal static partial class Program
             CheckNotifications().GetAwaiter().GetResult();
             return;
         }
-        if (args is ["--sections"])
+        if (args is ["--sections" or "--compact"])
         {
             var app = new App { ResourcesOnly = true };
             app.InitializeComponent();
             HubTheme.Apply(app.Resources, new());
-            CheckSectionEntry();
+            if (args[0] == "--sections") CheckSectionEntry();
+            else CheckCompactCards();
             return;
         }
         if (args is ["--extension-smoke", var sample])
@@ -138,6 +139,7 @@ internal static partial class Program
             CheckCardInteraction(window, board);
             CheckCardSizing(window, board);
             CheckSectionEntry();
+            CheckCompactCards();
             CheckSettings(window, board);
             CheckUpdateEntry();
             CheckNotificationNavigation(window, board);

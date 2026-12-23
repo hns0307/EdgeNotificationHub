@@ -25,6 +25,7 @@ internal sealed partial class BoardViewModel : ObservableObject
     public string[] LayoutLabels { get; } = ["自动", "横排", "竖排"];
 
     [ObservableProperty] private int layoutIndex;
+    [ObservableProperty] private bool compactCards;
     [ObservableProperty] private bool horizontal;
     [ObservableProperty] private bool isBar;
     [ObservableProperty] private string dockStatus = "浮动";
@@ -60,6 +61,7 @@ internal sealed partial class BoardViewModel : ObservableObject
         Document = document;
         Updates = new(document.Updates, clock ?? TimeProvider.System, () => Save());
         layoutIndex = (int)document.Mode;
+        compactCards = document.CompactCards;
         horizontal = document.Mode != LayoutMode.Vertical;
         hotkeyText = document.Hotkey.ToString();
         hotkeyOnRelease = document.HotkeyTrigger == HotkeyTrigger.Release;
@@ -169,6 +171,12 @@ internal sealed partial class BoardViewModel : ObservableObject
         if (IsDocked && placement.Pinned)
             DockStatus += " · 已固定";
         ApplyOrientation();
+    }
+
+    partial void OnCompactCardsChanged(bool value)
+    {
+        Document.CompactCards = value;
+        Save();
     }
 
     partial void OnLayoutIndexChanged(int value)
