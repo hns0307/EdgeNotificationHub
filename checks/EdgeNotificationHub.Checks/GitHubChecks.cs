@@ -99,6 +99,18 @@ internal static partial class Program
             GitHubMatch.ForToast("browser", "Chrome", "github.com · team/main#8") == "team/main#8",
             "preserve chat forwards and ambiguous subjects, merge explicit GitHub origin");
 
+        string? MailKey(string text) => GitHubMatch.ForToast("mail", "Outlook", text);
+        Require(MailKey("NOTIFICATIONS@github.com · " + link) == "team/main#8" &&
+            MailKey("<notifications@github.com> · team/main#8") == "team/main#8" &&
+            MailKey("Re: [team/main] Update (#8) · " + link) == "team/main#8" &&
+            MailKey("support@github.com · " + link) is null &&
+            MailKey("notifications@github.community · " + link) is null &&
+            MailKey("Re: [Planning] See team/main#8") is null &&
+            MailKey("[team/main] Schedule · see changes (#8)") is null &&
+            MailKey("[team/main] Update (#8) · see team/other#8") is null &&
+            MailKey("notifications@github.com · team/main#8 and team/other#8") is null,
+            "require a complete GitHub mail header and one unambiguous thread in the full toast");
+
         var path = Path.Combine(AppContext.BaseDirectory, $"github-{Guid.NewGuid():N}.db");
         try
         {
@@ -159,6 +171,8 @@ internal static partial class Program
             alerts.SetGitHubThreads([]);
             gh.Preview();
             Require(gh.Demo && gh.Groups.Length == 2 && alerts.Badge == "通知 4", "demo stays separate");
+            gh.Stop();
+            await VerifyGitHubSessions(board, win, clock, path);
         }
         finally { if (File.Exists(path)) File.Delete(path); }
         Console.WriteLine("PASS GitHub GET, filtering, pagination, grouping, safe issue/PR links, Windows dedup both orders and no task creation");
