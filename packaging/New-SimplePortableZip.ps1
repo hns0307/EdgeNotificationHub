@@ -42,11 +42,14 @@ try{
  Write-TextEntry $zip '使用说明.txt' $guide ([Text.UTF8Encoding]::new($true))
  foreach($f in $files){
   $rel=[IO.Path]::GetRelativePath($src,$f.FullName).Replace('\','/')
-  if($f.Extension -eq '.pdb' -or (!$Baseline -and $rel -eq 'todoist.project.example.json')){continue}
+  if($f.Extension -eq '.pdb'){continue}
+  if($rel -eq 'todoist.project.example.json'){
+   Add-FileEntry $zip $f.FullName 'todoist.project.example.json'
+   if(!$Baseline){continue}
+  }
   $path=if($rel -like 'licenses/*' -or $rel -eq 'THIRD-PARTY-NOTICES.md'){'文档与许可/'+$rel}else{'App/'+$rel}
   Add-FileEntry $zip $f.FullName $path
  }
- Add-FileEntry $zip (Join-Path $root 'todoist.project.example.json') 'todoist.project.example.json'
  foreach($name in 'README.md','ACCEPTANCE.md'){Add-FileEntry $zip (Join-Path $root $name) ('文档与许可/'+$name)}
 }finally{$zip.Dispose()}
 Get-FileHash -LiteralPath $target

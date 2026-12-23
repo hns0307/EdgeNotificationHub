@@ -25,7 +25,7 @@ try {
     New-Item -Type Directory -Path $stage | Out-Null
     Copy-Item "$packaging/../licenses" $stage -Recurse
     foreach ($name in 'EdgeNotificationHub.exe','EdgeNotificationHub.dll','WinRT.Runtime.dll',
-        'Microsoft.Windows.SDK.NET.dll','THIRD-PARTY-NOTICES.md','todoist.project.example.json',
+        'Microsoft.Windows.SDK.NET.dll','THIRD-PARTY-NOTICES.md',
         'coreclr.dll','PresentationFramework.dll','e_sqlite3.dll','EdgeNotificationHub.runtimeconfig.json','library.dll') {
         Set-Content -LiteralPath "$stage/$name" -Value $name
     }
@@ -33,6 +33,10 @@ try {
         "runtimeTarget":{"name":"mock/win-x64"},
         "targets":{"mock/win-x64":{"lib":{"runtime":{"lib/library.dll":{}}}}}
     }'
+    # Deliberately use different formatting from the checkout to identify the ZIP's source.
+    $example = 'todoist.project.example.json'
+    $template = '{"repository":"OWNER/REPO","projectId":""}'
+    Set-Content -LiteralPath "$stage/$example" -Value $template -NoNewline
     Copy-Item $stage $app -Recurse
     Copy-Item "$packaging/AppxManifest.xml" $stage
     New-Item -Type Directory -Path "$stage/Assets" | Out-Null
@@ -41,6 +45,22 @@ try {
     }
     # A matching pair is insufficient if the publish step included user files
     # or omitted dependencies in both formats.
+    foreach ($invalid in @(
+        '{"projectId":"synthetic-project","repository":"OWNER/REPO"}',
+        '{"projectId":"","repository":"sample/private"}',
+        '{"projectId":"","repository":"OWNER/REPO","token":"fixture"}',
+        '{"projectId":"fixture","projectId":"","repository":"OWNER/REPO"}',
+        '{"projectId":null,"repository":"OWNER/REPO"}',
+        '{"projectId":""}',
+        '{invalid'
+    )) {
+        Set-Content -LiteralPath "$stage/$example" -Value $invalid
+        Copy-Item -LiteralPath "$stage/$example" -Destination "$app/$example" -Force
+        Build-TestPackage
+        Assert-Rejected 'Invalid Todoist example'
+    }
+    Set-Content -LiteralPath "$stage/$example" -Value $template -NoNewline
+    Copy-Item -LiteralPath "$stage/$example" -Destination "$app/$example" -Force
     foreach ($extra in 'github.dpapi','licenses/local.txt','EdgeNotificationHub.Checks.dll','layout.sqlite3') {
         Set-Content "$app/$extra" 'fixture'
         Copy-Item "$app/$extra" "$stage/$extra"
@@ -71,10 +91,17 @@ try {
     Build-TestZip
     $zip = [IO.Compression.ZipFile]::OpenRead($target)
     try {
+        if ($zip.GetEntry("App/$example")) { throw 'Duplicate portable example' }
+        $stream = $zip.GetEntry($example).Open()
+        try { $hash = (Get-FileHash -InputStream $stream).Hash } finally { $stream.Dispose() }
+        if ($hash -ne (Get-FileHash -LiteralPath "$app/$example").Hash) {
+            throw 'ZIP did not use the verified Todoist example'
+        }
         if (!$zip.GetEntry("App/$dll") -or !$zip.GetEntry('文档与许可/licenses/GitHub-CLI-LICENSE.txt')) {
             throw 'Verified payload or license missing'
         }
     } finally { $zip.Dispose() }
+    'PASS only the verified, unconfigured Todoist template enters the portable ZIP'
     'PASS payload and portable ZIP reject private files, missing runtime, dependencies, licenses and mismatched files'
 
     # Simulate the Setup metadata, without compiling or running any installer.
