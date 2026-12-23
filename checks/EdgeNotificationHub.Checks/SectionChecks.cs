@@ -1,0 +1,185 @@
+using System.IO;
+using System.Reflection;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Threading;
+using EdgeNotificationHub;
+using Drag = GongSolutions.Wpf.DragDrop.DragDrop;
+using IDropInfo = GongSolutions.Wpf.DragDrop.IDropInfo;
+
+internal static partial class Program
+{
+    // Supply drop coordinates without moving the user's pointer or entering an OS drag loop.
+    private class SectionDrop : DispatchProxy
+    {
+        internal ListBox Target = null!;
+        internal HubCard Card = null!;
+        internal DragDropEffects Effect;
+        protected override object? Invoke(MethodInfo? method, object?[]? args) => method?.Name switch
+        {
+            "get_Data" => Card,
+            "get_VisualTarget" => Target,
+            "get_DropPosition" => new Point(),
+            "set_Effects" => Effect = (DragDropEffects)args![0]!,
+            "set_DropTargetAdorner" => null,
+            _ => throw new NotSupportedException(method?.Name)
+        };
+    }
+
+    private static void CheckSectionEntry()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"hub-sections-{Guid.NewGuid():N}.db");
+        var store = new LayoutStore(path);
+        var doc = store.Read();
+        var clock = new TestClock();
+        var issue = new ToastItem("github", "GitHub", 1, clock.Now, "team/main#3");
+        var mail = new ToastItem("mail", "Outlook", 2, clock.Now, "Local test mail");
+        var muted = new ToastItem("chat", "Chat", 3, clock.Now, "Muted");
+        var win = new TestReader { Items = [issue, mail, muted] };
+        doc.ResumeNotifications = doc.RemoveOnRead = true;
+        doc.Updates.Automatic = false;
+        doc.Placement.Edge = DockEdge.Right;
+        doc.Sections[0].Vertical.Reverse();
+        doc.HorizontalCards["tasks"] = new(185, 120);
+        doc.VerticalCards["tasks"] = new(190, 108);
+        var board = new BoardViewModel(doc, store, DemoCards.All, win, clock);
+        board.UpdatePlacement(false);
+        var center = board.Notifications;
+        center.ResumeAsync().GetAwaiter().GetResult();
+        center.SetRule(center.Rows.Single(r => r.Name == "Chat"), null);
+        var section = board.Sections[0];
+        section.Name = "我的工作与项目消息 · 用于检查超长标题在窄窗口中的省略";
+        board.AddSectionCommand.Execute(null);
+        var empty = board.Sections.Last();
+        var hub = new HubWindow(board) { ShowInTaskbar = false, Left = -30000, Top = -30000, Width = 280, Height = 360 };
+        void Pump()
+        {
+            hub.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            hub.UpdateLayout();
+        }
+        Button Header(SectionViewModel vm) => Find<Button>(hub, b => b.Name == "SectionHeading" && b.DataContext == vm)!;
+        ListBox List(SectionViewModel vm) => Find<ListBox>(hub, b => b.DataContext == vm)!;
+        void Click(SectionViewModel vm)
+        {
+            var peer = new ButtonAutomationPeer(Header(vm));
+            ((IInvokeProvider)peer.GetPattern(PatternInterface.Invoke)!).Invoke();
+            Pump();
+        }
+        void Press(Key key)
+        {
+            var button = Header(section);
+            foreach (var ev in new[] { Keyboard.KeyDownEvent, Keyboard.KeyUpEvent })
+                button.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(button)!,
+                    Environment.TickCount, key) { RoutedEvent = ev });
+            Pump();
+        }
+        void CheckFolded(int cards, int unread)
+        {
+            var header = Header(section);
+            var badge = Find<Border>(header, b => b.Name == "SectionUnread")!;
+            var centerPoint = header.TranslatePoint(new Point(header.ActualWidth / 2, header.ActualHeight / 2), hub);
+            var hit = hub.InputHitTest(centerPoint) as DependencyObject;
+            Require(hit != null && (hit == header || header.IsAncestorOf(hit)) && header.IsTabStop && header.Focusable &&
+                !List(section).IsVisible && !Drag.GetIsDropTarget(List(section)) && !Drag.GetIsDragSource(List(section)) &&
+                AutomationProperties.GetItemStatus(header) == "已折叠" &&
+                AutomationProperties.GetName(header) == $"{section.Name}，{cards} 张卡片，{unread} 条未读" &&
+                Find<TextBlock>(header, t => t.Text == $"({cards})") is { IsVisible: true, ActualWidth: > 0 } &&
+                badge.IsVisible == (unread > 0) && ((TextBlock)badge.Child).Text == unread.ToString(),
+                $"folded header, card count {cards}, unread {unread}, no hidden drop target");
+        }
+        try
+        {
+            hub.PreviewGotKeyboardFocus += (_, e) => e.Handled = true;
+            // Mirror RefreshDisplays without registering a shortcut or starting background services.
+            hub.ConfigureResizeGrips(doc.Placement.Edge);
+            hub.Show();
+            Pump();
+            Require(JsonSerializer.Deserialize<SectionLayout>("{}")!.IsExpanded && empty.IsExpanded &&
+                List(section).IsVisible && !board.Horizontal && Drag.GetIsDropTarget(List(empty)), "legacy and new sections start open");
+            string Orders() => JsonSerializer.Serialize(new { section.Model.Horizontal, section.Model.Vertical,
+                doc.HorizontalCards, doc.VerticalCards, doc.NotificationRules });
+            string before = Orders();
+            int reads = win.Reads;
+            Click(section);
+            CheckFolded(4, 2);
+            Require(board.Sections[1].IsExpanded && !hub.CardDetails && !store.Read().Sections[0].IsExpanded &&
+                win.Reads == reads && center.UnreadCount == 2 && Orders() == before, "fold saves only its own state");
+            var scroll = (ScrollViewer)hub.FindName("BoardScroll");
+            Require(scroll.ScrollableWidth < 1 && Header(section).ActualWidth <= scroll.ViewportWidth + 1,
+                "long name fits the narrow board");
+            Press(Key.Enter);
+            Require(List(section).IsVisible && Drag.GetIsDropTarget(List(section)), "Enter expands and restores drop zone");
+            Press(Key.Space);
+            CheckFolded(4, 2);
+            section.Name = "收件箱";
+            var fresh = new BoardViewModel(store.Read(), store, DemoCards.All, new TestReader(), clock);
+            Require(!fresh.Sections[0].IsExpanded && fresh.Sections[0].Name == "收件箱" &&
+                fresh.Sections[1].IsExpanded && fresh.Sections.Last().IsExpanded, "restart preserves collapsed section after rename");
+
+            win.Items = [issue, mail, muted, mail with { Id = 4 }];
+            center.TickAsync().GetAwaiter().GetResult();
+            Pump();
+            CheckFolded(4, 3);
+            center.SetGitHubThreads([new("a", "team/main", 3, false, "synthetic", clock.Now)]);
+            Pump();
+            CheckFolded(3, 3);
+            Require(center.UnreadCount == 2 && center.Rows.Single(r => r.Name == "Chat").Visible == false,
+                "GitHub thread counted once and mute retained");
+            hub.Width = 690;
+            hub.Height = 240;
+            doc.Placement.Edge = DockEdge.Top;
+            hub.ConfigureResizeGrips(doc.Placement.Edge);
+            board.UpdatePlacement(false);
+            Pump();
+            CheckFolded(3, 3);
+            Require(board.Horizontal && Header(section).ActualWidth < 200 && Orders() == before,
+                "bar releases horizontal space without changing orders, sizes or mute rules");
+            Click(section);
+            Require(List(section).IsVisible && Orders() == before && win.Requests == 0 && win.Removes == 0 &&
+                center.UnreadCount == 2 && center.RemoveOnRead, "expand is presentation only");
+            Console.WriteLine("PASS #55 WPF section controls, keyboard, narrow/bar layouts, SQLite reload, synthetic dedup and no read or removal");
+
+            var info = DispatchProxy.Create<IDropInfo, SectionDrop>();
+            var drop = (SectionDrop)info;
+            drop.Card = section.Cards.Single(c => c.Id == "tasks");
+            drop.Target = List(empty);
+            var handler = Drag.GetDropHandler(drop.Target)!;
+            handler.DragOver(info);
+            Require(drop.Effect == DragDropEffects.Move, "open empty section accepts a drag");
+            Click(empty);
+            handler.DragOver(info);
+            handler.Drop(info);
+            Require(drop.Effect == DragDropEffects.None && empty.Cards.Count == 0 && Orders() == before,
+                "stale drop after collapse cannot move cards");
+            Click(empty);
+            Click(section);
+            handler.DragOver(info);
+            handler.Drop(info);
+            Require(drop.Effect == DragDropEffects.None && empty.Cards.Count == 0 && Orders() == before,
+                "a stale drag from a collapsed source cannot move cards");
+            Click(section);
+            handler.DragOver(info);
+            handler.Drop(info);
+            Require(empty.Cards.Single() == drop.Card && !section.Cards.Contains(drop.Card) && !hub.IsActive,
+                "reopening an empty section restores its drop zone");
+            Console.WriteLine("PASS #55 real drop handler rejects a collapsed source or target, then accepts the reopened target");
+
+            Click(section);
+            CheckFolded(2, 3);
+            center.SetGitHubThreads([]);
+            foreach (var row in center.Rows.Where(row => row.Visible).ToArray()) center.MarkRead(row);
+            Pump();
+            CheckFolded(3, 0);
+            Click(section);
+            Require(center.UnreadCount == 0 && win.Removes == 0 && store.Read().Sections[0].IsExpanded,
+                "no stale badge, no notification removal and expansion persisted");
+            Console.WriteLine("PASS #55 folded counts react to synthetic source and read changes, zero badge hidden");
+        }
+        finally { hub.Close(); File.Delete(path); }
+    }
+}

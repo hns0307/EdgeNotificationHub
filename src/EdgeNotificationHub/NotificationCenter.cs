@@ -433,6 +433,6 @@ internal sealed partial class NotificationCenter : ObservableObject
         string label = Demo ? "通知演示" : "通知";
         UnreadCount = unread;
         Badge = unread > 0 ? $"{label} {unread}" : label;
-        board.ReplaceNotifications(cards);
+        board.ReplaceNotifications(cards, githubKeys.Count);
     }
 }

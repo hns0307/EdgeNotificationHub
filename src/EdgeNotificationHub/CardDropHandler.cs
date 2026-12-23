@@ -9,9 +9,12 @@ public sealed class CardDropHandler : IDropTarget
     public void DragOver(IDropInfo drop)
     {
         if (drop.Data is not HubCard card ||
-            drop.VisualTarget is not FrameworkElement { DataContext: SectionViewModel section } ||
-            section.Board.SourceOf(card) is null)
+            drop.VisualTarget is not FrameworkElement { DataContext: SectionViewModel { IsExpanded: true } section } ||
+            section.Board.SourceOf(card) is not { IsExpanded: true })
+        {
+            drop.Effects = DragDropEffects.None;
             return;
+        }
         drop.Effects = DragDropEffects.Move;
         drop.DropTargetAdorner = section.Cards.Count == 0 ? DropTargetAdorners.Highlight : DropTargetAdorners.Insert;
     }
@@ -19,8 +22,8 @@ public sealed class CardDropHandler : IDropTarget
     public void Drop(IDropInfo drop)
     {
         if (drop.Data is HubCard card &&
-            drop.VisualTarget is ListBox { DataContext: SectionViewModel target } list &&
-            target.Board.SourceOf(card) is { } source)
+            drop.VisualTarget is ListBox { DataContext: SectionViewModel { IsExpanded: true } target } list &&
+            target.Board.SourceOf(card) is { IsExpanded: true } source)
             target.Board.MoveCard(source, target, card, InsertionIndex(list, drop.DropPosition, target.Board.Horizontal));
     }
 
