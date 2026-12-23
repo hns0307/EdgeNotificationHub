@@ -21,7 +21,7 @@ WizardStyle=modern
 Compression=zip
 SolidCompression=no
 #else
-Compression=lzma2/max
+Compression=lzma2/ultra
 SolidCompression=yes
 #endif
 CloseApplications=no
