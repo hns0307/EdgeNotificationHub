@@ -791,6 +791,12 @@
                                 <Button Content="通知设置 ›" Click="OpenNotificationSettings" Style="{StaticResource QuietButton}" />
                                 <TextBlock Text="{Binding Status}" Foreground="{DynamicResource Accent}" TextWrapping="Wrap" VerticalAlignment="Center" />
                             </WrapPanel>
+                            <TextBlock x:Name="MuteHelp" Style="{StaticResource StatusText}" Margin="0,0,0,6"
+                                       Visibility="{Binding ShowMuteHelp, Converter={StaticResource VisibleIf}}">
+                                系统横幅、提示音和通知中心留存不变。<LineBreak />
+                                <Hyperlink x:Name="MuteSettingsLink" Click="OpenSystemNotifications" Foreground="{DynamicResource Accent}"
+                                           ToolTip="Windows 按应用调整通知。只想静音某个群时，请在来源应用内设置。">打开 Windows 通知设置 ↗</Hyperlink>
+                            </TextBlock>
                             <TextBlock Text="查看单条未读消息或标为已读时，将同时移除该条系统通知。" TextWrapping="Wrap"
                                        Visibility="{Binding RemoveOnRead, Converter={StaticResource VisibleIf}}" Style="{StaticResource StatusText}" />
                             <ItemsControl ItemsSource="{Binding Rows}">
@@ -823,9 +829,9 @@
                                                     </ItemsControl.ItemTemplate>
                                                 </ItemsControl>
                                                 <WrapPanel Visibility="{Binding Visible, Converter={StaticResource VisibleIf}}">
-                                                    <Button Content="本应用全部已读" Tag="read" Click="ChangeSource" IsEnabled="{Binding HasUnread}" Style="{StaticResource QuietButton}" FontSize="12" Margin="0,8,5,0" />
-                                                    <Button Content="静音 1 小时" Tag="mute" Foreground="{DynamicResource Muted}" Click="ChangeSource" Style="{StaticResource QuietButton}" FontSize="12" Margin="0,8,5,0" />
-                                                    <Button Content="持续关闭" Tag="disable" Foreground="{DynamicResource Warning}" Click="ChangeSource" Style="{StaticResource QuietButton}" FontSize="12" Margin="0,8,0,0" />
+                                                    <Button Content="{x:Static local:NotificationCenter.ReadAllLabel}" Tag="read" Click="ChangeSource" IsEnabled="{Binding HasUnread}" Style="{StaticResource QuietButton}" FontSize="12" Margin="0,8,5,0" />
+                                                    <Button Content="{x:Static local:NotificationCenter.MuteLabel}" Tag="mute" Foreground="{DynamicResource Muted}" Click="ChangeSource" Style="{StaticResource QuietButton}" FontSize="12" Margin="0,8,5,0" />
+                                                    <Button Content="{x:Static local:NotificationCenter.DisableLabel}" Tag="disable" Foreground="{DynamicResource Warning}" Click="ChangeSource" Style="{StaticResource QuietButton}" FontSize="12" Margin="0,8,0,0" />
                                                 </WrapPanel>
                                                 <Button Content="恢复显示" HorizontalAlignment="Left" Tag="restore" Click="ChangeSource" Margin="0,6,0,0">
                                                     <Button.Style>

@@ -31,9 +31,13 @@
 
 ## 静音范围（#12、#42）
 
-Windows 11 的 [UserNotificationListener](https://learn.microsoft.com/en-us/uwp/api/windows.ui.notifications.management.usernotificationlistener) 提供授权、读取、变更通知与移除操作，没有修改其他应用发送设置的接口。[ToastNotifier.Setting](https://learn.microsoft.com/en-us/uwp/api/windows.ui.notifications.toastnotifier.setting) 只读，[SuppressPopup](https://learn.microsoft.com/en-us/uwp/api/windows.ui.notifications.toastnotification.suppresspopup) 供发送者在提交自己的 Toast 前指定。收到通知后移除无法阻止已经发出的声音或横幅。
+Windows 11 的 [UserNotificationListener](https://learn.microsoft.com/en-us/uwp/api/windows.ui.notifications.management.usernotificationlistener) 提供授权、读取、变更通知与移除操作，没有修改其他应用发送设置的接口。[ToastNotifier.Setting](https://learn.microsoft.com/en-us/uwp/api/windows.ui.notifications.toastnotifier.setting) 和 [AppNotificationManager.Setting](https://learn.microsoft.com/en-us/windows/windows-app-sdk/api/winrt/microsoft.windows.appnotifications.appnotificationmanager.setting) 均为只读。[SuppressPopup](https://learn.microsoft.com/en-us/uwp/api/windows.ui.notifications.toastnotification.suppresspopup) 供发送者在提交自己的 Toast 前指定。收到通知后移除无法阻止已经发出的声音或横幅。
 
-当前只在 Hub 内按应用静音一小时或持续关闭，可提前恢复。规则按绝对到期时间保存，关闭期间到期的规则在重新启动时失效。没有可靠的群组标识时不会尝试按群控制。Hub 不修改 Windows 的通知开关，不开启全局免打扰，也不会在恢复时回写用户设置。可用「打开 Windows 通知设置」手动调整。
+当前只在 Hub 内按应用静音一小时或持续关闭，可提前恢复。规则按绝对到期时间保存，关闭期间到期的规则在重新启动时失效。没有可靠的群组标识时不会尝试按群控制。Hub 不修改 Windows 的通知开关，不开启全局免打扰，也不会在恢复时回写用户设置。通知版有本地静音规则时，列表提供「打开 Windows 通知设置」。点击只打开 [ms-settings:notifications](https://learn.microsoft.com/en-us/windows/apps/develop/launch/launch-settings)，不传应用标识或消息。也可手动前往「设置 → 系统 → 通知」。
+
+若想保留通知中心里的消息而减少打扰，在 [Windows 通知设置](https://support.microsoft.com/en-us/windows/experience/notifications-and-do-not-disturb-in-windows) 中选择目标应用，分别调整显示横幅、播放声音和在通知中心显示通知。这里的修改不会随 Hub 静音到期恢复。只静音特定群组请使用来源应用的设置。
+
+2026-12-23 在 Windows 11 x64（10.0.26300）运行 `dotnet run --project checks/EdgeNotificationHub.Checks -c Release -r win-x64 -- --mute`。使用真实 WPF 列表、临时 SQLite、两个同名合成来源、可控时钟和模拟设置入口。即使两种移除选项都已开启，静音期间更新、提前恢复、到期、持续关闭及批量已读都不移除系统通知。还核对了主动点击的设置地址和启动失败时的手动路径。未打开真实设置或请求系统通知权限。
 
 待在隔离的 Windows 11 环境用应用 A、B 分别验证。先记录两者提示音、横幅、通知中心留存的基线；只在 Hub 静音 A，核对 B 不受影响、A 仅从 Hub 消失，Windows 三项表现仍各自遵循系统设置。重复提前恢复、持续关闭及退出期间到期。手动更改 Windows 设置后再恢复 Hub 来源，确认系统设置保持用户最新选择。当前没有跨应用系统静音的实测通过记录。
 

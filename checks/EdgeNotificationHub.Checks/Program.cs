@@ -9,6 +9,14 @@ internal static partial class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        if (args is ["--mute"])
+        {
+            var app = new App { ResourcesOnly = true };
+            app.InitializeComponent();
+            HubTheme.Apply(app.Resources, new());
+            CheckMuteEntry();
+            return;
+        }
         if (args is ["--desktop-edges"])
         {
             CheckDesktopEdges();
@@ -133,6 +141,7 @@ internal static partial class Program
             CheckUpdateEntry();
             CheckNotificationNavigation(window, board);
             CheckWindowLook(window, board);
+            CheckMuteEntry();
         }
         finally { window.Close(); }
         Console.WriteLine("PASS WPF hit targets across all free edges and corners");

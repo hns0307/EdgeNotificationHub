@@ -47,10 +47,14 @@ internal sealed partial class NotificationCenter : ObservableObject
     private IEnumerable<KeyValuePair<string, NotificationRule>> CurrentRules =>
         rules.Where(pair => pair.Key.StartsWith(Prefix, StringComparison.Ordinal));
 
+    public const string ReadAllLabel = "本应用全部已读（仅 Hub）";
+    public const string MuteLabel = "Hub 内静音 1 小时";
+    public const string DisableLabel = "Hub 内持续关闭";
+
     public bool ShowGuide => !board.Document.NotificationGuideDismissed;
     public string Guide => (Demo ? "当前为演示。签名版授权后可读取各应用的通知。" :
         "单条已读默认仅从 Hub 列表移出。可在「设置 → 通知与集成 → Windows 通知」选择同时移除系统通知。") +
-        "静音和关闭仅影响 Hub，不改变 Windows 的横幅、提示音和通知中心留存。";
+        "静音和持续关闭按应用隐藏 Hub 卡片和角标，不改变 Windows 的横幅、提示音和通知中心留存。";
 
     internal void DismissGuide()
     {
@@ -69,7 +73,8 @@ internal sealed partial class NotificationCenter : ObservableObject
     public string ToggleLabel => Enabled ? "停止监听" : RemoveOnRead ? "开启监听（已读时移除）" : "开启只读监听";
     [ObservableProperty] private string badge = "通知";
     [ObservableProperty] private int unreadCount;
-    [ObservableProperty] private IReadOnlyList<AppRow> rows = [];
+    public bool ShowMuteHelp => Packaged && Rows.Any(row => !row.Visible);
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowMuteHelp))] private IReadOnlyList<AppRow> rows = [];
     [ObservableProperty] private bool open;
     [ObservableProperty] private bool canProbe;
     [ObservableProperty] private string probeStatus = "";
