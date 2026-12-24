@@ -10,7 +10,7 @@ internal sealed record AppRow(string Key, string Name, string Status, bool Visib
 internal readonly record struct ToastKey(string App, uint Id, DateTimeOffset Created);
 internal sealed record ToastRow(ToastItem Item, bool Unread)
 {
-    public ToastKey Key => new(Item.AppId, Item.Id, Item.Created);
+    public ToastKey Key => Item.Key;
     public string Label => Item.Created.ToLocalTime().ToString("MM-dd HH:mm") + (Unread ? " · 未读" : " · 已读");
     public string Value => Item.Preview;
 }
@@ -21,7 +21,13 @@ internal sealed partial class NotificationCenter : ObservableObject
     private readonly IToastReader? reader;
     private readonly TimeProvider clock;
     private readonly Dictionary<string, NotificationRule> rules;
-    private readonly HashSet<(string App, uint Id, DateTimeOffset Created)> seen = [];
+    private readonly HashSet<ToastKey> groupRead = [];
+    // Keep only opaque local markers across a failed read or loss of access.
+    // Never persist a notification or enqueue a system action for a later refresh.
+    private readonly HashSet<string> dismissed = [];
+    private ToastRow? removedDetail;
+    private static string Marker(ToastItem item) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+        FormattableString.Invariant($"{item.Id}:{item.Created.UtcTicks}:{item.AppId}"))));
     private ToastItem[] items = [];
     private HashSet<string> githubKeys = new(StringComparer.OrdinalIgnoreCase);
 
@@ -42,8 +48,9 @@ internal sealed partial class NotificationCenter : ObservableObject
         rules.Where(pair => pair.Key.StartsWith(Prefix, StringComparison.Ordinal));
 
     public bool ShowGuide => !board.Document.NotificationGuideDismissed;
-    public string Guide => (Demo ? "当前为演示。签名版授权后可读取各应用的通知。" : "授权后可读取各应用的通知。") +
-        "已读、静音只影响 Hub。仅单独确认移除才会删除系统通知。监听与测试位于「设置 → 通知与集成 → Windows 通知」。";
+    public string Guide => (Demo ? "当前为演示。签名版授权后可读取各应用的通知。" :
+        "单条已读默认仅从 Hub 列表移出。可在「设置 → 通知与集成 → Windows 通知」选择同时移除系统通知。") +
+        "静音和关闭仅影响 Hub，不改变 Windows 的横幅、提示音和通知中心留存。";
 
     internal void DismissGuide()
     {
@@ -56,10 +63,10 @@ internal sealed partial class NotificationCenter : ObservableObject
     public bool Packaged => !Demo;
     public string Heading => Demo ? "通知 · 演示数据" : "Windows 通知";
     public string Explanation => Demo
-        ? "便携版仅使用合成通知，不支持从 Windows 移除。可在这里试用静音、关闭与恢复。"
+        ? "普通安装版和便携版仅使用合成通知，不支持从 Windows 移除。可在这里试用静音、关闭与恢复。"
         : "开启后，Hub 每 5 秒读取所有应用的通知，仅在内存中显示。下次启动有权限时自动监听。点「停止监听」可取消自动恢复。";
     [ObservableProperty] private string status = "监听已关闭";
-    [ObservableProperty] private string toggleLabel = "开启只读监听";
+    public string ToggleLabel => Enabled ? "停止监听" : RemoveOnRead ? "开启监听（已读时移除）" : "开启只读监听";
     [ObservableProperty] private string badge = "通知";
     [ObservableProperty] private int unreadCount;
     [ObservableProperty] private IReadOnlyList<AppRow> rows = [];
@@ -88,23 +95,53 @@ internal sealed partial class NotificationCenter : ObservableObject
         }
     }
 
-    [ObservableProperty] private bool allowRemoval;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanSelectToast))] private bool allowRemoval;
     [ObservableProperty] private string removalStatus = "";
-    [ObservableProperty] private bool enabled;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanChangeReadRemoval), nameof(ToggleLabel))] private bool enabled;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanChangeReadRemoval), nameof(CanSelectToast))] private bool busy;
     partial void OnAllowRemovalChanged(bool value) => RemovalStatus = "";
+
+    public bool RemoveOnRead => Packaged && board.Document.RemoveOnRead == true;
+    public bool CanChangeReadRemoval => Packaged && (Enabled && !Busy || RemoveOnRead);
+    public bool CanSelectToast => !Busy || (!RemoveOnRead && !AllowRemoval);
+
+    internal void ChangeReadRemoval(bool value, Func<bool> confirm)
+    {
+        if (value == RemoveOnRead || !CanChangeReadRemoval) return;
+        if (!value || (board.Document.RemoveOnRead.HasValue || confirm()) && Enabled)
+        {
+            board.Document.RemoveOnRead = value;
+            board.Save(value ? PrivacyChange.None : PrivacyChange.DisableReadRemoval);
+            RemovalStatus = "";
+            OnPropertyChanged(nameof(CanChangeReadRemoval));
+            OnPropertyChanged(nameof(CanSelectToast));
+            OnPropertyChanged(nameof(ToggleLabel));
+        }
+        OnPropertyChanged(nameof(RemoveOnRead));
+    }
 
     private bool Visible(ToastItem item) => items.Contains(item) && !IsDuplicate(item) && !rules.ContainsKey(Key(item.AppId));
 
-    internal void ReadOne(ToastItem item)
+    internal Task ReadOneAsync(ToastItem item)
     {
-        if (Visible(item) && seen.Add((item.AppId, item.Id, item.Created))) Render();
+        // A snapshot can transiently omit a notification. Keep recent markers across
+        // such gaps, pruning old ones periodically for long-running sessions.
+        if (dismissed.Count >= 4096) dismissed.IntersectWith(items.Select(Marker));
+        if (!Visible(item) || groupRead.Contains(item.Key) || !dismissed.Add(Marker(item)))
+            return Task.CompletedTask;
+        RemovalStatus = "";
+        Render();
+        return RemoveOnRead ? RemoveAsync(item, onRead: true) : Task.CompletedTask;
     }
 
-    internal async Task RemoveOneAsync(ToastItem item)
+    internal Task RemoveOneAsync(ToastItem item) => RemoveAsync(item, onRead: false);
+
+    private async Task RemoveAsync(ToastItem item, bool onRead)
     {
-        if (reader is null || !Enabled || !AllowRemoval || Busy || !Visible(item))
+        bool allowed = onRead ? RemoveOnRead : AllowRemoval && !dismissed.Contains(Marker(item));
+        if (reader is null || !Enabled || !allowed || Busy || !Visible(item))
         {
-            RemovalStatus = Demo ? "便携版不支持系统移除。" : "未移除，请检查监听、同步开关和通知状态。";
+            RemovalStatus = Demo ? "演示版不支持系统移除。" : "未同步移除，请检查监听、同步开关和通知状态。";
             return;
         }
         Busy = true;
@@ -115,21 +152,33 @@ internal sealed partial class NotificationCenter : ObservableObject
             bool requested = reader.TryRemove(item);
             await ReadAsync();
             if (!Enabled) return;
-            RemovalStatus = !requested ? "原通知已变化，未执行移除。" :
-                items.Any(t => t.Id == item.Id && t.AppId == item.AppId && t.Created == item.Created)
-                ? "系统仍显示这条通知，未确认移除。" : "已确认该通知不在 Windows 通知中心。";
+            // A missing row can mean Windows omitted metadata during enumeration.
+            // Confirm by system ID before reporting success, even if the local row is hidden.
+            bool absent = requested && !items.Any(t => t.Key == item.Key) && reader.IsAbsent(item.Id);
+            if (!CheckAccess()) return;
+            // Keep the selected detail readable when this very click removes its system copy.
+            if (absent && onRead && selected == item.Key)
+            {
+                removedDetail = new(item, false);
+                RefreshMessage();
+            }
+            RemovalStatus = !requested ? "原通知已变化，未同步移除。" :
+                absent ? "已确认该通知不在 Windows 通知中心。" : "未确认移除，请检查 Windows 通知中心。";
         }
         catch (UnauthorizedAccessException error) { Fail(error); }
         catch (Exception)
         {
             if (!Enabled) return;
-            RemovalStatus = "无法确认移除结果，请检查 Windows 通知中心。";
+            RemovalStatus = "无法确认同步移除结果，请检查 Windows 通知中心。";
             try { await ReadAsync(); }
             catch (Exception error) { Fail(error); }
         }
-        finally { Busy = false; }
+        finally
+        {
+            Busy = false;
+            if (!Enabled) RemovalStatus = $"{Status} · 无法确认是否同步移除。";
+        }
     }
-    internal bool Busy { get; private set; }
 
     internal NotificationCenter(BoardViewModel board, IToastReader? reader, TimeProvider? clock = null)
     {
@@ -174,7 +223,6 @@ internal sealed partial class NotificationCenter : ObservableObject
             return;
         Busy = true;
         Enabled = true;
-        ToggleLabel = "停止监听";
         Status = interactive ? "正在请求 Windows 授权…" : "正在检查通知访问权限…";
         try
         {
@@ -244,7 +292,7 @@ internal sealed partial class NotificationCenter : ObservableObject
         if (!initial && items.SequenceEqual(next) && CurrentRules.All(p => p.Value.Until is null || p.Value.Until > clock.GetUtcNow()))
             return;
         items = next;
-        seen.IntersectWith(items.Select(t => (t.AppId, t.Id, t.Created)));
+        groupRead.IntersectWith(items.Select(t => t.Key));
         Render();
     }
 
@@ -276,10 +324,10 @@ internal sealed partial class NotificationCenter : ObservableObject
         CanProbe = false;
         pendingProbe = null;
         ProbeStatus = "";
-        ToggleLabel = "开启只读监听";
         Status = reason;
         items = [];
-        seen.Clear();
+        removedDetail = null;
+        groupRead.Clear();
         Render();
     }
 
@@ -300,15 +348,23 @@ internal sealed partial class NotificationCenter : ObservableObject
     internal void MarkRead(AppRow row)
     {
         foreach (var item in items.Where(t => !IsDuplicate(t) && Key(t.AppId) == row.Key))
-            seen.Add((item.AppId, item.Id, item.Created));
+            groupRead.Add(item.Key);
         Render();
     }
 
     private ToastKey? selected;
     public bool InMessage => selected.HasValue;
     public bool InList => !InMessage;
-    public ToastRow? CurrentMessage => selected is { } key
-        ? Rows.SelectMany(r => r.Messages).FirstOrDefault(m => m.Key == key) : null;
+    public ToastRow? CurrentMessage
+    {
+        get
+        {
+            if (selected is not { } key) return null;
+            if (removedDetail?.Key == key) return removedDetail;
+            if (items.FirstOrDefault(t => t.Key == key) is not { } item || !Visible(item)) return null;
+            return new(item, !groupRead.Contains(key) && !dismissed.Contains(Marker(item)));
+        }
+    }
     public string MessageHeading => CurrentMessage?.Item.Name ?? "消息已移除或不可见";
     public string MessageBody => CurrentMessage?.Value ?? "请返回通知列表查看最新消息。";
 
@@ -317,6 +373,8 @@ internal sealed partial class NotificationCenter : ObservableObject
         get => selected;
         set
         {
+            if (value != selected) removedDetail = null;
+            if (value is not null && value != selected) RemovalStatus = "";
             selected = value;
             OnPropertyChanged(nameof(InMessage));
             OnPropertyChanged(nameof(InList));
@@ -344,16 +402,17 @@ internal sealed partial class NotificationCenter : ObservableObject
         List<AppRow> sources = [];
         int unread = 0;
         int merged = items.Count(IsDuplicate);
-        foreach (var group in items.Where(t => !IsDuplicate(t)).GroupBy(t => t.AppId))
+        var active = items.Where(t => !IsDuplicate(t) && (dismissed.Count == 0 || !dismissed.Contains(Marker(t))));
+        foreach (var group in active.GroupBy(t => t.AppId))
         {
             string key = Key(group.Key);
             if (rules.ContainsKey(key))
                 continue;
-            int count = group.Count(t => !seen.Contains((t.AppId, t.Id, t.Created)));
+            int count = group.Count(t => !groupRead.Contains(t.Key));
             unread += count;
             string name = group.First().Name;
             string state = count > 0 ? $"{count} 未读" : "已读";
-            var messages = group.Select(t => new ToastRow(t, !seen.Contains((t.AppId, t.Id, t.Created)))).ToArray();
+            var messages = group.Select(t => new ToastRow(t, !groupRead.Contains(t.Key))).ToArray();
             sources.Add(new(key, name, state, true, count > 0, messages));
             cards.Add(new(key, CardKind.Notifications, $"通知 · {state}", name,
                 group.First().Preview, messages.Take(4).Select(m => new CardLine(m.Label, m.Value)).ToArray(), Demo) { UnreadCount = count });
@@ -369,7 +428,7 @@ internal sealed partial class NotificationCenter : ObservableObject
         if (Demo || Enabled)
             Status = items.Length == 0 ? "已连接 · 暂无通知"
                 : merged == items.Length ? "相关消息已合并至 GitHub 卡片"
-                : cards.Count == 0 ? "全部来源已静音或关闭" : $"{cards.Count} 个应用 · {unread} 条未读";
+                : cards.Count == 0 ? "暂无活动通知" : $"{cards.Count} 个应用 · {unread} 条未读";
         if (merged > 0 && merged < items.Length) Status += $" · 已合并 {merged} 条 GitHub 通知";
         string label = Demo ? "通知演示" : "通知";
         UnreadCount = unread;

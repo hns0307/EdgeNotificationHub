@@ -4,6 +4,11 @@ $packaging = Join-Path $PSScriptRoot '../packaging'
 $tmp = [IO.Directory]::CreateTempSubdirectory('HubZip-').FullName
 $app = Join-Path $tmp 'win-x64'
 $target = Join-Path $tmp 'test.zip'
+$package = Join-Path $tmp 'EdgeNotificationHub-0.5.5-x64-unsigned.msix'
+function Build-TestPackage {
+    if (Test-Path -LiteralPath $package) { Remove-Item -LiteralPath $package }
+    [IO.Compression.ZipFile]::CreateFromDirectory($stage, $package)
+}
 function Build-TestZip {
     & (Join-Path $packaging 'New-SimplePortableZip.ps1') -OutputRoot $tmp -OutputZip $target | Out-Null
 }
@@ -17,18 +22,41 @@ function Assert-Rejected([string]$message) {
 }
 try {
     $stage = Join-Path $tmp 'stage'
-    New-Item -Type Directory -Path "$stage/licenses" -Force | Out-Null
+    New-Item -Type Directory -Path $stage | Out-Null
+    Copy-Item "$packaging/../licenses" $stage -Recurse
     foreach ($name in 'EdgeNotificationHub.exe','EdgeNotificationHub.dll','WinRT.Runtime.dll',
-        'Microsoft.Windows.SDK.NET.dll','licenses/GitHub-CLI-LICENSE.txt','THIRD-PARTY-NOTICES.md') {
+        'Microsoft.Windows.SDK.NET.dll','THIRD-PARTY-NOTICES.md','todoist.project.example.json',
+        'coreclr.dll','PresentationFramework.dll','e_sqlite3.dll','EdgeNotificationHub.runtimeconfig.json','library.dll') {
         Set-Content -LiteralPath "$stage/$name" -Value $name
     }
+    Set-Content -LiteralPath "$stage/EdgeNotificationHub.deps.json" -Value '{
+        "runtimeTarget":{"name":"mock/win-x64"},
+        "targets":{"mock/win-x64":{"lib":{"runtime":{"lib/library.dll":{}}}}}
+    }'
     Copy-Item $stage $app -Recurse
     Copy-Item "$packaging/AppxManifest.xml" $stage
     New-Item -Type Directory -Path "$stage/Assets" | Out-Null
     foreach ($name in 'Assets/Icon.png','Assets/Tile.png','Assets/Store.png','AppxBlockMap.xml') {
         Set-Content -LiteralPath "$stage/$name" -Value $name
     }
-    [IO.Compression.ZipFile]::CreateFromDirectory($stage, "$tmp/EdgeNotificationHub-0.5.5-x64-unsigned.msix")
+    # A matching pair is insufficient if the publish step included user files
+    # or omitted dependencies in both formats.
+    foreach ($extra in 'github.dpapi','licenses/local.txt','EdgeNotificationHub.Checks.dll','layout.sqlite3') {
+        Set-Content "$app/$extra" 'fixture'
+        Copy-Item "$app/$extra" "$stage/$extra"
+        Build-TestPackage
+        Assert-Rejected "Unexpected publish file: $extra"
+        Remove-Item "$app/$extra","$stage/$extra"
+    }
+    foreach ($missing in 'licenses/Inno-Setup.txt','coreclr.dll','library.dll') {
+        Move-Item "$stage/$missing" "$tmp/removed"
+        Remove-Item "$app/$missing"
+        Build-TestPackage
+        Assert-Rejected "Missing publish files: $missing"
+        Copy-Item "$tmp/removed" "$app/$missing"
+        Move-Item "$tmp/removed" "$stage/$missing"
+    }
+    Build-TestPackage
     foreach ($extra in 'notes.txt','obsolete.dll') {
         Set-Content "$app/$extra" 'local'
         Assert-Rejected "Unexpected portable files: $extra"
@@ -47,5 +75,28 @@ try {
             throw 'Verified payload or license missing'
         }
     } finally { $zip.Dispose() }
-    'PASS portable ZIP rejects extra, missing and changed files and includes verified payload'
+    'PASS payload and portable ZIP reject private files, missing runtime, dependencies, licenses and mismatched files'
+
+    # Simulate the Setup metadata, without compiling or running any installer.
+    $baseline = New-Item -ItemType Directory -Path "$tmp/baseline"
+    $installer = "$tmp/EdgeNotificationHub-fixture-Setup-x64.exe"
+    Set-Content $installer 'fixture'
+    $meta = @{ Commit='fixture'; SHA256=(Get-FileHash $installer).Hash; AppSHA256=(Get-FileHash "$app/$dll").Hash }
+    $meta | ConvertTo-Json | Set-Content "$installer.json"
+    Move-Item $target "$tmp/EdgeNotificationHub-fixture-win-x64-simple.zip"
+    Copy-Item "$tmp/EdgeNotificationHub-*" $baseline.FullName
+    $measure = Join-Path $packaging 'Measure-Release.ps1'
+    & $measure -Root $tmp | Out-Null
+    foreach ($change in 'Commit','AppSHA256') {
+        $different = $meta.Clone()
+        $different[$change] = 'different'
+        $different | ConvertTo-Json | Set-Content "$installer.json"
+        try { & $measure -Root $tmp | Out-Null }
+        catch {
+            if ($_.Exception.Message.StartsWith('Cannot compare different')) { continue }
+            throw
+        }
+        throw "Comparison accepted inconsistent $change"
+    }
+    'PASS release comparison rejects different commits or application binaries'
 } finally { Remove-Item -LiteralPath $tmp -Recurse -Force }

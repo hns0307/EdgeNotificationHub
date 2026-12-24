@@ -27,6 +27,7 @@ public partial class HubWindow : Window
     private bool collapsing;
     private readonly DispatcherTimer notificationTimer = new() { Interval = TimeSpan.FromSeconds(5) };
     private readonly DispatcherTimer systemTimer = new() { Interval = TimeSpan.FromSeconds(2) };
+    private readonly DispatcherTimer updateTimer = new() { Interval = TimeSpan.FromMinutes(1) };
     private readonly SystemSampler sampler = new();
     private readonly CancellationTokenSource windowLifetime = new();
     private bool sampling;
@@ -110,6 +111,7 @@ public partial class HubWindow : Window
             await board.Notifications.TickAsync();
         };
         systemTimer.Tick += (_, _) => RefreshVisibleCards();
+        updateTimer.Tick += async (_, _) => await board.Updates.CheckAsync(false, windowLifetime.Token);
         IsVisibleChanged += (_, _) =>
         {
             if (IsVisible && !closing)
@@ -165,6 +167,8 @@ public partial class HubWindow : Window
         themeTimer.Start();
         notificationTimer.Start();
         _ = board.Notifications.ResumeAsync();
+        updateTimer.Start();
+        _ = board.Updates.CheckAsync(false, windowLifetime.Token);
     }
 
     private nint WindowMessage(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
@@ -357,7 +361,10 @@ public partial class HubWindow : Window
 
     private void PointerTick(object? sender, EventArgs e)
     {
-        if (closing || moving || resize is not null || cardDrag is not null || board.SettingsOpen || themeDialogOpen || extensionPromptOpen || displayDialogOpen || actionMenu?.IsOpen == true || !board.IsDocked || board.Document.Placement.Pinned ||
+        // Login startup also collapses pinned panels. Keep the whole edge active until revealed.
+        if (closing || moving || resize is not null || cardDrag is not null || board.SettingsOpen ||
+            themeDialogOpen || extensionPromptOpen || displayDialogOpen || actionMenu?.IsOpen == true ||
+            !board.IsDocked || (IsVisible && board.Document.Placement.Pinned) ||
             display is null || !NativeWindow.TryCursor(out var cursor))
             return;
         if (!IsVisible)
@@ -620,6 +627,26 @@ public partial class HubWindow : Window
         SettingsScroll.ScrollToTop();
     }
 
+    private void UpdateNoticeVisibility(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (e.NewValue is true) board.Updates.RememberShown();
+    }
+
+    private void UpdateLater(object sender, RoutedEventArgs e) => board.Updates.Dismiss(later: true);
+
+    private void ViewUpdate(object sender, RoutedEventArgs e)
+    {
+        board.Updates.Dismiss(later: false);
+        SettingsClick(sender, e);
+        Dispatcher.BeginInvoke(() => UpdateOptions.BringIntoView(), DispatcherPriority.Loaded);
+    }
+
+    private async void CheckUpdates(object sender, RoutedEventArgs e) =>
+        await board.Updates.CheckAsync(true, windowLifetime.Token);
+
+    private void OpenReleaseNotes(object sender, RoutedEventArgs e) => board.Updates.Open(download: false);
+    private void DownloadUpdate(object sender, RoutedEventArgs e) => board.Updates.Open(download: true);
+
     private void SettingsTodoClick(object sender, RoutedEventArgs e)
     {
         var task = board.Sections.SelectMany(section => section.Cards).FirstOrDefault(card => card.Id == "tasks");
@@ -671,7 +698,7 @@ public partial class HubWindow : Window
         if (!recordingHotkey) return;
         recordingHotkey = false;
         HotkeyInput.IsReadOnly = false;
-        rawShortcut?.Reset();
+        rawShortcut?.Reset(suppressUntilUp: choice is { } recorded && hotkey?.Current?.Key == recorded.Key);
         board.HotkeyText = choice?.ToString() ?? beforeRecording;
         board.HotkeyStatus = choice is null ? "已取消录入，原绑定不变。" : $"已录入 {choice}，请保存后生效。";
     }
@@ -946,17 +973,16 @@ public partial class HubWindow : Window
             0.55, 1, TimeSpan.FromMilliseconds(450)) { FillBehavior = System.Windows.Media.Animation.FillBehavior.Stop });
     }
 
-    private void OpenToast(object sender, RoutedEventArgs e)
+    private async void OpenToast(object sender, RoutedEventArgs e)
     {
         if (sender is not Button { DataContext: ToastRow row }) return;
         var center = board.Notifications;
         if (!center.Open || center.InMessage) return;
-        if (!center.Rows.SelectMany(r => r.Messages).Any(m => m.Key == row.Key)) return;
+        if (!center.Rows.SelectMany(r => r.Messages).Contains(row)) return;
         var offset = NotificationScroll.VerticalOffset;
-        center.ReadOne(row.Item);
         center.Selected = row.Key;
         messageOffset = offset;
-        Dispatcher.BeginInvoke(() =>
+        _ = Dispatcher.BeginInvoke(() =>
         {
             if (center.Open && center.Selected == row.Key)
             {
@@ -964,6 +990,7 @@ public partial class HubWindow : Window
                 Highlight(ToastDetail);
             }
         }, DispatcherPriority.Loaded);
+        await center.ReadOneAsync(row.Item);
     }
 
     private double messageOffset;
@@ -1206,9 +1233,17 @@ public partial class HubWindow : Window
         }
     }
 
-    private void ReadToast(object sender, RoutedEventArgs e)
+    private void ChangeReadRemoval(object sender, RoutedEventArgs e)
     {
-        if (sender is FrameworkElement { DataContext: ToastRow row }) board.Notifications.ReadOne(row.Item);
+        if (sender is not CheckBox { DataContext: NotificationCenter center } toggle) return;
+        center.ChangeReadRemoval(toggle.IsChecked == true, () => MessageBox.Show(this,
+            "查看单条未读消息或点击「标为已读」时，该条通知也会从 Windows 通知中心消失，无法撤销。不会修改来源应用的收件箱。可随时在这里关闭。是否开启？",
+            "同时移除系统通知", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes);
+    }
+
+    private async void ReadToast(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: ToastRow row }) await board.Notifications.ReadOneAsync(row.Item);
     }
 
     private async void RemoveToast(object sender, RoutedEventArgs e)
@@ -1272,6 +1307,7 @@ public partial class HubWindow : Window
         slideTimer.Stop();
         notificationTimer.Stop();
         systemTimer.Stop();
+        updateTimer.Stop();
         if (!sampling) sampler.Dispose();
         if (board.Notifications.Enabled)
             board.Notifications.Stop();

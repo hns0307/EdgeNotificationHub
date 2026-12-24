@@ -1,8 +1,30 @@
 // Host-independent policy. The cloud adapter must supply a fresh Todoist read
 // and durable, atomic delivery keyed by the supplied idempotency key.
+using System.Text.Json;
+
 namespace EdgeNotificationHub.Reminders;
 
-internal sealed record ReminderTask(string ProjectId, string Id, DateTimeOffset? DueInstant, bool Active);
+internal sealed record ReminderTask(string ProjectId, string Id, DateTimeOffset? DueInstant, bool Active)
+{
+    // The Sync API serializes fixed-zone occurrences in UTC. Never let the
+    // worker's machine zone turn a floating time or date-only deadline into one.
+    internal static ReminderTask? FromTodoist(JsonElement item)
+    {
+        if (item.ValueKind != JsonValueKind.Object ||
+            !item.TryGetProperty("project_id", out var project) || project.ValueKind != JsonValueKind.String ||
+            !item.TryGetProperty("id", out var id) || id.ValueKind != JsonValueKind.String ||
+            !item.TryGetProperty("checked", out var done) || done.ValueKind != JsonValueKind.False ||
+            !item.TryGetProperty("is_deleted", out var deleted) || deleted.ValueKind != JsonValueKind.False)
+            return null;
+
+        DateTimeOffset? instant = null;
+        if (item.TryGetProperty("due", out var due) && due.ValueKind == JsonValueKind.Object &&
+            due.TryGetProperty("date", out var date) && date.ValueKind == JsonValueKind.String &&
+            date.GetString()!.EndsWith('Z') && date.TryGetDateTimeOffset(out var utc))
+            instant = utc;
+        return new(project.GetString()!, id.GetString()!, instant, true);
+    }
+}
 
 internal static class DotReminderPolicy
 {

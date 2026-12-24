@@ -1,4 +1,5 @@
 using EdgeNotificationHub.Reminders;
+using System.Text.Json;
 
 internal static partial class Program
 {
@@ -6,6 +7,18 @@ internal static partial class Program
     {
         var due = new DateTimeOffset(2026, 12, 13, 18, 0, 0, TimeSpan.FromHours(8));
         var task = new ReminderTask("p", "a", due, true);
+        static ReminderTask? FromSync(string date, bool done = false, bool deleted = false) =>
+            ReminderTask.FromTodoist(JsonSerializer.SerializeToElement(new
+            {
+                id = "a", project_id = "p", @checked = done, is_deleted = deleted,
+                due = new { date, timezone = date.EndsWith('Z') ? "Asia/Shanghai" : null },
+                deadline = new { date = "2026-12-14" }
+            }));
+        const string fixedDate = "2026-12-13T10:00:00.000000Z";
+        Require(FromSync(fixedDate) == task && FromSync(fixedDate, done: true) is null &&
+            FromSync(fixedDate, deleted: true) is null, "Todoist UTC occurrence, completion and deletion");
+        foreach (var noInstant in new[] { "2026-12-13", "2026-12-13T18:00:00", "bad-dateZ" })
+            Require(FromSync(noInstant) is { DueInstant: null }, "do not assign the worker's zone or infer a time from a deadline");
         var seen = new HashSet<string>();
         Task<bool> Attempt(ReminderTask scheduled, ReminderTask? current, DateTimeOffset now) =>
             DotReminderPolicy.TryDeliver(scheduled, now, _ => Task.FromResult(current),

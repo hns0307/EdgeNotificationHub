@@ -60,9 +60,12 @@ internal sealed class LayoutDocument
     public PanelSizes Sizes { get; set; } = new();
     public ThemePreferences Theme { get; set; } = new();
     public WindowLook WindowLook { get; set; } = new();
+    public UpdatePreferences Updates { get; set; } = new();
     public TodoCache Todo { get; set; } = new();
     public bool NotificationGuideDismissed { get; set; }
     public bool? ResumeNotifications { get; set; }
+    // Null is off until the user has confirmed the consequences at least once.
+    public bool? RemoveOnRead { get; set; }
     public Dictionary<string, NotificationRule> NotificationRules { get; set; } = new();
     public HotkeySpec Hotkey { get; set; } = HotkeySpec.Default;
     public HotkeyTrigger HotkeyTrigger { get; set; }

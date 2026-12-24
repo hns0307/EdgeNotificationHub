@@ -18,12 +18,22 @@ if(!$Baseline){
     New-Item -Type Directory -Force $symbols | Out-Null
     Get-ChildItem $stage -Filter *.pdb -File | Move-Item -Destination $symbols -Force
 }
-foreach($name in 'EdgeNotificationHub.exe','coreclr.dll','PresentationFramework.dll','e_sqlite3.dll','THIRD-PARTY-NOTICES.md','licenses/Inno-Setup.txt'){
-    if(!(Test-Path -LiteralPath (Join-Path $stage $name) -PathType Leaf)){throw "Missing $name"}
-}
-$all=Get-ChildItem -LiteralPath $stage -Recurse -Force
-if(Test-Path (Join-Path $stage 'tools/gh.exe')){throw 'Unexpected bundled CLI'}
-if($all | Where-Object { ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $_.Name -match '(?i)\.(db|sqlite|pfx|p12|pem|key|env|log|cer)(-|$)|^(todoist\.project\.json|hosts\.yml|auth\.json|\.env)$' }){throw 'Unexpected local files'}
+& (Join-Path $PSScriptRoot 'Assert-PublishPayload.ps1') -Directory $stage
+$appVersion=[Reflection.AssemblyName]::GetAssemblyName((Join-Path $stage 'EdgeNotificationHub.dll')).Version.ToString(3)
+if($appVersion -ne $version){throw "Setup version $version differs from application $appVersion"}
+$commit=git -C $root rev-parse HEAD
+if($LASTEXITCODE){throw 'Could not identify the source commit'}
+$changes=git -C $root status --porcelain
+if($LASTEXITCODE){throw 'Could not check the source tree'}
 & $Compiler /Q "/DVersion=$version" "/DPayload=$stage" "/DDestination=$output" @options "$PSScriptRoot/Hub.iss"
 if($LASTEXITCODE -or !(Test-Path $file)){throw 'Setup compilation failed'}
-[pscustomobject]@{Commit=(git -C $root rev-parse HEAD);File=(Split-Path -Leaf $file);SHA256=(Get-FileHash $file).Hash;DownloadBytes=(Get-Item $file).Length;PayloadBytes=($all|Where-Object { !$_.PSIsContainer }|Measure-Object Length -Sum).Sum} | ConvertTo-Json | Tee-Object -FilePath "$file.json"
+[pscustomobject]@{
+    Version=$version
+    Commit=$commit
+    Dirty=[bool]$changes
+    File=(Split-Path -Leaf $file)
+    SHA256=(Get-FileHash $file).Hash
+    AppSHA256=(Get-FileHash -LiteralPath (Join-Path $stage 'EdgeNotificationHub.dll')).Hash
+    DownloadBytes=(Get-Item $file).Length
+    PayloadBytes=(Get-ChildItem -LiteralPath $stage -File -Recurse -Force | Measure-Object Length -Sum).Sum
+} | ConvertTo-Json | Tee-Object -FilePath "$file.json"

@@ -131,8 +131,12 @@ internal sealed class CodexUsageSource : IUsageSource
         }
 
         var windows = ReadBucket(codex, "codex").ToArray();
-        // No alias or duration-only matching: other daily buckets do not establish Dot usage.
-        var dot = ReadBucket(Field(buckets, "dot"), "dot", dailyOnly: true).FirstOrDefault();
+        // A daily window on another bucket is not Dot. When the server returns
+        // conflicting daily windows, there is no reliable remaining percentage.
+        var dotBucket = Field(buckets, "dot");
+        var daily = ReadBucket(dotBucket, "dot", dailyOnly: true).ToArray();
+        var dot = daily.Length == 1 && Field(dotBucket, "spendControlReached").ValueKind != JsonValueKind.True
+            ? daily[0] : null;
         bool restricted = Field(result, "ordinaryUsageAllowed").ValueKind == JsonValueKind.False ||
             Field(codex, "spendControlReached").ValueKind == JsonValueKind.True;
         return new(windows, dot, restricted);
@@ -152,6 +156,8 @@ internal sealed class CodexUsageSource : IUsageSource
             if (Number(entry, "usedPercent") is not long used || used is < 0 or > 100) continue;
             DateTimeOffset? reset = Number(entry, "resetsAt") is long seconds && seconds is > 0 and <= 253402300799
                 ? DateTimeOffset.FromUnixTimeSeconds(seconds) : null;
+            if (dailyOnly && reset is null && Field(entry, "resetsAt").ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
+                continue;
             string label = duration switch
             {
                 > 0 when duration % 1440 == 0 => $"{duration / 1440} 天",

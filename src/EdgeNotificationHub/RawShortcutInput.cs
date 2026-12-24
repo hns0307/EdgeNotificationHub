@@ -8,12 +8,21 @@ internal sealed class ReleaseChord
 {
     private nint? owner;
     private bool armed;
+    private bool suppressUntilUp;
 
     internal bool Input(HotkeySpec chord, uint key, uint modifiers, nint device, bool up)
     {
         if (key != chord.Key)
         {
             if (!up) armed = false;
+            return false;
+        }
+
+        // WM_HOTKEY can finish recording before WM_INPUT delivers the same press.
+        // Ignore that press and its repeats, even if the raw keydown arrived first.
+        if (suppressUntilUp)
+        {
+            if (up) Reset();
             return false;
         }
 
@@ -34,7 +43,12 @@ internal sealed class ReleaseChord
         return false;
     }
 
-    internal void Reset() { owner = null; armed = false; }
+    internal void Reset(bool suppressUntilUp = false)
+    {
+        owner = null;
+        armed = false;
+        this.suppressUntilUp = suppressUntilUp;
+    }
 }
 
 internal sealed class RawShortcutInput(nint window) : IDisposable
@@ -62,9 +76,9 @@ internal sealed class RawShortcutInput(nint window) : IDisposable
         return true;
     }
 
-    internal void Reset()
+    internal void Reset(bool suppressUntilUp = false)
     {
-        chord.Reset();
+        chord.Reset(suppressUntilUp);
         modifiers = (Down(0x12) ? HotkeySpec.Alt : 0) | (Down(0x11) ? HotkeySpec.Ctrl : 0) |
             (Down(0x10) ? HotkeySpec.Shift : 0) | (Down(0x5B) || Down(0x5C) ? HotkeySpec.Win : 0);
     }

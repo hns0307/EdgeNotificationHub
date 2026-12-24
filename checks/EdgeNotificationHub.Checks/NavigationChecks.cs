@@ -44,7 +44,7 @@ internal static partial class Program
             Require(center.Open && !((Expander)hub.FindName("NotificationDiagnostics")).IsVisible,
                 "routine inbox hides diagnostics");
             if (center.ShowGuide) Click(ButtonWith("知道了"));
-            var key = center.Rows.Single(r => r.Messages.Count == 2).Messages[1].Key;
+            var key = center.Rows.Single(r => r.Name == "QQ").Messages.Last().Key;
             var row = Find<Button>(hub, b => b.Tag is ToastKey id && id == key)!;
             row.BringIntoView();
             Pump();
@@ -52,17 +52,19 @@ internal static partial class Program
             double offset = scroll.VerticalOffset;
             Click(row);
             Require(center.CurrentMessage is { Unread: false } message && message.Key == key &&
-                ((Border)hub.FindName("ToastDetail")).IsVisible, "open the exact second toast");
+                ((Border)hub.FindName("ToastDetail")).IsVisible &&
+                !center.Rows.SelectMany(r => r.Messages).Any(m => m.Key == key), "open the exact toast and retire it from the inbox");
             Click(ButtonWith("GitHub"));
             Require(board.GitHub.Open, "open GitHub from message");
             Right();
             Require(center.CurrentMessage?.Key == key, "return to selected message");
             Right();
-            Require(center.InList && center.Open && Math.Abs(scroll.VerticalOffset - offset) < 1,
+            Require(center.InList && center.Open && Math.Abs(scroll.VerticalOffset - Math.Min(scroll.ScrollableHeight, offset)) < 1,
                 "right click restores list position");
             Click(ButtonWith("通知设置 ›"));
             Require(board.SettingsOpen && ((Expander)hub.FindName("NotificationOptions")).IsExpanded,
                 "notification settings entry");
+            Require(!((CheckBox)hub.FindName("ReadRemovalToggle")).IsVisible, "demo has no system operation");
             Click(ButtonWith("返回"));
             Require(center.Open, "return from notification settings");
             Right();
@@ -81,7 +83,7 @@ internal static partial class Program
         var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"hub-options-{Guid.NewGuid():N}.db");
         var reader = new TestReader();
         var store = new LayoutStore(path);
-        var doc = LayoutDocument.CreateDefault();
+        var doc = store.Read();
         doc.ResumeNotifications = true;
         var board = new BoardViewModel(doc, store, DemoCards.All, reader);
         var hub = new HubWindow(board) { ShowInTaskbar = false, Left = -30000, Top = -30000, Width = 280, Height = 330 };
@@ -98,6 +100,12 @@ internal static partial class Program
             hub.UpdateLayout();
             var expander = (Expander)hub.FindName("NotificationDiagnostics");
             Require(expander.IsVisible && !expander.IsExpanded && !probe.IsVisible, "advanced diagnostics start collapsed");
+            var toggle = (CheckBox)hub.FindName("ReadRemovalToggle");
+            Require(toggle.IsVisible && toggle.IsEnabled && toggle.IsChecked == false, "read removal starts off");
+            board.Notifications.ChangeReadRemoval(true, () => true);
+            Require(toggle.IsChecked == true, "read removal preference reflected by checkbox");
+            toggle.SetCurrentValue(CheckBox.IsCheckedProperty, false);
+            Require(!board.Notifications.RemoveOnRead && store.Read().RemoveOnRead == false, "turn off immediately");
             expander.IsExpanded = true;
             hub.UpdateLayout();
             Require(probe.IsVisible && probe.IsEnabled && board.Notifications.Enabled &&
