@@ -36,3 +36,19 @@ foreach ($item in $items) {
     if (!$required.Remove($relative)) { throw "Unexpected publish file: $relative" }
 }
 if ($required.Count) { throw "Missing publish files: $($required -join ', ')" }
+
+# The example is a permitted filename, but a configured copy must never ship.
+# Count JSON properties before lookup so duplicate keys cannot hide private values.
+$example = $null
+try {
+    $example = [Text.Json.JsonDocument]::Parse([IO.File]::ReadAllText("$root/todoist.project.example.json"))
+    $obj = $example.RootElement
+    $valid = @($obj.EnumerateObject()).Count -eq 2 -and
+        $obj.GetProperty('projectId').ValueEquals('') -and
+        $obj.GetProperty('repository').ValueEquals('OWNER/REPO')
+} catch {
+    $valid = $false
+} finally {
+    if ($null -ne $example) { $example.Dispose() }
+}
+if (!$valid) { throw 'Invalid Todoist example. Keep only the empty projectId and OWNER/REPO placeholders.' }

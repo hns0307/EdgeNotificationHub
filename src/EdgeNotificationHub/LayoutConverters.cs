@@ -12,6 +12,19 @@ internal sealed class Below : IValueConverter
         throw new NotSupportedException();
 }
 
+internal sealed class CompactWorkCard : IMultiValueConverter
+{
+    // Below the minimum saved height (59). A manually sized card keeps its regular template.
+    public const double Height = 44;
+
+    public object Convert(object[] values, Type targetType, object parameter, CultureInfo culture) =>
+        values is [true, false, false, CardKind.Tasks or CardKind.GitHub or CardKind.Notifications or CardKind.Extension,
+            double width] && width >= 240;
+
+    public object[] ConvertBack(object value, Type[] targetTypes, object parameter, CultureInfo culture) =>
+        throw new NotSupportedException();
+}
+
 internal sealed class CardWidth : IMultiValueConverter
 {
     // Saved widths override the style. Fit whole default cards, keeping overflow in the scrolling row.

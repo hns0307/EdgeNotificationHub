@@ -25,6 +25,8 @@ internal sealed partial class BoardViewModel : ObservableObject
     public string[] LayoutLabels { get; } = ["自动", "横排", "竖排"];
 
     [ObservableProperty] private int layoutIndex;
+    [ObservableProperty] private bool compactCards;
+    [ObservableProperty] private bool cardsLocked;
     [ObservableProperty] private bool horizontal;
     [ObservableProperty] private bool isBar;
     [ObservableProperty] private string dockStatus = "浮动";
@@ -46,12 +48,13 @@ internal sealed partial class BoardViewModel : ObservableObject
     [ObservableProperty] private bool settingsOpen;
 
     internal BoardViewModel(LayoutDocument document, LayoutStore store, IEnumerable<HubCard> cards,
-        IToastReader? reader = null, TimeProvider? clock = null)
+        IToastReader? reader = null, TimeProvider? clock = null,
+        Func<BoardViewModel, TodoBoard>? createTodo = null)
     {
         this.store = store;
         if (store.Temporary) StorageError = "临时布局，退出后不保存更改。";
         Extensions = new(this);
-        Todo = new(this);
+        Todo = createTodo?.Invoke(this) ?? new(this);
         this.cards = cards.ToDictionary(card => card.Id, StringComparer.Ordinal);
         // Live values bind independently of the stable drag item.
         this.cards["system"] = new("system", CardKind.System, "系统", "系统状态", "", []);
@@ -60,6 +63,8 @@ internal sealed partial class BoardViewModel : ObservableObject
         Document = document;
         Updates = new(document.Updates, clock ?? TimeProvider.System, () => Save());
         layoutIndex = (int)document.Mode;
+        compactCards = document.CompactCards;
+        cardsLocked = document.CardsLocked;
         horizontal = document.Mode != LayoutMode.Vertical;
         hotkeyText = document.Hotkey.ToString();
         hotkeyOnRelease = document.HotkeyTrigger == HotkeyTrigger.Release;
@@ -93,6 +98,7 @@ internal sealed partial class BoardViewModel : ObservableObject
 
     internal void MoveCard(SectionViewModel source, SectionViewModel target, HubCard card, int index)
     {
+        if (CardsLocked) return;
         // Empty or muted sources retain their slots but have no visible ListBox item.
         var order = target.Model.Order(Horizontal);
         int slot = index < target.Cards.Count ? order.IndexOf(target.Cards[index].Id) : order.Count;
@@ -105,8 +111,12 @@ internal sealed partial class BoardViewModel : ObservableObject
 
     internal SectionViewModel? SourceOf(HubCard card) => Sections.FirstOrDefault(section => section.Cards.Contains(card));
 
-    internal void ReplaceNotifications(IEnumerable<HubCard> snapshot)
+    internal int GitHubUnreadCount { get; private set; }
+
+    internal void ReplaceNotifications(IEnumerable<HubCard> snapshot, int gitHubUnreadCount)
     {
+        // Count the same unique threads that were excluded from the Windows cards.
+        GitHubUnreadCount = gitHubUnreadCount;
         foreach (var id in cards.Values.Where(c => c.Kind == CardKind.Notifications).Select(c => c.Id).ToArray())
             cards.Remove(id);
 
@@ -165,6 +175,18 @@ internal sealed partial class BoardViewModel : ObservableObject
         if (IsDocked && placement.Pinned)
             DockStatus += " · 已固定";
         ApplyOrientation();
+    }
+
+    partial void OnCardsLockedChanged(bool value)
+    {
+        Document.CardsLocked = value;
+        Save();
+    }
+
+    partial void OnCompactCardsChanged(bool value)
+    {
+        Document.CompactCards = value;
+        Save();
     }
 
     partial void OnLayoutIndexChanged(int value)
@@ -236,6 +258,17 @@ internal sealed partial class SectionViewModel(SectionLayout model, BoardViewMod
     public BoardViewModel Board { get; } = board;
     public ObservableCollection<HubCard> Cards { get; } = [];
     public bool HasMeters => Cards.Any(card => card.Kind is CardKind.Usage or CardKind.System);
+    [ObservableProperty] private int unreadCount;
+    public bool IsExpanded => Model.IsExpanded;
+
+    [RelayCommand]
+    private void ToggleExpanded()
+    {
+        Model.IsExpanded = !Model.IsExpanded;
+        OnPropertyChanged(nameof(IsExpanded));
+        Board.Save();
+    }
+
     public string Name
     {
         get => Model.Name;
@@ -263,6 +296,7 @@ internal sealed partial class SectionViewModel(SectionLayout model, BoardViewMod
         }
         while (Cards.Count > index)
             Cards.RemoveAt(Cards.Count - 1);
+        UnreadCount = Cards.Sum(card => card.Kind == CardKind.GitHub ? Board.GitHubUnreadCount : card.UnreadCount);
         if (HasMeters != hadMeters) OnPropertyChanged(nameof(HasMeters));
     }
 }

@@ -12,6 +12,7 @@ namespace EdgeNotificationHub;
 public partial class HubWindow : Window
 {
     private readonly BoardViewModel board;
+    private readonly Func<bool?, Task<LoginState>> updateLogin;
     private readonly DispatcherTimer pointerTimer;
     private readonly DispatcherTimer themeTimer = new() { Interval = TimeSpan.FromSeconds(2) };
     private bool themeDialogOpen;
@@ -75,9 +76,10 @@ public partial class HubWindow : Window
         internal PixelRect Preview { get; set; } = Start;
     }
 
-    internal HubWindow(BoardViewModel board)
+    internal HubWindow(BoardViewModel board, Func<bool?, Task<LoginState>>? updateLogin = null)
     {
         this.board = board;
+        this.updateLogin = updateLogin ?? LoginStartup.UpdateAsync;
         InitializeComponent();
         PreviewMouseRightButtonDown += (_, e) => backCandidate = CanGoBack(e.OriginalSource as DependencyObject);
         MouseRightButtonUp += (_, e) =>
@@ -124,15 +126,30 @@ public partial class HubWindow : Window
     }
 
     private bool checkingLogin;
-    private async void ChangeLoginStartup(object sender, RoutedEventArgs e) =>
-        await RefreshLoginAsync(LoginToggle.IsChecked == true);
+    private async void ChangeLoginStartup(object sender, RoutedEventArgs e)
+    {
+        if (board.SettingsOpen && LoginToggle.IsEnabled)
+            await RefreshLoginAsync(LoginToggle.IsChecked);
+    }
 
     private async Task RefreshLoginAsync(bool? enable = null)
     {
         if (checkingLogin) return;
         checkingLogin = true;
         LoginToggle.IsEnabled = false;
-        var state = await LoginStartup.UpdateAsync(enable);
+        var response = updateLogin(enable);
+        // A package can wait for Windows consent. The checkbox already toggled at this point.
+        if (!response.IsCompleted)
+        {
+            LoginToggle.IsChecked = null;
+            LoginHint.Text = enable switch
+            {
+                true => "正在请求 Windows 开启登录启动…",
+                false => "正在关闭登录启动…",
+                null => "正在检查登录启动状态…"
+            };
+        }
+        var state = await response;
         LoginToggle.IsChecked = state.Enabled;
         LoginToggle.IsEnabled = state.Editable;
         LoginHint.Text = state.Message;
@@ -867,10 +884,11 @@ public partial class HubWindow : Window
         var actions = new List<(string Label, Action Run)> { ("打开", () => OpenCard(card, item)) };
         if (card.Kind == CardKind.Notifications && board.Notifications.Rows.FirstOrDefault(row => row.Key == card.Id) is { } sourceRow)
         {
-            if (sourceRow.HasUnread) actions.Add(("设为已读", () => board.Notifications.MarkRead(sourceRow)));
-            actions.Add(("静音 1 小时", () => board.Notifications.SetRule(sourceRow, TimeSpan.FromHours(1))));
+            if (sourceRow.HasUnread) actions.Add((NotificationCenter.ReadAllLabel, () => board.Notifications.MarkRead(sourceRow)));
+            actions.Add((NotificationCenter.MuteLabel, () => board.Notifications.SetRule(sourceRow, TimeSpan.FromHours(1))));
+            actions.Add((NotificationCenter.DisableLabel, () => board.Notifications.SetRule(sourceRow, null)));
         }
-        actions.Add(("恢复卡片默认尺寸", () => ResetCard(item, card)));
+        if (!board.CardsLocked) actions.Add(("恢复卡片默认尺寸", () => ResetCard(item, card)));
         ShowActionMenu(item, actions);
     }
 
@@ -1221,11 +1239,14 @@ public partial class HubWindow : Window
         Dispatcher.BeginInvoke(() => NotificationOptions.BringIntoView(new Rect(0, 0, 1, 25)), DispatcherPriority.Loaded);
     }
 
+    internal Action<System.Diagnostics.ProcessStartInfo> StartNotificationSettings { get; init; } =
+        info => System.Diagnostics.Process.Start(info);
+
     private void OpenSystemNotifications(object sender, RoutedEventArgs e)
     {
         try
         {
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:notifications") { UseShellExecute = true });
+            StartNotificationSettings(new("ms-settings:notifications") { UseShellExecute = true });
         }
         catch (Exception)
         {

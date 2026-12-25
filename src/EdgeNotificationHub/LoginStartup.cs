@@ -3,11 +3,12 @@ using Windows.ApplicationModel;
 
 namespace EdgeNotificationHub;
 
-internal sealed record LoginState(bool Enabled, bool Editable, string Message);
+internal sealed record LoginState(bool? Enabled, bool Editable, string Message);
 
 internal static class LoginStartup
 {
     internal const string Argument = "--startup";
+    internal static readonly LoginState Unverified = new(null, false, "无法核对启动项，请检查系统权限后重新打开设置。");
     private const string Name = "EdgeNotificationHub.Desktop.A46C101B";
     private const string Run = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string Approval = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
@@ -70,7 +71,7 @@ internal static class LoginStartup
             }
             var installed = IsSetupInstall();
             if (installed is null)
-                return new(false, false, "无法确认安装位置，请检查当前用户的安装信息。");
+                return new(null, false, "无法确认安装位置，请检查当前用户的安装信息。");
             if (!installed.Value)
                 return new(false, false, "便携版不注册自启。请使用普通安装版或 MSIX。");
             string command = Command(Environment.ProcessPath!);
@@ -88,6 +89,6 @@ internal static class LoginStartup
                 run.DeleteValue(Name, false);
             return Read();
         }
-        catch (Exception) { return new(false, false, "无法核对启动项，请检查系统权限后重新打开设置。"); }
+        catch (Exception) { return Unverified; }
     }
 }

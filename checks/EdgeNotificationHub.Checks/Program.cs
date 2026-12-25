@@ -9,6 +9,14 @@ internal static partial class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        if (args is ["--mute"])
+        {
+            var app = new App { ResourcesOnly = true };
+            app.InitializeComponent();
+            HubTheme.Apply(app.Resources, new());
+            CheckMuteEntry();
+            return;
+        }
         if (args is ["--desktop-edges"])
         {
             CheckDesktopEdges();
@@ -22,11 +30,36 @@ internal static partial class Program
         if (args is ["--github"])
         {
             CheckGitHub().GetAwaiter().GetResult();
+            if (OperatingSystem.IsWindows())
+            {
+                var app = new App { ResourcesOnly = true };
+                app.InitializeComponent();
+                HubTheme.Apply(app.Resources, new());
+                CheckGitHubEntry();
+            }
+            return;
+        }
+        if (args is ["--todo"])
+        {
+            CheckTodo().GetAwaiter().GetResult();
+            var app = new App { ResourcesOnly = true };
+            app.InitializeComponent();
+            HubTheme.Apply(app.Resources, new());
+            CheckTodoAddEntry();
             return;
         }
         if (args is ["--notifications"])
         {
             CheckNotifications().GetAwaiter().GetResult();
+            return;
+        }
+        if (args is ["--sections" or "--compact"])
+        {
+            var app = new App { ResourcesOnly = true };
+            app.InitializeComponent();
+            HubTheme.Apply(app.Resources, new());
+            if (args[0] == "--sections") CheckSectionEntry();
+            else CheckCompactCards();
             return;
         }
         if (args is ["--extension-smoke", var sample])
@@ -42,6 +75,14 @@ internal static partial class Program
                 Console.WriteLine($"Codex {window.Label} {window.Value} {window.ResetText}");
             Console.WriteLine($"Dot available={data.Dot is not null} read at {DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz}");
             Require(data.Codex.Length > 0, "No Codex window returned");
+            return;
+        }
+        if (args is ["--login"])
+        {
+            var app = new App { ResourcesOnly = true };
+            app.InitializeComponent();
+            HubTheme.Apply(app.Resources, new());
+            CheckLoginEntry();
             return;
         }
         VerifyReleases().GetAwaiter().GetResult();
@@ -126,13 +167,19 @@ internal static partial class Program
                 Require(HitAt(width / 2, height / 2) is null, "Panel content isn't covered by resize grips");
             }
             CheckThemePreview(app, window);
+            CheckGitHubEntry();
             CheckTaskbar(window, board);
+            CheckTodoAddEntry();
             CheckCardInteraction(window, board);
             CheckCardSizing(window, board);
+            CheckSectionEntry();
+            CheckCompactCards();
             CheckSettings(window, board);
+            CheckLoginEntry();
             CheckUpdateEntry();
             CheckNotificationNavigation(window, board);
             CheckWindowLook(window, board);
+            CheckMuteEntry();
         }
         finally { window.Close(); }
         Console.WriteLine("PASS WPF hit targets across all free edges and corners");
