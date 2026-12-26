@@ -23,6 +23,7 @@ public partial class HubWindow
         ("锁定卡片位置和尺寸", "布局锁定 锁定布局 拖动 缩放 lock", LockCardsToggle),
         ("新增与管理分区", "卡片 删除 改名 重命名 section", AddSectionEntry),
         ("Windows 通知", "通知权限 系统通知 监听 已读移除 诊断 测试 notification", NotificationOptions),
+        ("隐藏通知卡片正文", "预览 隐私 摘要 屏幕共享 preview privacy", HideToastPreviewsToggle),
         ("通知与静音规则", "消息 关闭 静音 恢复 mute", MuteEntry),
         ("GitHub 通知", "仓库 未读 收件箱 issue pull request", GitHubEntry),
         ("Todoist 待办", "项目 任务同步 待办事项 todo", TodoEntry),

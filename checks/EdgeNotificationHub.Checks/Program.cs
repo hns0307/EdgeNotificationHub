@@ -28,6 +28,7 @@ internal static partial class Program
             app.InitializeComponent();
             HubTheme.Apply(app.Resources, new());
             CheckMuteEntry();
+            CheckToastPreviewPrivacy();
             return;
         }
         if (args is ["--desktop-edges"] or ["--desktop-edges-fixture"])

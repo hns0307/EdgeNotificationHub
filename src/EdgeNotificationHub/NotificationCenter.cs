@@ -72,6 +72,33 @@ internal sealed partial class NotificationCenter : ObservableObject
         }
     }
 
+    public bool HidePreviews
+    {
+        get => board.Document.HideToastPreviews;
+        set
+        {
+            if (value == HidePreviews) return;
+            board.Document.HideToastPreviews = value;
+            OnPropertyChanged();
+            // Reproject only the home cards. Do not read, expire rules or
+            // change the current notification list, filter or detail.
+            board.ReplaceNotifications(Rows.Where(r => r.Visible).Select(HomeCard), board.GitHubUnreadCount);
+            board.Save();
+        }
+    }
+
+    private HubCard HomeCard(AppRow row)
+    {
+        var latest = row.Messages[0];
+        // Both the compact tile and its tooltip consume the same card data.
+        string summary = HidePreviews
+            ? $"{latest.Item.Created.ToLocalTime():MM-dd HH:mm} · {row.Messages.Count} 条"
+            : latest.Value;
+        return new(row.Key, CardKind.Notifications, $"通知 · {row.Status}", row.Name, summary,
+            HidePreviews ? [] : row.Messages.Take(4).Select(m => new CardLine(m.Label, m.Value)).ToArray(), Demo)
+            { UnreadCount = row.Messages.Count(m => m.Unread) };
+    }
+
     public const string DisableLabel = "Hub 内持续关闭";
 
     public bool ShowGuide => !board.Document.NotificationGuideDismissed;
@@ -447,8 +474,7 @@ internal sealed partial class NotificationCenter : ObservableObject
             string name = group.First().Name;
             string state = count > 0 ? $"{count} 未读" : "已读";
             sources.Add(new(key, name, state, true, count > 0, messages));
-            cards.Add(new(key, CardKind.Notifications, $"通知 · {state}", name,
-                group.First().Preview, messages.Take(4).Select(m => new CardLine(m.Label, m.Value)).ToArray(), Demo) { UnreadCount = count });
+            cards.Add(HomeCard(sources[^1]));
         }
         foreach (var (key, rule) in CurrentRules)
         {

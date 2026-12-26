@@ -1543,6 +1543,10 @@
                         </GroupBox>
                         <GroupBox Header="通知与集成" Tag="{StaticResource BellIcon}">
                             <StackPanel>
+                                <CheckBox x:Name="HideToastPreviewsToggle" Content="隐藏通知卡片正文"
+                                          IsChecked="{Binding Notifications.HidePreviews, Mode=TwoWay}" />
+                                <TextBlock Text="首页应用通知卡和悬停提示仅显示来源、时间与数量。进入通知列表仍可查看正文。其他卡片和 Windows 横幅不受影响。"
+                                           TextWrapping="Wrap" Style="{StaticResource StatusText}" Margin="0,2,0,4" />
                                 <WrapPanel Margin="0,6,0,2">
                                     <TextBlock Text="Hub 内快捷静音" Margin="0,0,8,0" VerticalAlignment="Center" />
                                     <ComboBox x:Name="QuickMutePicker" Width="110" AutomationProperties.Name="Hub 内快捷静音时长"
