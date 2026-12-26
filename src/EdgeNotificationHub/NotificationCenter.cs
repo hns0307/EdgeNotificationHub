@@ -313,13 +313,16 @@ internal sealed partial class NotificationCenter : ObservableObject
 
     private void Fail(Exception error)
     {
-        if (Enabled)
-            Stop(error switch
-            {
-                UnauthorizedAccessException => "Windows 不允许访问通知，已停止监听",
-                NotSupportedException => "当前系统不支持通知监听",
-                _ => "无法读取 Windows 通知，已停止监听。可重新开启。"
-            });
+        if (!Enabled) return;
+        Stop(error switch
+        {
+            UnauthorizedAccessException => "Windows 不允许访问通知，已停止监听",
+            NotSupportedException => "当前系统不支持通知监听",
+            _ => "无法读取 Windows 通知，已停止监听。可重新开启。"
+        });
+        // Access can be lost after CheckAccess, including inside TryRemove.
+        // Persist the same opt-out as an explicit denial from the preflight.
+        if (error is UnauthorizedAccessException) Remember(false);
     }
 
     internal void Stop(string reason = "监听已关闭")
