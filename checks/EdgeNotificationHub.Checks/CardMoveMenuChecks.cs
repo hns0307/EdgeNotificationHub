@@ -79,6 +79,28 @@ internal static partial class Program
 
             var vertical = home.Model.Vertical.ToArray();
             var horizontal = home.Model.Horizontal.ToArray();
+            var tasks = board.BuiltInChoices.Single(c => c.Id == "tasks");
+            var staleOrder = ActionNamed("前移一位");
+            tasks.ShowOnBoard = false;
+            Pump();
+            Choose(staleOrder);
+            Require(home.Model.Vertical.SequenceEqual(vertical), "visibility change invalidates a menu snapshot");
+            Choose(ActionNamed("后移一位"));
+            var hiddenOrder = store.Read().Sections[0];
+            Require(hiddenOrder.Vertical.SequenceEqual(new[] { "tasks", "github", "notifications", card.Id }) &&
+                hiddenOrder.Horizontal.SequenceEqual(horizontal), "hidden built-in and notification positions survive visible rotation");
+            var blocked = ActionNamed("前移一位");
+            board.CardsLocked = true;
+            Choose(blocked);
+            Require(home.Model.Vertical.SequenceEqual(hiddenOrder.Vertical) && !board.MoveSection(home, 1),
+                "lock protects section and visible order");
+            board.CardsLocked = false;
+            Choose(ActionNamed("前移一位"));
+            tasks.ShowOnBoard = true;
+            Pump();
+            Require(home.Model.Vertical.SequenceEqual(vertical) && home.Cards[0].Id == "tasks" &&
+                reader.RemovalAttempts == 0, "restore hidden card in original slot");
+            Console.WriteLine("PASS integration #98+#100+#102 hidden slots, lock and order restoration");
             var oldNext = ActionNamed("后移一位");
             Choose(ActionNamed("前移一位"));
             Require(home.Cards[0] == card && Find<ListBoxItem>(hub, i => ReferenceEquals(i.Content, card))!.IsSelected,

@@ -47,6 +47,20 @@ internal static partial class Program
             Require(monitor.Rows.Length == 2, "legacy substring PID");
             Query(" PID: 12 ");
             Require(monitor.Rows.Single().Pid == 12, "exact PID excludes 123");
+            var list = (ListBox)hub.FindName("ProcessList");
+            foreach (int width in new[] { 280, 680, 320 })
+            {
+                hub.Width = width;
+                Pump();
+                Require(list.Items.Count == 1 && total.IsVisible && total.Text.Contains("1 项") &&
+                    total.Text.Contains($"{2.5:0.0}%") && search.Text == " PID: 12 ", "filter and subtotal survive reflow");
+                if (width < 365)
+                    Require(Find<TextBlock>(list, t => t.Name == "RowPid")?.Text == "PID 12" &&
+                        Find<TextBlock>(list, t => t.Name == "RowCpu")?.Text == $"CPU {2.5:0.0}%",
+                        "narrow row matches exact subtotal");
+                else Require(Find<Grid>(list, t => t.Name == "ProcessColumns") is not null, "filtered wide table");
+            }
+            Console.WriteLine("PASS integration #108+#114 exact PID, subtotal and responsive row transitions");
             Query("pid:");
             Require(total.Text == "" && monitor.Empty.Contains("请输入"), "incomplete exact query");
             Query("other");

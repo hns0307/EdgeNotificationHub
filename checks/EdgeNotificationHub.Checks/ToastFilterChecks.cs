@@ -96,16 +96,29 @@ internal static partial class Program
             Click((Button)hub.FindName("ClearToastFilter"));
             center.ChangeReadRemoval(false, () => false);
             Query("sprint");
+            var matching = center.ListedRows;
+            int beforeMask = reader.Reads;
+            center.HidePreviews = true;
+            Pump();
+            Require(ReferenceEquals(matching, center.ListedRows) && text.Text == "sprint" &&
+                reader.Reads == beforeMask && reader.RemovalAttempts == 0, "redaction does not change active search");
             var later = other with { Id = 6, Preview = "Sprint review" };
             reader.Items = [first, other, same, muted, github, later];
             center.TickAsync().GetAwaiter().GetResult();
             Pump();
             Require(center.ListedRows.Single().Messages.Count == 2, "refresh respects current search");
+            var masked = board.Sections.SelectMany(s => s.Cards).Where(c => c.Kind == CardKind.Notifications).ToArray();
+            Require(masked.Length > 0 && masked.All(c => c.Lines.Count == 0 &&
+                !c.Summary.Contains("sprint", StringComparison.OrdinalIgnoreCase)) &&
+                center.ListedRows.Single().Messages.All(m => m.Value.Contains("sprint", StringComparison.OrdinalIgnoreCase)),
+                "refreshed tiles remain redacted while explicit search shows matches");
             Click(Message(first.Key));
             Require(center.InMessage && !text.IsVisible && center.MessageBody == first.Preview, "open only the selected match");
             Escape();
             Require(text.Text == "sprint" && center.InList && center.ListedRows.Single().Messages.Single().Key == later.Key,
                 "detail return preserves query and updates the list");
+            Require(center.HidePreviews && reader.RemovalAttempts == 0, "detail return preserves home privacy");
+            Console.WriteLine("PASS integration #96+#106 filtered refresh, masked cards and explicit detail return");
             Query("FILTER_SECRET_X");
             board.Save();
             Require(!JsonSerializer.Serialize(store.Read()).Contains("FILTER_SECRET_X"), "no persisted query");

@@ -84,6 +84,34 @@ internal static partial class Program
                 Press(Key.Escape);
                 Require(board.SettingsOpen && page.IsVisible && offset > 0 && Math.Abs(page.VerticalOffset - offset) < 1,
                     "escape restores the previous scroll position");
+                Search("强调色");
+                Click(Result("主题与强调色"));
+                At("ThemeEntry");
+                var entry = Control<Button>("ThemeEntry");
+                var preview = new ThemeDialog(new ThemePreferences()) { Owner = hub };
+                try
+                {
+                    var resources = Application.Current.Resources;
+                    foreach (bool daylight in new[] { true, false })
+                    {
+                        preview.RefreshPreview(daylight, false);
+                        Pump();
+                        var expected = HubTheme.Palette(new(), daylight);
+                        Require(entry.Foreground is System.Windows.Media.SolidColorBrush brush &&
+                            brush.Color == expected["Accent"] && entry.Background is System.Windows.Media.SolidColorBrush surface &&
+                            surface.Color == expected["AccentTint"] && HubTheme.Contrast(brush.Color, surface.Color) >= 4.5,
+                            "located theme entry follows preview with readable accent");
+                    }
+                }
+                finally
+                {
+                    preview.Close();
+                    HubTheme.Apply(Application.Current.Resources, doc.Theme);
+                }
+                Search("隐藏通知卡片正文");
+                Click(Result("隐藏通知卡片正文"));
+                At("HideToastPreviewsToggle");
+                Require(!board.Notifications.HidePreviews, "settings jump does not change notification privacy");
                 Search("扩展");
                 Click(Result("扩展卡片"));
                 At("ExtensionEntry");
@@ -124,6 +152,7 @@ internal static partial class Program
             Require(!board.CardsLocked && !board.CompactCards && !board.Extensions.Enabled && !board.Todo.Enabled && !board.GitHub.Open &&
                 !board.Notifications.Enabled && reader.Requests == 0 && reader.Reads == 0 && startupWrites == 0 &&
                 !doc.Updates.Automatic, "find never invokes the setting or integration");
+            Console.WriteLine("PASS integration #106+#112 settings jumps and simulated light/dark theme resources");
             Console.WriteLine("PASS #90 WPF settings search, narrow and short windows, keyboard, scroll restoration, aliases and privacy");
         }
         finally
