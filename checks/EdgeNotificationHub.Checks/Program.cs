@@ -28,7 +28,6 @@ internal static partial class Program
             app.InitializeComponent();
             HubTheme.Apply(app.Resources, new());
             CheckMuteEntry();
-            CheckToastPreviewPrivacy();
             return;
         }
         if (args is ["--desktop-edges"] or ["--desktop-edges-fixture"])
@@ -198,6 +197,7 @@ internal static partial class Program
             CheckNotificationNavigation(window, board);
             CheckWindowLook(window, board);
             CheckMuteEntry();
+            CheckToastPreviewPrivacy();
         }
         finally { window.Close(); }
         Console.WriteLine("PASS WPF hit targets across all free edges and corners");
