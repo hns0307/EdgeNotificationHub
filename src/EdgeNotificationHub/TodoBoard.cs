@@ -138,15 +138,13 @@ internal sealed partial class TodoBoard(
     [ObservableProperty] private string issue = "";
     [ObservableProperty] private TodoRow[] rows = [];
     public string ToggleText => Enabled ? "停止同步" : "开始同步";
-    public string CardSummary => Enabled ? $"{Rows.Length} 项未完成" : "Todoist 未同步";
+    [ObservableProperty] private string cardSummary = "Todoist 未同步";
 
     partial void OnEnabledChanged(bool value)
     {
         OnPropertyChanged(nameof(ToggleText));
-        OnPropertyChanged(nameof(CardSummary));
+        CardSummary = value ? "同步中…" : "Todoist 未同步";
     }
-
-    partial void OnRowsChanged(TodoRow[] value) => OnPropertyChanged(nameof(CardSummary));
 
     private (TodoTarget? Target, string? Token) Configuration(Session current) =>
         testConfig?.Invoke() ?? (TodoTarget.Read(), current.SuppliedToken ?? Environment.GetEnvironmentVariable("HUB_TODOIST_TOKEN"));
@@ -311,6 +309,7 @@ internal sealed partial class TodoBoard(
             else
             {
                 string stale = cache?.Updated is { } time ? $" · 本地缓存 {time.ToLocalTime():MM-dd HH:mm}" : "";
+                CardSummary = cache?.Updated is null ? "同步不可用" : $"缓存 · {Rows.Length} 项未完成";
                 Status = (wrote ? "已提交，但刷新失败；请刷新后查看。" :
                     attemptedWrite ? "提交结果不确定，请先刷新，勿重复提交。" : "同步暂不可用，请检查网络或项目配置。") + stale;
             }
@@ -337,6 +336,7 @@ internal sealed partial class TodoBoard(
         board.Document.Todo = cache;
         bool saved = board.Save();
         ShowRows(cache);
+        CardSummary = $"{Rows.Length} 项未完成";
         return saved;
     }
 
