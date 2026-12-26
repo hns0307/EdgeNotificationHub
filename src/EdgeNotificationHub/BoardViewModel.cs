@@ -70,9 +70,41 @@ internal sealed partial class BoardViewModel : ObservableObject
         hotkeyText = document.Hotkey.ToString();
         hotkeyOnRelease = document.HotkeyTrigger == HotkeyTrigger.Release;
         Sections = new(document.Sections.Select(section => new SectionViewModel(section, this)));
+        Sections.CollectionChanged += (_, _) => previousExpansion = null;
         Notifications = new NotificationCenter(this, reader, clock);
         GitHub = new GitHubViewModel(new GitHubSource(), Notifications, clock ?? TimeProvider.System);
         RefreshSections();
+    }
+
+    // Keep one session-local undo. A new section list or an individual change
+    // invalidates the snapshot rather than overriding a newer user choice.
+    private bool[]? previousExpansion;
+    internal bool CanUndoExpansion => previousExpansion is not null;
+
+    internal void ToggleSection(SectionViewModel section)
+    {
+        if (!Sections.Contains(section)) return;
+        previousExpansion = null;
+        section.SetExpanded(!section.IsExpanded);
+        Save();
+    }
+
+    internal void SetSectionsExpanded(Func<SectionViewModel, bool> expand)
+    {
+        var before = Sections.Select(s => s.IsExpanded).ToArray();
+        foreach (var section in Sections)
+            section.SetExpanded(expand(section));
+        if (before.SequenceEqual(Sections.Select(s => s.IsExpanded))) return;
+        previousExpansion = before;
+        Save();
+    }
+
+    internal void UndoExpansion()
+    {
+        if (previousExpansion is not { } prior) return;
+        previousExpansion = null;
+        for (int i = 0; i < Sections.Count; i++) Sections[i].SetExpanded(prior[i]);
+        Save();
     }
 
     [RelayCommand]
@@ -123,7 +155,9 @@ internal sealed partial class BoardViewModel : ObservableObject
     {
         // Count the same unique threads that were excluded from the Windows cards.
         GitHubUnreadCount = gitHubUnreadCount;
-        foreach (var id in cards.Values.Where(c => c.Kind == CardKind.Notifications).Select(c => c.Id).ToArray())
+        var previous = cards.Values.Where(c => c.Kind == CardKind.Notifications)
+            .ToDictionary(c => c.Id, StringComparer.Ordinal);
+        foreach (var id in previous.Keys)
             cards.Remove(id);
 
         // The stage-one notification tile becomes an insertion point in both saved orders.
@@ -131,7 +165,11 @@ internal sealed partial class BoardViewModel : ObservableObject
         bool added = false;
         foreach (var card in snapshot)
         {
-            cards.Add(card.Id, card);
+            // Replacing a ListBox item can detach its active resize grip. Each snapshot
+            // allocates new detail lines, so compare their contents before reusing a card.
+            bool unchanged = previous.TryGetValue(card.Id, out var prior) &&
+                prior.Lines.SequenceEqual(card.Lines) && (prior with { Lines = card.Lines }) == card;
+            cards.Add(card.Id, unchanged ? prior! : card);
             if (Document.Sections.Any(s => s.Horizontal.Contains(card.Id)))
                 continue;
             foreach (var order in new[] { home.Horizontal, home.Vertical })
@@ -148,17 +186,29 @@ internal sealed partial class BoardViewModel : ObservableObject
     {
         var previous = cards.Values.Where(card => card.Kind == CardKind.Extension).Select(card => card.Id).ToArray();
         foreach (var id in previous) cards.Remove(id);
+        List<HubCard> choices = [];
         bool added = false;
         foreach (var card in snapshot)
         {
             if (card.Kind != CardKind.Extension || !card.Id.StartsWith("ext:", StringComparison.Ordinal)) continue;
             cards.Add(card.Id, card);
+            choices.Add(card);
             if (Document.Sections.Any(section => section.Horizontal.Contains(card.Id))) continue;
             Document.Sections[0].Horizontal.Add(card.Id);
             Document.Sections[0].Vertical.Add(card.Id);
             added = true;
         }
+        Extensions.UpdateChoices(choices);
         RefreshSourceCards(added);
+    }
+
+    internal void SetExtensionVisible(HubCard card, bool visible)
+    {
+        if (card.Kind != CardKind.Extension || !ReferenceEquals(cards.GetValueOrDefault(card.Id), card)) return;
+        var hidden = Document.HiddenExtensionCards;
+        if (!(visible ? hidden.Remove(card.Id) : hidden.Add(card.Id))) return;
+        RefreshSections();
+        Save();
     }
 
     private void RefreshSourceCards(bool added)
@@ -274,11 +324,13 @@ internal sealed partial class SectionViewModel(SectionLayout model, BoardViewMod
     public bool IsExpanded => Model.IsExpanded;
 
     [RelayCommand]
-    private void ToggleExpanded()
+    private void ToggleExpanded() => Board.ToggleSection(this);
+
+    internal void SetExpanded(bool value)
     {
-        Model.IsExpanded = !Model.IsExpanded;
+        if (value == Model.IsExpanded) return;
+        Model.IsExpanded = value;
         OnPropertyChanged(nameof(IsExpanded));
-        Board.Save();
     }
 
     public string Name
@@ -298,7 +350,8 @@ internal sealed partial class SectionViewModel(SectionLayout model, BoardViewMod
         int index = 0;
         foreach (string id in Model.Order(horizontal))
         {
-            if (!available.TryGetValue(id, out var card))
+            if (!available.TryGetValue(id, out var card) ||
+                (card.Kind == CardKind.Extension && Board.Document.HiddenExtensionCards.Contains(id)))
                 continue;
             if (index == Cards.Count)
                 Cards.Add(card);

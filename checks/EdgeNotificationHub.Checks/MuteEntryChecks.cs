@@ -9,6 +9,7 @@ internal static partial class Program
 {
     private static void CheckMuteEntry()
     {
+        CheckQuickMute();
         var folder = Directory.CreateTempSubdirectory("HubMute-");
         var store = new LayoutStore(Path.Combine(folder.FullName, "layout.db"));
         var clock = new TestClock();

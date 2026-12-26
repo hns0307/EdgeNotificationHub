@@ -926,6 +926,46 @@ public partial class HubWindow : Window
         }
     }
 
+    private void SectionContext(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not Button { DataContext: SectionViewModel section } button) return;
+        e.Handled = true;
+        ShowSectionMenu(button, section);
+    }
+
+    private void SectionKeyboard(object sender, KeyEventArgs e)
+    {
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (key != Key.Apps && !(key == Key.F10 && Keyboard.Modifiers == ModifierKeys.Shift)) return;
+        if (sender is not Button { DataContext: SectionViewModel section } button) return;
+        e.Handled = true;
+        if (!e.IsRepeat) ShowSectionMenu(button, section);
+    }
+
+    private void ShowSectionMenu(Button button, SectionViewModel section)
+    {
+        var actions = new List<(string Label, Action Run)>
+        {
+            ("只展开此分区", () =>
+            {
+                if (board.Sections.Contains(section)) board.SetSectionsExpanded(s => s == section);
+            }),
+            ("全部折叠", () => board.SetSectionsExpanded(_ => false)),
+            ("全部展开", () => board.SetSectionsExpanded(_ => true))
+        };
+        if (board.CanUndoExpansion) actions.Add(("撤销上次批量调整", board.UndoExpansion));
+        // Expanding earlier sections can push the invoking heading off screen.
+        Action KeepInView(Action change) => () =>
+        {
+            change();
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (button.IsVisible && button.DataContext == section) button.BringIntoView();
+            }, DispatcherPriority.Loaded);
+        };
+        ShowActionMenu(button, actions.Select(action => (action.Label, KeepInView(action.Run))));
+    }
+
     private void CardKeyboard(object sender, KeyEventArgs e)
     {
         if (sender is not ListBoxItem { Content: HubCard card } item ||
@@ -951,11 +991,42 @@ public partial class HubWindow : Window
         if (card.Kind == CardKind.Notifications && board.Notifications.Rows.FirstOrDefault(row => row.Key == card.Id) is { } sourceRow)
         {
             if (sourceRow.HasUnread) actions.Add((NotificationCenter.ReadAllLabel, () => board.Notifications.MarkRead(sourceRow)));
-            actions.Add((NotificationCenter.MuteLabel, () => board.Notifications.SetRule(sourceRow, TimeSpan.FromHours(1))));
+            var mute = board.Notifications.QuickMute;
+            actions.Add((mute.ActionLabel, () => board.Notifications.SetRule(sourceRow, mute.Duration)));
             actions.Add((NotificationCenter.DisableLabel, () => board.Notifications.SetRule(sourceRow, null)));
         }
         if (!board.CardsLocked) actions.Add(("恢复卡片默认尺寸", () => ResetCard(item, card)));
-        ShowActionMenu(item, actions);
+        ShowActionMenu(item, actions, MoveMenu(card));
+    }
+
+    private MenuItem? MoveMenu(HubCard card)
+    {
+        if (board.CardsLocked || board.Sections.Count < 2 || board.SourceOf(card) is not { } source)
+            return null;
+
+        var move = new MenuItem { Header = "移到分区" };
+        move.SetResourceReference(ForegroundProperty, "Ink");
+        for (int i = 0; i < board.Sections.Count; i++)
+        {
+            var target = board.Sections[i];
+            if (target == source) continue;
+            string label = $"{i + 1} · {(target.IsExpanded ? "" : "已折叠 · ")}{target.Name}";
+            var option = new MenuItem
+            {
+                Header = new TextBlock { Text = label, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 184 },
+                ToolTip = label
+            };
+            System.Windows.Automation.AutomationProperties.SetName(option, label);
+            option.SetResourceReference(ForegroundProperty, "Ink");
+            option.Click += (_, _) =>
+            {
+                // Either the notification snapshot or the target may have changed while the popup was open.
+                if (board.CardsLocked || !board.Sections.Contains(target) || board.SourceOf(card) != source) return;
+                board.MoveCard(source, target, card, target.Cards.Count);
+            };
+            move.Items.Add(option);
+        }
+        return move;
     }
 
     private void ActionRowContext(object sender, MouseButtonEventArgs e)
@@ -973,7 +1044,7 @@ public partial class HubWindow : Window
         e.Handled = true;
     }
 
-    private void ShowActionMenu(FrameworkElement target, IEnumerable<(string Label, Action Run)> actions)
+    private void ShowActionMenu(FrameworkElement target, IEnumerable<(string Label, Action Run)> actions, MenuItem? extra = null)
     {
         if (actionMenu is not null) actionMenu.IsOpen = false;
         var menu = new ContextMenu { PlacementTarget = target, Placement = PlacementMode.Bottom };
@@ -987,6 +1058,7 @@ public partial class HubWindow : Window
             item.Click += (_, _) => run();
             menu.Items.Add(item);
         }
+        if (extra is not null) menu.Items.Add(extra);
         restoringCardFocus = true;
         try { target.Focus(); }
         finally { restoringCardFocus = false; }
@@ -1364,7 +1436,7 @@ public partial class HubWindow : Window
         switch (button.Tag)
         {
             case "read": board.Notifications.MarkRead(row); break;
-            case "mute": board.Notifications.SetRule(row, TimeSpan.FromHours(1)); break;
+            case "mute": board.Notifications.SetRule(row, board.Notifications.QuickMute.Duration); break;
             case "disable": board.Notifications.SetRule(row, null); break;
             case "restore": board.Notifications.Restore(row); break;
         }

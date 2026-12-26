@@ -196,6 +196,17 @@
                     <Setter TargetName="Caption" Property="Margin" Value="8,0,0,0" />
                     <Setter TargetName="Caption" Property="VerticalAlignment" Value="Center" />
                 </DataTrigger>
+                <!-- A title-only extension should not reserve an empty summary column. -->
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding Kind}" Value="Extension" />
+                        <Condition Binding="{Binding Summary}" Value="" />
+                        <Condition Binding="{Binding Height, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="{x:Static local:CompactWorkCard.Height}" />
+                    </MultiDataTrigger.Conditions>
+                    <Setter TargetName="WorkTitle" Property="DockPanel.Dock" Value="Top" />
+                    <Setter TargetName="WorkTitle" Property="MaxWidth" Value="Infinity" />
+                    <Setter TargetName="Caption" Property="Visibility" Value="Collapsed" />
+                </MultiDataTrigger>
             </DataTemplate.Triggers>
         </DataTemplate>
         <Style x:Key="MeterLabel" TargetType="TextBlock" BasedOn="{StaticResource TileNote}">
@@ -771,9 +782,11 @@
                                             </Style.Triggers>
                                         </Style>
                                     </StackPanel.Style>
-                                    <Button x:Name="SectionHeading" Style="{StaticResource QuietButton}" Command="{Binding ToggleExpandedCommand}"
+                                    <Button x:Name="SectionHeading" MouseRightButtonUp="SectionContext" KeyDown="SectionKeyboard"
+                                            Style="{StaticResource QuietButton}" Command="{Binding ToggleExpandedCommand}"
                                             Margin="1,0,8,4" Padding="5,2" HorizontalContentAlignment="Stretch"
-                                            Foreground="{DynamicResource Ink}" AutomationProperties.ItemStatus="已展开" ToolTip="折叠分区">
+                                            Foreground="{DynamicResource Ink}" AutomationProperties.ItemStatus="已展开" ToolTip="折叠分区 · 右击批量调整"
+                                            AutomationProperties.AcceleratorKey="Shift+F10" AutomationProperties.HelpText="右击或按 Shift+F10 批量展开或折叠分区">
                                         <AutomationProperties.Name>
                                             <MultiBinding StringFormat="{}{0}，{1} 张卡片，{2} 条未读">
                                                 <Binding Path="Name" />
@@ -817,7 +830,7 @@
                                     <DataTrigger Binding="{Binding IsExpanded}" Value="False">
                                         <Setter TargetName="SectionChevron" Property="Data" Value="M3,1 L7,5 L3,9" />
                                         <Setter TargetName="SectionHeading" Property="AutomationProperties.ItemStatus" Value="已折叠" />
-                                        <Setter TargetName="SectionHeading" Property="ToolTip" Value="展开分区" />
+                                        <Setter TargetName="SectionHeading" Property="ToolTip" Value="展开分区 · 右击批量调整" />
                                     </DataTrigger>
                                     <DataTrigger Binding="{Binding Board.CardsLocked}" Value="True">
                                         <Setter TargetName="EmptyLabel" Property="Text" Value="空分区 · 卡片已锁定" />
@@ -901,7 +914,7 @@
                                                 </ItemsControl>
                                                 <WrapPanel Visibility="{Binding Visible, Converter={StaticResource VisibleIf}}">
                                                     <Button Content="{x:Static local:NotificationCenter.ReadAllLabel}" Tag="read" Click="ChangeSource" IsEnabled="{Binding HasUnread}" Style="{StaticResource QuietButton}" FontSize="12" Margin="0,8,5,0" />
-                                                    <Button Content="{x:Static local:NotificationCenter.MuteLabel}" Tag="mute" Foreground="{DynamicResource Muted}" Click="ChangeSource" Style="{StaticResource QuietButton}" FontSize="12" Margin="0,8,5,0" />
+                                                    <Button Content="{Binding DataContext.Notifications.QuickMute.ActionLabel, RelativeSource={RelativeSource AncestorType=Window}}" Tag="mute" Foreground="{DynamicResource Muted}" Click="ChangeSource" Style="{StaticResource QuietButton}" FontSize="12" Margin="0,8,5,0" />
                                                     <Button Content="{x:Static local:NotificationCenter.DisableLabel}" Tag="disable" Foreground="{DynamicResource Warning}" Click="ChangeSource" Style="{StaticResource QuietButton}" FontSize="12" Margin="0,8,0,0" />
                                                 </WrapPanel>
                                                 <Button Content="恢复显示" HorizontalAlignment="Left" Tag="restore" Click="ChangeSource" Margin="0,6,0,0">
@@ -1530,6 +1543,14 @@
                         </GroupBox>
                         <GroupBox Header="通知与集成" Tag="{StaticResource BellIcon}">
                             <StackPanel>
+                                <WrapPanel Margin="0,6,0,2">
+                                    <TextBlock Text="Hub 内快捷静音" Margin="0,0,8,0" VerticalAlignment="Center" />
+                                    <ComboBox x:Name="QuickMutePicker" Width="110" AutomationProperties.Name="Hub 内快捷静音时长"
+                                              ItemsSource="{Binding Notifications.MutePresets}" DisplayMemberPath="Display"
+                                              SelectedItem="{Binding Notifications.QuickMute, Mode=TwoWay}" />
+                                </WrapPanel>
+                                <TextBlock Text="只用于新静音，不改变已有截止时间或 Windows 设置。" TextWrapping="Wrap"
+                                           Style="{StaticResource StatusText}" />
                                 <Expander x:Name="NotificationOptions" Header="Windows 通知" DataContext="{Binding Notifications}" Foreground="{DynamicResource Ink}" Margin="0,4,0,6">
                                     <StackPanel Margin="0,6,0,0">
                                         <TextBlock Text="{Binding Explanation}" Style="{StaticResource StatusText}" TextWrapping="Wrap" />
@@ -1604,6 +1625,34 @@
                                     <Button Content="刷新" Click="RefreshExtensionClick" IsEnabled="{Binding Enabled}" Margin="0,0,6,4" />
                                     <Button Content="停止" Click="StopExtensionClick" IsEnabled="{Binding Enabled}" Margin="0,0,0,4" />
                                 </WrapPanel>
+                                <ItemsControl x:Name="ExtensionChoices" ItemsSource="{Binding Choices}">
+                                    <ItemsControl.Style>
+                                        <Style TargetType="ItemsControl">
+                                            <Style.Triggers>
+                                                <Trigger Property="HasItems" Value="False">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                </Trigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </ItemsControl.Style>
+                                    <ItemsControl.Template>
+                                        <ControlTemplate TargetType="ItemsControl">
+                                            <StackPanel>
+                                                <TextBlock Text="选择首页显示的卡片，隐藏不影响扩展运行。" TextWrapping="Wrap"
+                                                           Style="{StaticResource StatusText}" Margin="0,6,0,4" />
+                                                <ItemsPresenter />
+                                            </StackPanel>
+                                        </ControlTemplate>
+                                    </ItemsControl.Template>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <CheckBox IsChecked="{Binding Visible, Mode=TwoWay}" ToolTip="{Binding Title}"
+                                                      AutomationProperties.Name="{Binding Title}" HorizontalContentAlignment="Stretch">
+                                                <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                                            </CheckBox>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
                             </StackPanel>
                         </GroupBox>
                     </StackPanel>
