@@ -123,7 +123,9 @@ internal sealed partial class BoardViewModel : ObservableObject
     {
         // Count the same unique threads that were excluded from the Windows cards.
         GitHubUnreadCount = gitHubUnreadCount;
-        foreach (var id in cards.Values.Where(c => c.Kind == CardKind.Notifications).Select(c => c.Id).ToArray())
+        var previous = cards.Values.Where(c => c.Kind == CardKind.Notifications)
+            .ToDictionary(c => c.Id, StringComparer.Ordinal);
+        foreach (var id in previous.Keys)
             cards.Remove(id);
 
         // The stage-one notification tile becomes an insertion point in both saved orders.
@@ -131,7 +133,11 @@ internal sealed partial class BoardViewModel : ObservableObject
         bool added = false;
         foreach (var card in snapshot)
         {
-            cards.Add(card.Id, card);
+            // Replacing a ListBox item can detach its active resize grip. Each snapshot
+            // allocates new detail lines, so compare their contents before reusing a card.
+            bool unchanged = previous.TryGetValue(card.Id, out var prior) &&
+                prior.Lines.SequenceEqual(card.Lines) && (prior with { Lines = card.Lines }) == card;
+            cards.Add(card.Id, unchanged ? prior! : card);
             if (Document.Sections.Any(s => s.Horizontal.Contains(card.Id)))
                 continue;
             foreach (var order in new[] { home.Horizontal, home.Vertical })
