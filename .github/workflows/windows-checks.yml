@@ -72,4 +72,4 @@ jobs:
             ./packaging/Publish.ps1 -OutputRoot $out -Baseline:$baseline
             ./packaging/New-SimplePortableZip.ps1 -OutputRoot $out -Baseline:$baseline
           }
-          ./packaging/Measure-Release.ps1
+          ./packaging/Measure-Release.ps1 -SummaryPath $env:GITHUB_STEP_SUMMARY
