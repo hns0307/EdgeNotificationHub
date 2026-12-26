@@ -74,8 +74,26 @@ internal static partial class Program
                         { RoutedEvent = System.Windows.Input.Keyboard.PreviewKeyDownEvent };
                     input.RaiseEvent(press);
                 }
+                void ReleaseControl()
+                {
+                    input.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice,
+                        PresentationSource.FromVisual(hub)!, Environment.TickCount, System.Windows.Input.Key.LeftCtrl)
+                        { RoutedEvent = System.Windows.Input.Keyboard.PreviewKeyUpEvent });
+                }
                 Click(capture);
                 Require(input.IsKeyboardFocused && input.IsReadOnly, "record only in focused editor");
+                // A routed event does not alter the OS keyboard state. Seed the held-key
+                // preview, then release it without injecting any physical system input.
+                if (System.Windows.Input.Keyboard.Modifiers == System.Windows.Input.ModifierKeys.None)
+                {
+                    board.HotkeyText = "Ctrl+…";
+                    Require(input.Text == "Ctrl+…", "modifier preview reached the recording field");
+                    ReleaseControl();
+                    Require(input.Text == "请按键…" && input.IsReadOnly && board.Document.Hotkey == original,
+                        "released modifier must leave an empty preview while recording stays active");
+                    Console.WriteLine("PASS #33 WPF modifier release clears the recording preview");
+                }
+                else Console.WriteLine("SKIP modifier release while a physical modifier is pressed");
                 Press(System.Windows.Input.Key.Escape);
                 Require(!input.IsReadOnly && input.Text == original.ToString() && board.SettingsOpen, "Esc cancels only recording");
                 Click(capture);
@@ -83,6 +101,7 @@ internal static partial class Program
                 Require(!input.IsReadOnly, "blur ends recording");
                 Click(capture);
                 Press(System.Windows.Input.Key.F14);
+                ReleaseControl();
                 Require(!input.IsReadOnly && input.Text.EndsWith("F14") && board.Document.Hotkey == original, "capture without saving");
                 Click(Find<Button>(settings, b => b.Content as string == "取消")!);
                 Console.WriteLine("PASS WPF focus, synthetic F14, Esc and blur");
