@@ -10,6 +10,8 @@ dotnet publish .\examples\CardExtensionSample -c Release -r win-x64 --self-conta
 
 在 Hub 选 `artifacts\card-extension-example\CardExtensionSample.exe`。加载后卡片和内置卡片一样可以拖动和打开；点「扩展 → 刷新」重新运行，点「停止」移除。重开 Hub 需再次选择。使用同一路径和卡片 ID 时保留分区和次序。
 
+在「设置 → 扩展」的卡片列表中取消勾选，可单独隐藏首页卡片。即使全部隐藏，列表仍可用于恢复。隐藏不会停止扩展或阻止手动刷新。停止会清空列表，下次主动选择同一路径后会按稳定 ID 恢复勾选状态。可执行文件路径不同的扩展互不影响。偏好只记录现有命名空间中的卡片 ID，不记录标题或内容。
+
 ## 请求与响应
 
 宿主传一个参数 `--hub-card-v1`，关闭 stdin，不传账号、项目任务或通知。默认环境只传递基础 Windows / 临时目录变量。输出一个 UTF-8 JSON 对象，成功退出码为 0。示例：
