@@ -111,7 +111,15 @@ public partial class HubWindow
             }
             if (target is Expander group) group.IsExpanded = true;
             if (target.IsEnabled) target.Focus();
-            target.BringIntoView();
+            if (target is Expander)
+            {
+                // A full expanded group can be taller than the panel. Anchor its
+                // heading after expansion and focus have updated the layout.
+                SettingsScroll.UpdateLayout();
+                double y = target.TranslatePoint(new Point(), SettingsScroll).Y;
+                SettingsScroll.ScrollToVerticalOffset(SettingsScroll.VerticalOffset + y - 6);
+            }
+            else target.BringIntoView();
         }, DispatcherPriority.Loaded);
     }
 }
