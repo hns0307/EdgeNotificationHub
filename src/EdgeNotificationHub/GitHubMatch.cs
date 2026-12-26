@@ -55,10 +55,20 @@ internal static class GitHubMatch
     private static bool IsGitHubBrowserText(string text)
     {
         string value = text.Trim();
-        return value.StartsWith("github.com · ", StringComparison.OrdinalIgnoreCase) ||
-            value.EndsWith(" · github.com", StringComparison.OrdinalIgnoreCase) ||
-            (value.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase) &&
-             !value.Any(char.IsWhiteSpace));
+        if (value.StartsWith("github.com · ", StringComparison.OrdinalIgnoreCase) ||
+            value.EndsWith(" · github.com", StringComparison.OrdinalIgnoreCase)) return true;
+
+        // A standalone URL must itself address the thread. A search query
+        // can contain the same reference without being a thread notification.
+        if (text.Length > 8192 || !value.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase) ||
+            value.Any(char.IsWhiteSpace)) return false;
+        try
+        {
+            var match = Explicit.Match(value);
+            return match.Success && match.Index == 0 &&
+                (match.Length == value.Length || value[match.Length] is '/' or '?' or '#');
+        }
+        catch (RegexMatchTimeoutException) { return false; }
     }
 
     internal static string? Identify(string text, bool requireMailHeader = false)
