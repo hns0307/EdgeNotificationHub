@@ -70,9 +70,41 @@ internal sealed partial class BoardViewModel : ObservableObject
         hotkeyText = document.Hotkey.ToString();
         hotkeyOnRelease = document.HotkeyTrigger == HotkeyTrigger.Release;
         Sections = new(document.Sections.Select(section => new SectionViewModel(section, this)));
+        Sections.CollectionChanged += (_, _) => previousExpansion = null;
         Notifications = new NotificationCenter(this, reader, clock);
         GitHub = new GitHubViewModel(new GitHubSource(), Notifications, clock ?? TimeProvider.System);
         RefreshSections();
+    }
+
+    // Keep one session-local undo. A new section list or an individual change
+    // invalidates the snapshot rather than overriding a newer user choice.
+    private bool[]? previousExpansion;
+    internal bool CanUndoExpansion => previousExpansion is not null;
+
+    internal void ToggleSection(SectionViewModel section)
+    {
+        if (!Sections.Contains(section)) return;
+        previousExpansion = null;
+        section.SetExpanded(!section.IsExpanded);
+        Save();
+    }
+
+    internal void SetSectionsExpanded(Func<SectionViewModel, bool> expand)
+    {
+        var before = Sections.Select(s => s.IsExpanded).ToArray();
+        foreach (var section in Sections)
+            section.SetExpanded(expand(section));
+        if (before.SequenceEqual(Sections.Select(s => s.IsExpanded))) return;
+        previousExpansion = before;
+        Save();
+    }
+
+    internal void UndoExpansion()
+    {
+        if (previousExpansion is not { } prior) return;
+        previousExpansion = null;
+        for (int i = 0; i < Sections.Count; i++) Sections[i].SetExpanded(prior[i]);
+        Save();
     }
 
     [RelayCommand]
@@ -274,11 +306,13 @@ internal sealed partial class SectionViewModel(SectionLayout model, BoardViewMod
     public bool IsExpanded => Model.IsExpanded;
 
     [RelayCommand]
-    private void ToggleExpanded()
+    private void ToggleExpanded() => Board.ToggleSection(this);
+
+    internal void SetExpanded(bool value)
     {
-        Model.IsExpanded = !Model.IsExpanded;
+        if (value == Model.IsExpanded) return;
+        Model.IsExpanded = value;
         OnPropertyChanged(nameof(IsExpanded));
-        Board.Save();
     }
 
     public string Name

@@ -771,7 +771,8 @@
                                             </Style.Triggers>
                                         </Style>
                                     </StackPanel.Style>
-                                    <Button x:Name="SectionHeading" Style="{StaticResource QuietButton}" Command="{Binding ToggleExpandedCommand}"
+                                    <Button x:Name="SectionHeading" MouseRightButtonUp="SectionContext" KeyDown="SectionKeyboard"
+                                            Style="{StaticResource QuietButton}" Command="{Binding ToggleExpandedCommand}"
                                             Margin="1,0,8,4" Padding="5,2" HorizontalContentAlignment="Stretch"
                                             Foreground="{DynamicResource Ink}" AutomationProperties.ItemStatus="已展开" ToolTip="折叠分区">
                                         <AutomationProperties.Name>
