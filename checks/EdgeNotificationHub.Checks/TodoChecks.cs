@@ -170,7 +170,8 @@ internal static partial class Program
             await vm.Sync(force: true, add: true);
             var retained = store.Read().Todo;
             Require(handler.Writes == 3 && retained.Cursor == "fresh" && retained.Updated == cached.Updated &&
-                retained.Rows["t"] == cached.Rows["t"] && vm.Rows.Single() == cached.Rows["t"] &&
+                retained.Rows.Count == cached.Rows.Count && vm.Rows.Length == cached.Rows.Count &&
+                vm.Rows.All(row => cached.Rows[row.Id] == row && retained.Rows[row.Id] == row) &&
                 vm.Title == "skip write" && vm.Issue == "8" && vm.Status.Contains("本地缓存"),
                 "missing or invalid project_id must not evict an Issue task, advance the cursor or allow a duplicate add");
         }
@@ -178,7 +179,7 @@ internal static partial class Program
         vm = Start();
         handler.ReadPayload = """{"full_sync":false,"sync_token":"recovered","items":[]}""";
         await vm.Toggle();
-        Require(handler.Cursor == "fresh" && vm.Rows.Single().Issue == "example/hub#8",
+        Require(handler.Cursor == "fresh" && vm.Rows.Single(row => row.Id == "t").Issue == "example/hub#8",
             "restart resumes from the last valid delta with the linked task intact");
         vm.Title = "skip write";
         vm.Issue = "8";
@@ -186,7 +187,8 @@ internal static partial class Program
         Require(handler.Writes == 3 && vm.Status.Contains("不重复"), "recovered task still blocks duplicate adds");
         handler.ReadPayload = """{"full_sync":false,"sync_token":"moved","items":[{"id":"t","project_id":"other"}]}""";
         await vm.Sync(force: true);
-        Require(handler.Writes == 3 && vm.Rows.Length == 0 && store.Read().Todo.Cursor == "moved",
+        Require(handler.Writes == 3 && vm.Rows.Length == cached.Rows.Count - 1 &&
+            vm.Rows.All(row => row.Id != "t" && row == cached.Rows[row.Id]) && store.Read().Todo.Cursor == "moved",
             "an explicit move to another project still removes the task");
         vm.Stop();
     }
