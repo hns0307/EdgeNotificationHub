@@ -7,6 +7,7 @@ internal sealed class SectionLayout
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Name { get; set; } = "新分区";
+    public bool IsExpanded { get; set; } = true;
     public List<string> Horizontal { get; set; } = [];
     public List<string> Vertical { get; set; } = [];
 
@@ -52,6 +53,8 @@ internal sealed class LayoutDocument
 {
     public int Version { get; set; } = 1;
     public LayoutMode Mode { get; set; }
+    public bool CompactCards { get; set; }
+    public bool CardsLocked { get; set; }
     public List<SectionLayout> Sections { get; set; } = [];
     public PanelPlacement Placement { get; set; } = new();
     public Dictionary<string, PanelSize> HorizontalCards { get; set; } = [];

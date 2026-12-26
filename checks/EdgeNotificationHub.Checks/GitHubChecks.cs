@@ -91,6 +91,24 @@ internal static partial class Program
             GitHubMatch.ForToast("mail", "Outlook", "[team/main] Update (#3)") == "team/main#3",
             "keep forwarded chat links, accept explicit mail and browser references");
 
+        string? BrowserKey(string url) => GitHubMatch.ForToast("MSEdge", "Microsoft Edge", url);
+        Require(BrowserKey("https://github.com/search?q=" + link) is null &&
+            BrowserKey("https://github.com/explore?query=team/main#8") is null &&
+            BrowserKey(link + "-notes") is null,
+            "a nested reference or partial path is not a direct browser thread");
+        Require(BrowserKey(link + "#discussion_r1") == "team/main#8" &&
+            BrowserKey(link + "/files?diff=split") == "team/main#8" &&
+            BrowserKey("https://github.com/team/main/issues/8?view=full") == "team/main#8" &&
+            BrowserKey(link + "?next=https://github.com/team/other/issues/8") is null,
+            "keep direct issue and pull links while rejecting ambiguous destinations");
+        Console.WriteLine("PASS #13 browser thread paths versus nested references");
+
+        Require(GitHubMatch.ForToast("MSEdge", "Browser", link) == "team/main#8" &&
+            GitHubMatch.ForToast("Microsoft.MicrosoftEdge_8wekyb3d8bbwe!MicrosoftEdge", "Browser", link) == "team/main#8" &&
+            GitHubMatch.ForToast("Google.Chrome", "Chrome", link) == "team/main#8" &&
+            GitHubMatch.ForToast("org.mozilla.firefox", "Firefox", link) == "team/main#8",
+            "keep browser display names and common executable or package IDs");
+
         Require(GitHubMatch.ForToast("browser", "Microsoft Edge", "Slack · Alice: see " + link) is null &&
             GitHubMatch.ForToast("io.github.owner.chat", "Chat", link) is null &&
             GitHubMatch.ForToast("mail", "Outlook", "[team/main] Re: [other/main] same title (#3)") is null &&
@@ -98,6 +116,18 @@ internal static partial class Program
             GitHubMatch.ForToast("mail", "Outlook", "[team/main] Revert #12 (#34)") is null &&
             GitHubMatch.ForToast("browser", "Chrome", "github.com · team/main#8") == "team/main#8",
             "preserve chat forwards and ambiguous subjects, merge explicit GitHub origin");
+
+        string? MailKey(string text) => GitHubMatch.ForToast("mail", "Outlook", text);
+        Require(MailKey("NOTIFICATIONS@github.com · " + link) == "team/main#8" &&
+            MailKey("<notifications@github.com> · team/main#8") == "team/main#8" &&
+            MailKey("Re: [team/main] Update (#8) · " + link) == "team/main#8" &&
+            MailKey("support@github.com · " + link) is null &&
+            MailKey("notifications@github.community · " + link) is null &&
+            MailKey("Re: [Planning] See team/main#8") is null &&
+            MailKey("[team/main] Schedule · see changes (#8)") is null &&
+            MailKey("[team/main] Update (#8) · see team/other#8") is null &&
+            MailKey("notifications@github.com · team/main#8 and team/other#8") is null,
+            "require a complete GitHub mail header and one unambiguous thread in the full toast");
 
         var path = Path.Combine(AppContext.BaseDirectory, $"github-{Guid.NewGuid():N}.db");
         try
@@ -150,15 +180,20 @@ internal static partial class Program
                 new("browser", "Microsoft Edge", 1, clock.Now, "Slack · Alice: see " + link),
                 new("mail", "Outlook", 2, clock.Now, "[team/main] Revert (#3) (#34)"),
                 new("github", "GitHub", 3, clock.Now, link),
-                new("mail", "Outlook", 4, clock.Now, "[team/main] Re: [other/main] one (#3)")
+                new("mail", "Outlook", 4, clock.Now, "[team/main] Re: [other/main] one (#3)"),
+                new("example.knowledge", "Knowledge Base", 5, clock.Now, link),
+                new("EdgeNotificationHub", "Hub", 6, clock.Now, link)
             ];
             await alerts.TickAsync();
             alerts.SetGitHubThreads(inbox.Threads);
-            Require(alerts.Badge == "通知 3" && alerts.Rows.All(r => r.Name != "GitHub"),
-                "dedup only the actual GitHub notification");
+            Require(alerts.Badge == "通知 5" && alerts.Rows.All(r => r.Name != "GitHub") &&
+                alerts.Rows.Any(r => r.Name == "Knowledge Base") && alerts.Rows.Any(r => r.Name == "Hub"),
+                "a browser name embedded in another app name or ID must not hide a forwarded GitHub link");
             alerts.SetGitHubThreads([]);
             gh.Preview();
-            Require(gh.Demo && gh.Groups.Length == 2 && alerts.Badge == "通知 4", "demo stays separate");
+            Require(gh.Demo && gh.Groups.Length == 2 && alerts.Badge == "通知 6", "demo stays separate");
+            gh.Stop();
+            await VerifyGitHubSessions(board, win, clock, path);
         }
         finally { if (File.Exists(path)) File.Delete(path); }
         Console.WriteLine("PASS GitHub GET, filtering, pagination, grouping, safe issue/PR links, Windows dedup both orders and no task creation");

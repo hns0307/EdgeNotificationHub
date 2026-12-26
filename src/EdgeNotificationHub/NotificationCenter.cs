@@ -21,7 +21,9 @@ internal sealed partial class NotificationCenter : ObservableObject
     private readonly IToastReader? reader;
     private readonly TimeProvider clock;
     private readonly Dictionary<string, NotificationRule> rules;
-    private readonly HashSet<ToastKey> groupRead = [];
+    // Retain only opaque identities for bulk reads until listening stops.
+    private readonly HashSet<string> groupRead = [];
+    private bool IsGroupRead(ToastItem item) => groupRead.Count != 0 && groupRead.Contains(Marker(item));
     // Keep only opaque local markers across a failed read or loss of access.
     // Never persist a notification or enqueue a system action for a later refresh.
     private readonly HashSet<string> dismissed = [];
@@ -47,10 +49,14 @@ internal sealed partial class NotificationCenter : ObservableObject
     private IEnumerable<KeyValuePair<string, NotificationRule>> CurrentRules =>
         rules.Where(pair => pair.Key.StartsWith(Prefix, StringComparison.Ordinal));
 
+    public const string ReadAllLabel = "本应用全部已读（仅 Hub）";
+    public const string MuteLabel = "Hub 内静音 1 小时";
+    public const string DisableLabel = "Hub 内持续关闭";
+
     public bool ShowGuide => !board.Document.NotificationGuideDismissed;
     public string Guide => (Demo ? "当前为演示。签名版授权后可读取各应用的通知。" :
         "单条已读默认仅从 Hub 列表移出。可在「设置 → 通知与集成 → Windows 通知」选择同时移除系统通知。") +
-        "静音和关闭仅影响 Hub，不改变 Windows 的横幅、提示音和通知中心留存。";
+        "静音和持续关闭按应用隐藏 Hub 卡片和角标，不改变 Windows 的横幅、提示音和通知中心留存。";
 
     internal void DismissGuide()
     {
@@ -69,7 +75,8 @@ internal sealed partial class NotificationCenter : ObservableObject
     public string ToggleLabel => Enabled ? "停止监听" : RemoveOnRead ? "开启监听（已读时移除）" : "开启只读监听";
     [ObservableProperty] private string badge = "通知";
     [ObservableProperty] private int unreadCount;
-    [ObservableProperty] private IReadOnlyList<AppRow> rows = [];
+    public bool ShowMuteHelp => Packaged && Rows.Any(row => !row.Visible);
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowMuteHelp))] private IReadOnlyList<AppRow> rows = [];
     [ObservableProperty] private bool open;
     [ObservableProperty] private bool canProbe;
     [ObservableProperty] private string probeStatus = "";
@@ -127,7 +134,7 @@ internal sealed partial class NotificationCenter : ObservableObject
         // A snapshot can transiently omit a notification. Keep recent markers across
         // such gaps, pruning old ones periodically for long-running sessions.
         if (dismissed.Count >= 4096) dismissed.IntersectWith(items.Select(Marker));
-        if (!Visible(item) || groupRead.Contains(item.Key) || !dismissed.Add(Marker(item)))
+        if (!Visible(item) || IsGroupRead(item) || !dismissed.Add(Marker(item)))
             return Task.CompletedTask;
         RemovalStatus = "";
         Render();
@@ -292,7 +299,6 @@ internal sealed partial class NotificationCenter : ObservableObject
         if (!initial && items.SequenceEqual(next) && CurrentRules.All(p => p.Value.Until is null || p.Value.Until > clock.GetUtcNow()))
             return;
         items = next;
-        groupRead.IntersectWith(items.Select(t => t.Key));
         Render();
     }
 
@@ -347,8 +353,11 @@ internal sealed partial class NotificationCenter : ObservableObject
 
     internal void MarkRead(AppRow row)
     {
+        // A transient gap in a snapshot must not turn an already read item into
+        // a candidate for automatic removal. Prune old markers on bulk actions only.
+        if (groupRead.Count >= 4096) groupRead.IntersectWith(items.Select(Marker));
         foreach (var item in items.Where(t => !IsDuplicate(t) && Key(t.AppId) == row.Key))
-            groupRead.Add(item.Key);
+            groupRead.Add(Marker(item));
         Render();
     }
 
@@ -362,7 +371,7 @@ internal sealed partial class NotificationCenter : ObservableObject
             if (selected is not { } key) return null;
             if (removedDetail?.Key == key) return removedDetail;
             if (items.FirstOrDefault(t => t.Key == key) is not { } item || !Visible(item)) return null;
-            return new(item, !groupRead.Contains(key) && !dismissed.Contains(Marker(item)));
+            return new(item, !IsGroupRead(item) && !dismissed.Contains(Marker(item)));
         }
     }
     public string MessageHeading => CurrentMessage?.Item.Name ?? "消息已移除或不可见";
@@ -408,11 +417,11 @@ internal sealed partial class NotificationCenter : ObservableObject
             string key = Key(group.Key);
             if (rules.ContainsKey(key))
                 continue;
-            int count = group.Count(t => !groupRead.Contains(t.Key));
+            var messages = group.Select(t => new ToastRow(t, !IsGroupRead(t))).ToArray();
+            int count = messages.Count(m => m.Unread);
             unread += count;
             string name = group.First().Name;
             string state = count > 0 ? $"{count} 未读" : "已读";
-            var messages = group.Select(t => new ToastRow(t, !groupRead.Contains(t.Key))).ToArray();
             sources.Add(new(key, name, state, true, count > 0, messages));
             cards.Add(new(key, CardKind.Notifications, $"通知 · {state}", name,
                 group.First().Preview, messages.Take(4).Select(m => new CardLine(m.Label, m.Value)).ToArray(), Demo) { UnreadCount = count });
@@ -433,6 +442,6 @@ internal sealed partial class NotificationCenter : ObservableObject
         string label = Demo ? "通知演示" : "通知";
         UnreadCount = unread;
         Badge = unread > 0 ? $"{label} {unread}" : label;
-        board.ReplaceNotifications(cards);
+        board.ReplaceNotifications(cards, githubKeys.Count);
     }
 }

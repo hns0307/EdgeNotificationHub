@@ -17,6 +17,7 @@
         </ItemsPanelTemplate>
         <local:Below x:Key="Below" />
         <local:CardWidth x:Key="CardWidth" />
+        <local:CompactWorkCard x:Key="CompactWorkCard" />
         <Geometry x:Key="BellIcon">M2,16 Q4,13 4,9 C4,0 16,0 16,9 Q16,13 18,16 Z M8,19 Q10,21 12,19 M10,2 V0</Geometry>
         <Geometry x:Key="KeyboardIcon">M2,0 H18 Q20,0 20,2 V12 Q20,14 18,14 H2 Q0,14 0,12 V2 Q0,0 2,0 Z M4,4 H5 M8,4 H9 M12,4 H13 M16,4 H16.5 M4,7 H5 M8,7 H9 M12,7 H13 M16,7 H16.5 M6,10 H14</Geometry>
         <Style x:Key="Icon" TargetType="Path">
@@ -143,10 +144,10 @@
                     <Button x:Name="GitHubAction" Content="查看 ›" Click="GitHubClick" Style="{StaticResource TileAction}"
                             AutomationProperties.Name="查看 GitHub 通知" ToolTip="查看 GitHub 通知" Visibility="Collapsed" />
                 </Grid>
-                <StackPanel x:Name="Info" Grid.Row="1" Grid.ColumnSpan="3" VerticalAlignment="Bottom">
-                    <TextBlock Text="{Binding Title}" Style="{StaticResource TileTitle}" />
+                <DockPanel x:Name="Info" Grid.Row="1" Grid.ColumnSpan="3" VerticalAlignment="Bottom">
+                    <TextBlock x:Name="WorkTitle" DockPanel.Dock="Top" Text="{Binding Title}" Style="{StaticResource TileTitle}" />
                     <TextBlock x:Name="Caption" Text="{Binding Summary}" Style="{StaticResource TileNote}" Margin="0,4,0,0" />
-                </StackPanel>
+                </DockPanel>
             </Grid>
             <DataTemplate.Triggers>
                 <DataTrigger Binding="{Binding Kind}" Value="Tasks">
@@ -186,6 +187,15 @@
                     <Setter TargetName="Info" Property="Margin" Value="10,0,3,0" />
                     <Setter TargetName="Info" Property="VerticalAlignment" Value="Center" />
                 </MultiDataTrigger>
+                <DataTrigger Binding="{Binding Height, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="{x:Static local:CompactWorkCard.Height}">
+                    <Setter TargetName="Mark" Property="Width" Value="16" />
+                    <Setter TargetName="Mark" Property="Height" Value="16" />
+                    <Setter TargetName="Info" Property="Margin" Value="8,0,5,0" />
+                    <Setter TargetName="WorkTitle" Property="DockPanel.Dock" Value="Left" />
+                    <Setter TargetName="WorkTitle" Property="MaxWidth" Value="92" />
+                    <Setter TargetName="Caption" Property="Margin" Value="8,0,0,0" />
+                    <Setter TargetName="Caption" Property="VerticalAlignment" Value="Center" />
+                </DataTrigger>
             </DataTemplate.Triggers>
         </DataTemplate>
         <Style x:Key="MeterLabel" TargetType="TextBlock" BasedOn="{StaticResource TileNote}">
@@ -300,6 +310,14 @@
                 </Setter.Value>
             </Setter>
             <Style.Triggers>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding IsExpanded}" Value="True" />
+                        <Condition Binding="{Binding Board.CardsLocked}" Value="False" />
+                    </MultiDataTrigger.Conditions>
+                    <Setter Property="dnd:DragDrop.IsDragSource" Value="True" />
+                    <Setter Property="dnd:DragDrop.IsDropTarget" Value="True" />
+                </MultiDataTrigger>
                 <DataTrigger Binding="{Binding Board.Horizontal}" Value="True">
                     <Setter Property="ItemsPanel" Value="{StaticResource HorizontalCards}" />
                     <Setter Property="Template" Value="{StaticResource ScrollingCardRow}" />
@@ -327,6 +345,11 @@
             <EventSetter Event="DragStarted" Handler="CardSizeStart" />
             <EventSetter Event="DragDelta" Handler="CardSizeDelta" />
             <EventSetter Event="DragCompleted" Handler="CardSizeEnd" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding DataContext.CardsLocked, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+            </Style.Triggers>
         </Style>
         <Style x:Key="CardItem" TargetType="ListBoxItem">
             <EventSetter Event="RequestBringIntoView" Handler="CardBringIntoView" />
@@ -354,11 +377,14 @@
                                     Padding="{TemplateBinding Padding}">
                                 <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" />
                             </Border>
-                            <Thumb Style="{StaticResource CardGrip}" Tag="Width" Cursor="SizeWE" Width="7" HorizontalAlignment="Right" Margin="0,2,0,12" ToolTip="调整卡片宽度" />
-                            <Thumb Style="{StaticResource CardGrip}" Tag="Height" Cursor="SizeNS" Height="7" VerticalAlignment="Bottom" Margin="2,0,12,0" ToolTip="调整卡片高度" />
-                            <Thumb Style="{StaticResource CardGrip}" Tag="Both" Cursor="SizeNWSE" Width="12" Height="12" HorizontalAlignment="Right" VerticalAlignment="Bottom" ToolTip="调整卡片大小 · 右键卡片可重置" />
+                            <Thumb Style="{StaticResource CardGrip}" Tag="Width" Cursor="SizeWE" Width="7" HorizontalAlignment="Right" Margin="0,2,0,12" ToolTip="调整卡片宽度 · Esc 取消调整" />
+                            <Thumb Style="{StaticResource CardGrip}" Tag="Height" Cursor="SizeNS" Height="7" VerticalAlignment="Bottom" Margin="2,0,12,0" ToolTip="调整卡片高度 · Esc 取消调整" />
+                            <Thumb Style="{StaticResource CardGrip}" Tag="Both" Cursor="SizeNWSE" Width="12" Height="12" HorizontalAlignment="Right" VerticalAlignment="Bottom" ToolTip="调整卡片大小 · 右键卡片可重置 · Esc 取消调整" />
                         </Grid>
                         <ControlTemplate.Triggers>
+                            <DataTrigger Binding="{Binding DataContext.CardsLocked, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
+                                <Setter TargetName="FocusBorder" Property="Cursor" Value="Hand" />
+                            </DataTrigger>
                             <Trigger Property="IsSelected" Value="True">
                                 <Setter TargetName="FocusBorder" Property="Background" Value="{DynamicResource AccentTint}" />
                             </Trigger>
@@ -407,6 +433,18 @@
                     </MultiDataTrigger.Conditions>
                     <Setter Property="Height" Value="108" />
                 </MultiDataTrigger>
+                <DataTrigger Value="True">
+                    <DataTrigger.Binding>
+                        <MultiBinding Converter="{StaticResource CompactWorkCard}">
+                            <Binding Path="DataContext.Board.CompactCards" RelativeSource="{RelativeSource AncestorType=ListBox}" />
+                            <Binding Path="DataContext.Board.Horizontal" RelativeSource="{RelativeSource AncestorType=ListBox}" />
+                            <Binding Path="DataContext.Board.IsBar" RelativeSource="{RelativeSource AncestorType=ListBox}" />
+                            <Binding Path="Kind" />
+                            <Binding Path="ActualWidth" RelativeSource="{RelativeSource Self}" />
+                        </MultiBinding>
+                    </DataTrigger.Binding>
+                    <Setter Property="Height" Value="{x:Static local:CompactWorkCard.Height}" />
+                </DataTrigger>
                 <DataTrigger Binding="{Binding ActualWidth, RelativeSource={RelativeSource Self}, Converter={StaticResource Below}, ConverterParameter=160}" Value="True">
                     <Setter Property="Padding" Value="8,10" />
                 </DataTrigger>
@@ -723,25 +761,47 @@
                                                     </MultiDataTrigger.Conditions>
                                                     <Setter Property="Width" Value="300" />
                                                 </MultiDataTrigger>
+                                                <MultiDataTrigger>
+                                                    <MultiDataTrigger.Conditions>
+                                                        <Condition Binding="{Binding Board.IsBar}" Value="True" />
+                                                        <Condition Binding="{Binding IsExpanded}" Value="False" />
+                                                    </MultiDataTrigger.Conditions>
+                                                    <Setter Property="Width" Value="186" />
+                                                </MultiDataTrigger>
                                             </Style.Triggers>
                                         </Style>
                                     </StackPanel.Style>
-                                    <DockPanel x:Name="SectionHeading" Margin="1,0,8,8">
-                                        <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold"
-                                                   TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" VerticalAlignment="Center" />
-                                        <TextBlock Text="{Binding Cards.Count, StringFormat=({0})}" Style="{StaticResource TileNote}"
-                                                   Margin="7,0,0,0" VerticalAlignment="Center" />
-                                    </DockPanel>
-                                    <Grid>
+                                    <Button x:Name="SectionHeading" Style="{StaticResource QuietButton}" Command="{Binding ToggleExpandedCommand}"
+                                            Margin="1,0,8,4" Padding="5,2" HorizontalContentAlignment="Stretch"
+                                            Foreground="{DynamicResource Ink}" AutomationProperties.ItemStatus="已展开" ToolTip="折叠分区">
+                                        <AutomationProperties.Name>
+                                            <MultiBinding StringFormat="{}{0}，{1} 张卡片，{2} 条未读">
+                                                <Binding Path="Name" />
+                                                <Binding Path="Cards.Count" />
+                                                <Binding Path="UnreadCount" />
+                                            </MultiBinding>
+                                        </AutomationProperties.Name>
+                                        <DockPanel>
+                                            <Path x:Name="SectionChevron" Style="{StaticResource Icon}" Width="10" Height="10"
+                                                  Data="M1,3 L5,7 L9,3" Stroke="{DynamicResource Muted}" Margin="0,0,8,0" />
+                                            <Border x:Name="SectionUnread" DockPanel.Dock="Right" Style="{StaticResource CountBadge}"
+                                                    Margin="7,0,0,0" VerticalAlignment="Center">
+                                                <TextBlock Style="{StaticResource BadgeText}" />
+                                            </Border>
+                                            <TextBlock DockPanel.Dock="Right" Text="{Binding Cards.Count, StringFormat=({0})}"
+                                                       Style="{StaticResource TileNote}" Margin="7,0,0,0" VerticalAlignment="Center" />
+                                            <TextBlock Text="{Binding Name}" Style="{StaticResource TileTitle}" ToolTip="{Binding Name}" />
+                                        </DockPanel>
+                                    </Button>
+                                    <Grid Visibility="{Binding IsExpanded, Converter={StaticResource VisibleIf}}">
                                         <Border x:Name="Empty" Background="{DynamicResource Surface}" CornerRadius="10"
                                                 Margin="0,0,9,8" IsHitTestVisible="False" Visibility="Collapsed">
-                                            <TextBlock Text="拖动卡片到这里" Style="{StaticResource StatusText}"
+                                            <TextBlock x:Name="EmptyLabel" Text="拖动卡片到这里" Style="{StaticResource StatusText}"
                                                        HorizontalAlignment="Center" VerticalAlignment="Center" />
                                         </Border>
                                         <ListBox Style="{StaticResource CardList}" ItemsSource="{Binding Cards}"
                                                  ItemTemplateSelector="{StaticResource TileSelector}" ItemContainerStyle="{StaticResource CardItem}"
                                                  MinHeight="52" AutomationProperties.Name="{Binding Name}"
-                                                 dnd:DragDrop.IsDragSource="True" dnd:DragDrop.IsDropTarget="True"
                                                  dnd:DragDrop.UseDefaultDragAdorner="True"
                                                  dnd:DragDrop.DropTargetScrollViewer="{Binding RelativeSource={RelativeSource AncestorType=ScrollViewer}}"
                                                  dnd:DragDrop.DropHandler="{StaticResource CardDrop}" />
@@ -750,6 +810,17 @@
                                 <DataTemplate.Triggers>
                                     <DataTrigger Binding="{Binding Board.IsBar}" Value="True">
                                         <Setter TargetName="SectionHeading" Property="Margin" Value="1,0,10,4" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsExpanded}" Value="True">
+                                        <Setter TargetName="SectionUnread" Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsExpanded}" Value="False">
+                                        <Setter TargetName="SectionChevron" Property="Data" Value="M3,1 L7,5 L3,9" />
+                                        <Setter TargetName="SectionHeading" Property="AutomationProperties.ItemStatus" Value="已折叠" />
+                                        <Setter TargetName="SectionHeading" Property="ToolTip" Value="展开分区" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding Board.CardsLocked}" Value="True">
+                                        <Setter TargetName="EmptyLabel" Property="Text" Value="空分区 · 卡片已锁定" />
                                     </DataTrigger>
                                     <DataTrigger Binding="{Binding Cards.Count}" Value="0">
                                         <Setter TargetName="Empty" Property="Visibility" Value="Visible" />
@@ -791,6 +862,12 @@
                                 <Button Content="通知设置 ›" Click="OpenNotificationSettings" Style="{StaticResource QuietButton}" />
                                 <TextBlock Text="{Binding Status}" Foreground="{DynamicResource Accent}" TextWrapping="Wrap" VerticalAlignment="Center" />
                             </WrapPanel>
+                            <TextBlock x:Name="MuteHelp" Style="{StaticResource StatusText}" Margin="0,0,0,6"
+                                       Visibility="{Binding ShowMuteHelp, Converter={StaticResource VisibleIf}}">
+                                系统横幅、提示音和通知中心留存不变。<LineBreak />
+                                <Hyperlink x:Name="MuteSettingsLink" Click="OpenSystemNotifications" Foreground="{DynamicResource Accent}"
+                                           ToolTip="Windows 按应用调整通知。只想静音某个群时，请在来源应用内设置。">打开 Windows 通知设置 ↗</Hyperlink>
+                            </TextBlock>
                             <TextBlock Text="查看单条未读消息或标为已读时，将同时移除该条系统通知。" TextWrapping="Wrap"
                                        Visibility="{Binding RemoveOnRead, Converter={StaticResource VisibleIf}}" Style="{StaticResource StatusText}" />
                             <ItemsControl ItemsSource="{Binding Rows}">
@@ -823,9 +900,9 @@
                                                     </ItemsControl.ItemTemplate>
                                                 </ItemsControl>
                                                 <WrapPanel Visibility="{Binding Visible, Converter={StaticResource VisibleIf}}">
-                                                    <Button Content="本应用全部已读" Tag="read" Click="ChangeSource" IsEnabled="{Binding HasUnread}" Style="{StaticResource QuietButton}" FontSize="12" Margin="0,8,5,0" />
-                                                    <Button Content="静音 1 小时" Tag="mute" Foreground="{DynamicResource Muted}" Click="ChangeSource" Style="{StaticResource QuietButton}" FontSize="12" Margin="0,8,5,0" />
-                                                    <Button Content="持续关闭" Tag="disable" Foreground="{DynamicResource Warning}" Click="ChangeSource" Style="{StaticResource QuietButton}" FontSize="12" Margin="0,8,0,0" />
+                                                    <Button Content="{x:Static local:NotificationCenter.ReadAllLabel}" Tag="read" Click="ChangeSource" IsEnabled="{Binding HasUnread}" Style="{StaticResource QuietButton}" FontSize="12" Margin="0,8,5,0" />
+                                                    <Button Content="{x:Static local:NotificationCenter.MuteLabel}" Tag="mute" Foreground="{DynamicResource Muted}" Click="ChangeSource" Style="{StaticResource QuietButton}" FontSize="12" Margin="0,8,5,0" />
+                                                    <Button Content="{x:Static local:NotificationCenter.DisableLabel}" Tag="disable" Foreground="{DynamicResource Warning}" Click="ChangeSource" Style="{StaticResource QuietButton}" FontSize="12" Margin="0,8,0,0" />
                                                 </WrapPanel>
                                                 <Button Content="恢复显示" HorizontalAlignment="Left" Tag="restore" Click="ChangeSource" Margin="0,6,0,0">
                                                     <Button.Style>
@@ -1397,7 +1474,11 @@
                         </GroupBox>
                         <GroupBox Header="卡片与分区" Tag="M0,0 H8 V8 H0 Z M12,0 H20 V8 H12 Z M0,12 H8 V20 H0 Z M12,12 H20 V20 H12 Z">
                             <StackPanel>
-                                <TextBlock Text="拖动卡片可跨区排序。拖右边、底边或右下角调整大小，右键可恢复默认尺寸。" TextWrapping="Wrap" Style="{StaticResource StatusText}" Margin="0,0,0,6" />
+                                <CheckBox x:Name="CompactCardsToggle" Content="竖排卡片紧凑显示" IsChecked="{Binding CompactCards}" />
+                                <TextBlock Text="标题和摘要排成一行。手动设置的高度和资源仪表保持原样。" Style="{StaticResource StatusText}"
+                                           TextWrapping="Wrap" Margin="0,3,0,8" />
+                                <CheckBox x:Name="LockCardsToggle" Content="锁定卡片位置和尺寸" IsChecked="{Binding CardsLocked}" Margin="0,0,0,3" />
+                                <TextBlock Text="锁定时只能删除空分区，隐藏的卡片仍占位。解锁后可拖动卡片跨区排序，拖右边、底边或右下角调整大小，右键可恢复默认尺寸。" TextWrapping="Wrap" Style="{StaticResource StatusText}" Margin="0,0,0,6" />
                                 <ItemsControl ItemsSource="{Binding Sections}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>

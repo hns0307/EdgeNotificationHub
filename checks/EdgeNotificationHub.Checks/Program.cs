@@ -9,6 +9,27 @@ internal static partial class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        if (args is ["--release-hotkey"])
+        {
+            var app = new App { ResourcesOnly = true, ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown };
+            app.InitializeComponent();
+            HubTheme.Apply(app.Resources, new());
+            try
+            {
+                CheckReleaseHotkey();
+                CheckReleaseEntry();
+            }
+            catch (Exception ex) { Console.Error.WriteLine(ex); Environment.ExitCode = 1; }
+            return;
+        }
+        if (args is ["--mute"])
+        {
+            var app = new App { ResourcesOnly = true };
+            app.InitializeComponent();
+            HubTheme.Apply(app.Resources, new());
+            CheckMuteEntry();
+            return;
+        }
         if (args is ["--desktop-edges"])
         {
             CheckDesktopEdges();
@@ -22,11 +43,36 @@ internal static partial class Program
         if (args is ["--github"])
         {
             CheckGitHub().GetAwaiter().GetResult();
+            if (OperatingSystem.IsWindows())
+            {
+                var app = new App { ResourcesOnly = true };
+                app.InitializeComponent();
+                HubTheme.Apply(app.Resources, new());
+                CheckGitHubEntry();
+            }
+            return;
+        }
+        if (args is ["--todo"])
+        {
+            CheckTodo().GetAwaiter().GetResult();
+            var app = new App { ResourcesOnly = true };
+            app.InitializeComponent();
+            HubTheme.Apply(app.Resources, new());
+            CheckTodoEntry();
             return;
         }
         if (args is ["--notifications"])
         {
             CheckNotifications().GetAwaiter().GetResult();
+            return;
+        }
+        if (args is ["--sections" or "--compact"])
+        {
+            var app = new App { ResourcesOnly = true };
+            app.InitializeComponent();
+            HubTheme.Apply(app.Resources, new());
+            if (args[0] == "--sections") CheckSectionEntry();
+            else CheckCompactCards();
             return;
         }
         if (args is ["--extension-smoke", var sample])
@@ -42,6 +88,14 @@ internal static partial class Program
                 Console.WriteLine($"Codex {window.Label} {window.Value} {window.ResetText}");
             Console.WriteLine($"Dot available={data.Dot is not null} read at {DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz}");
             Require(data.Codex.Length > 0, "No Codex window returned");
+            return;
+        }
+        if (args is ["--login"])
+        {
+            var app = new App { ResourcesOnly = true };
+            app.InitializeComponent();
+            HubTheme.Apply(app.Resources, new());
+            CheckLoginEntry();
             return;
         }
         VerifyReleases().GetAwaiter().GetResult();
@@ -126,13 +180,20 @@ internal static partial class Program
                 Require(HitAt(width / 2, height / 2) is null, "Panel content isn't covered by resize grips");
             }
             CheckThemePreview(app, window);
+            CheckGitHubEntry();
             CheckTaskbar(window, board);
+            CheckTodoEntry();
             CheckCardInteraction(window, board);
             CheckCardSizing(window, board);
+            CheckSectionEntry();
+            CheckCompactCards();
             CheckSettings(window, board);
+            CheckReleaseEntry();
+            CheckLoginEntry();
             CheckUpdateEntry();
             CheckNotificationNavigation(window, board);
             CheckWindowLook(window, board);
+            CheckMuteEntry();
         }
         finally { window.Close(); }
         Console.WriteLine("PASS WPF hit targets across all free edges and corners");
@@ -605,6 +666,7 @@ internal static partial class Program
         Require(HotkeySpec.TryParse("Win+Alt+F24", out var win) && win.ToString() == "Alt+Win+F24", "recordable Windows modifier");
         Require(!HotkeySpec.TryParse("Fn", out _) && !HotkeySpec.TryParse("F12", out _) && !HotkeySpec.TryParse("A", out _),
             "don't invent an Fn code, reserve F12, and don't swallow ordinary letters");
+        CheckConfirmedRelease();
         var latch = new ReleaseChord();
         Require(!latch.Input(solo, solo.Key, 0, 1, up: false), "does not fire at key press");
         Require(!latch.Input(solo, solo.Key, 0, 1, up: false), "autorepeat does not fire");
