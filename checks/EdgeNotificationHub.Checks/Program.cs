@@ -197,6 +197,7 @@ internal static partial class Program
             CheckNotificationNavigation(window, board);
             CheckWindowLook(window, board);
             CheckMuteEntry();
+            CheckToastPreviewPrivacy();
         }
         finally { window.Close(); }
         Console.WriteLine("PASS WPF hit targets across all free edges and corners");
