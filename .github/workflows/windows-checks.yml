@@ -26,6 +26,8 @@ jobs:
         run: dotnet run --project checks/EdgeNotificationHub.Checks -c Release -r win-x64 --no-build -- --updates
       - name: Run Hub checks with synthetic notifications and integrations
         run: dotnet run --project checks/EdgeNotificationHub.Checks -c Release -r win-x64 --no-build
+      - name: Check native edge hit testing against an isolated WPF surface
+        run: dotnet run --project checks/EdgeNotificationHub.Checks -c Release -r win-x64 --no-build -- --desktop-edges-fixture
       - name: Test portable ZIP validation
         run: ./checks/PortableZipChecks.ps1
 
