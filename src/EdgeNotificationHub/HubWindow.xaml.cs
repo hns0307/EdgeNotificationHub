@@ -954,7 +954,37 @@ public partial class HubWindow : Window
             actions.Add((NotificationCenter.DisableLabel, () => board.Notifications.SetRule(sourceRow, null)));
         }
         if (!board.CardsLocked) actions.Add(("恢复卡片默认尺寸", () => ResetCard(item, card)));
-        ShowActionMenu(item, actions);
+        ShowActionMenu(item, actions, MoveMenu(card));
+    }
+
+    private MenuItem? MoveMenu(HubCard card)
+    {
+        if (board.CardsLocked || board.Sections.Count < 2 || board.SourceOf(card) is not { } source)
+            return null;
+
+        var move = new MenuItem { Header = "移到分区" };
+        move.SetResourceReference(ForegroundProperty, "Ink");
+        for (int i = 0; i < board.Sections.Count; i++)
+        {
+            var target = board.Sections[i];
+            if (target == source) continue;
+            string label = $"{i + 1} · {(target.IsExpanded ? "" : "已折叠 · ")}{target.Name}";
+            var option = new MenuItem
+            {
+                Header = new TextBlock { Text = label, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 184 },
+                ToolTip = label
+            };
+            System.Windows.Automation.AutomationProperties.SetName(option, label);
+            option.SetResourceReference(ForegroundProperty, "Ink");
+            option.Click += (_, _) =>
+            {
+                // Either the notification snapshot or the target may have changed while the popup was open.
+                if (board.CardsLocked || !board.Sections.Contains(target) || board.SourceOf(card) != source) return;
+                board.MoveCard(source, target, card, target.Cards.Count);
+            };
+            move.Items.Add(option);
+        }
+        return move;
     }
 
     private void ActionRowContext(object sender, MouseButtonEventArgs e)
@@ -972,7 +1002,7 @@ public partial class HubWindow : Window
         e.Handled = true;
     }
 
-    private void ShowActionMenu(FrameworkElement target, IEnumerable<(string Label, Action Run)> actions)
+    private void ShowActionMenu(FrameworkElement target, IEnumerable<(string Label, Action Run)> actions, MenuItem? extra = null)
     {
         if (actionMenu is not null) actionMenu.IsOpen = false;
         var menu = new ContextMenu { PlacementTarget = target, Placement = PlacementMode.Bottom };
@@ -986,6 +1016,7 @@ public partial class HubWindow : Window
             item.Click += (_, _) => run();
             menu.Items.Add(item);
         }
+        if (extra is not null) menu.Items.Add(extra);
         restoringCardFocus = true;
         try { target.Focus(); }
         finally { restoringCardFocus = false; }

@@ -181,6 +181,7 @@ internal static partial class Program
             }
             CheckThemePreview(app, window);
             CheckGitHubEntry();
+            CheckCardMoveMenu();
             CheckTaskbar(window, board);
             CheckTodoEntry();
             CheckCardInteraction(window, board);
