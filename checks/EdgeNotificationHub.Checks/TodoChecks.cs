@@ -100,10 +100,10 @@ internal static partial class Program
                 var id = (++Reads).ToString();
                 Cursor = form["sync_token"];
                 if (ReadGate != null) await ReadGate.Task; // Simulate cancellation observed late.
-                if (ReadPayload is not null) body = ReadPayload;
-                else if (IncompleteSnapshot) body = """{"full_sync":true,"sync_token":"broken"}""";
+                if (IncompleteSnapshot) body = """{"full_sync":true,"sync_token":"broken"}""";
                 else if (DelayedIssue && Cursor == "snapshot")
                     body = """{"full_sync":false,"sync_token":"fresh","items":[{"id":"t","project_id":"p","content":"linked","description":"https://github.com/example/hub/issues/8"}]}""";
+                else if (ReadPayload is not null) body = ReadPayload;
                 else body = JsonSerializer.Serialize(new { full_sync = true, sync_token = DelayedIssue ? "snapshot" : id,
                     items = new[] { new { id, project_id = "p", content = "task" } } });
             }
