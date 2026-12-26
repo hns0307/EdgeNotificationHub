@@ -6,6 +6,7 @@ using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Automation.Provider;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Threading;
 using EdgeNotificationHub;
@@ -149,6 +150,49 @@ internal static partial class Program
             drop.Card = section.Cards.Single(c => c.Id == "tasks");
             drop.Target = List(empty);
             var handler = Drag.GetDropHandler(drop.Target)!;
+            void SetLock(bool value)
+            {
+                ((Button)hub.FindName("SettingsButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Pump();
+                var toggle = (CheckBox)hub.FindName("LockCardsToggle");
+                Require(toggle.IsVisible && toggle.IsChecked == !value, "lock switch in settings, default off");
+                ((IToggleProvider)new CheckBoxAutomationPeer(toggle).GetPattern(PatternInterface.Toggle)!).Toggle();
+                Pump();
+                Find<Button>(hub, b => b.IsVisible && b.Content as string == "返回")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Pump();
+                Require(board.CardsLocked == value && store.Read().CardsLocked == value, "lock persists");
+            }
+            SetLock(true);
+            var item = Find<ListBoxItem>(List(section), i => ReferenceEquals(i.Content, drop.Card))!;
+            var grip = Find<Thumb>(item, g => g.Tag as string == "Both")!;
+            Require(!grip.IsVisible && !Drag.GetIsDragSource(List(section)) && !Drag.GetIsDropTarget(drop.Target), "locked surfaces");
+            handler.DragOver(info);
+            handler.Drop(info);
+            grip.RaiseEvent(new DragStartedEventArgs(0, 0) { RoutedEvent = Thumb.DragStartedEvent });
+            grip.RaiseEvent(new DragDeltaEventArgs(20, 20) { RoutedEvent = Thumb.DragDeltaEvent });
+            grip.RaiseEvent(new DragCompletedEventArgs(20, 20, false) { RoutedEvent = Thumb.DragCompletedEvent });
+            hub.ResetCard(item, drop.Card);
+            Require(drop.Effect == DragDropEffects.None && empty.Cards.Count == 0 && Orders() == before, "no stale move, resize or reset");
+            scroll.ScrollToRightEnd();
+            Pump();
+            Require(scroll.HorizontalOffset > 0, "locked board still scrolls");
+            scroll.ScrollToLeftEnd();
+            Pump();
+            Click(section);
+            CheckFolded(3, 3);
+            Click(section);
+            var gitHub = Find<ListBoxItem>(List(section), i => i.Content is HubCard { Id: "github" })!;
+            gitHub.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(gitHub)!,
+                Environment.TickCount, Key.Enter) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+            Pump();
+            Require(board.GitHub.Open && center.UnreadCount == 2, "locked cards still open");
+            Find<Button>(hub, b => b.IsVisible && b.Content as string == "返回")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Pump();
+            SetLock(false);
+            Require(grip.IsVisible && Drag.GetIsDragSource(List(section)) && Drag.GetIsDropTarget(drop.Target) &&
+                Orders() == before, "unlock restores controls");
+            Console.WriteLine("PASS #59 lock, SQLite, blocked move/resize/reset, scroll, fold, open and unlock");
+
             handler.DragOver(info);
             Require(drop.Effect == DragDropEffects.Move, "open empty section accepts a drag");
             Click(empty);

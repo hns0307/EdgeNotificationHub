@@ -26,6 +26,7 @@ internal sealed partial class BoardViewModel : ObservableObject
 
     [ObservableProperty] private int layoutIndex;
     [ObservableProperty] private bool compactCards;
+    [ObservableProperty] private bool cardsLocked;
     [ObservableProperty] private bool horizontal;
     [ObservableProperty] private bool isBar;
     [ObservableProperty] private string dockStatus = "浮动";
@@ -62,6 +63,7 @@ internal sealed partial class BoardViewModel : ObservableObject
         Updates = new(document.Updates, clock ?? TimeProvider.System, () => Save());
         layoutIndex = (int)document.Mode;
         compactCards = document.CompactCards;
+        cardsLocked = document.CardsLocked;
         horizontal = document.Mode != LayoutMode.Vertical;
         hotkeyText = document.Hotkey.ToString();
         hotkeyOnRelease = document.HotkeyTrigger == HotkeyTrigger.Release;
@@ -95,6 +97,7 @@ internal sealed partial class BoardViewModel : ObservableObject
 
     internal void MoveCard(SectionViewModel source, SectionViewModel target, HubCard card, int index)
     {
+        if (CardsLocked) return;
         // Empty or muted sources retain their slots but have no visible ListBox item.
         var order = target.Model.Order(Horizontal);
         int slot = index < target.Cards.Count ? order.IndexOf(target.Cards[index].Id) : order.Count;
@@ -171,6 +174,12 @@ internal sealed partial class BoardViewModel : ObservableObject
         if (IsDocked && placement.Pinned)
             DockStatus += " · 已固定";
         ApplyOrientation();
+    }
+
+    partial void OnCardsLockedChanged(bool value)
+    {
+        Document.CardsLocked = value;
+        Save();
     }
 
     partial void OnCompactCardsChanged(bool value)
