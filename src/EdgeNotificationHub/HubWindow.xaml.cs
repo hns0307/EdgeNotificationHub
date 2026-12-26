@@ -37,6 +37,8 @@ public partial class HubWindow : Window
     private RawShortcutInput? rawShortcut;
     private HotkeyTrigger activeHotkeyTrigger;
     private bool recordingHotkey;
+    private int hotkeyGeneration;
+    private readonly Action onHotkey;
     private EdgeStrip? strip;
     private IReadOnlyList<DisplayArea> displays = [];
     private DisplayArea? display;
@@ -76,9 +78,10 @@ public partial class HubWindow : Window
         internal PixelRect Preview { get; set; } = Start;
     }
 
-    internal HubWindow(BoardViewModel board, Func<bool?, Task<LoginState>>? updateLogin = null)
+    internal HubWindow(BoardViewModel board, Func<bool?, Task<LoginState>>? updateLogin = null, Action? onHotkey = null)
     {
         this.board = board;
+        this.onHotkey = onHotkey ?? (() => Reveal(activate: true, graceMilliseconds: 2800));
         this.updateLogin = updateLogin ?? LoginStartup.UpdateAsync;
         InitializeComponent();
         PreviewMouseRightButtonDown += (_, e) => backCandidate = CanGoBack(e.OriginalSource as DependencyObject);
@@ -168,6 +171,7 @@ public partial class HubWindow : Window
         source.AddHook(WindowMessage);
         hotkey = new GlobalHotkey(handle);
         rawShortcut = new RawShortcutInput(handle);
+        rawShortcut.Released += DispatchHotkey;
         bool registered = ConfigureHotkey(board.Document.Hotkey, board.Document.HotkeyTrigger, out string? error);
         if (!registered && !login)
         {
@@ -190,13 +194,18 @@ public partial class HubWindow : Window
 
     private nint WindowMessage(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
     {
-        if (message == NativeWindow.WmHotkey && hotkey?.Matches(wParam) == true)
+        if (message == NativeWindow.WmHotkey && hotkey?.Matches(wParam) == true &&
+            hotkey.Current is { } current && (uint)((lParam >> 16) & 0xffff) == current.Key &&
+            (uint)(lParam & 0xf) == current.Modifiers)
         {
             // RegisterHotKey may swallow the keydown even when the editor has focus.
-            if (recordingHotkey && HotkeyInput.IsKeyboardFocused && hotkey.Current is { } held)
-                FinishRecording(held);
-            else if (activeHotkeyTrigger == HotkeyTrigger.Press && !recordingHotkey)
-                DispatchHotkey();
+            if (recordingHotkey && HotkeyInput.IsKeyboardFocused)
+                FinishRecording(current);
+            else if (!recordingHotkey)
+            {
+                if (activeHotkeyTrigger == HotkeyTrigger.Press) DispatchHotkey();
+                else rawShortcut?.Confirm(current);
+            }
             handled = true;
         }
         else if (message == RawShortcutInput.InputMessage && rawShortcut is { Enabled: true } &&
@@ -206,8 +215,13 @@ public partial class HubWindow : Window
             else if (rawShortcut.Process(lParam, configured)) DispatchHotkey();
             // Leave WM_INPUT unhandled so Windows can release the raw input packet.
         }
-        else if (message == RawShortcutInput.DeviceChangeMessage)
-            rawShortcut?.Reset();
+        else if (message == RawShortcutInput.DeviceChangeMessage && wParam == RawShortcutInput.DeviceRemoved &&
+                 rawShortcut is { Enabled: true })
+        {
+            // Registration can queue arrival notices for existing keyboards after the first hotkey.
+            hotkeyGeneration++;
+            rawShortcut.Reset();
+        }
         else if (message is NativeWindow.WmDpiChanged or NativeWindow.WmDisplayChange ||
                  (message == NativeWindow.WmSettingChange && wParam is 0 or 47))
         {
@@ -230,7 +244,14 @@ public partial class HubWindow : Window
         return 0;
     }
 
-    private void DispatchHotkey() => Dispatcher.BeginInvoke(() => Reveal(activate: true, graceMilliseconds: 2800));
+    private void DispatchHotkey()
+    {
+        int generation = hotkeyGeneration;
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (!closing && !recordingHotkey && generation == hotkeyGeneration) onHotkey();
+        });
+    }
 
     private bool ConfigureHotkey(HotkeySpec spec, HotkeyTrigger trigger, out string? error)
     {
@@ -241,6 +262,7 @@ public partial class HubWindow : Window
             if (!hadRaw) rawShortcut.Dispose();
             return false;
         }
+        hotkeyGeneration++;
         activeHotkeyTrigger = trigger;
         if (trigger == HotkeyTrigger.Release) rawShortcut.Reset();
         else rawShortcut.Dispose();
@@ -546,6 +568,15 @@ public partial class HubWindow : Window
             RecordHotkeyKey(e);
             return;
         }
+        if (e.Key == Key.Escape && cardDrag is { } card)
+        {
+            // CancelDrag can complete synchronously. Ignore that event and any late mouse-up.
+            cardDrag = null;
+            card.Grip.CancelDrag();
+            ApplyCardSize(card.Item);
+            e.Handled = true;
+            return;
+        }
         if (e.Key == Key.Escape && resize is null && CurrentPage != PanelPage.Board)
         {
             GoBack();
@@ -701,6 +732,7 @@ public partial class HubWindow : Window
     {
         if (!HotkeyInput.Focus()) return;
         beforeRecording = board.HotkeyText;
+        hotkeyGeneration++;
         recordingHotkey = true;
         HotkeyInput.IsReadOnly = true;
         rawShortcut?.Reset();
@@ -715,7 +747,7 @@ public partial class HubWindow : Window
         if (!recordingHotkey) return;
         recordingHotkey = false;
         HotkeyInput.IsReadOnly = false;
-        rawShortcut?.Reset(suppressUntilUp: choice is { } recorded && hotkey?.Current?.Key == recorded.Key);
+        rawShortcut?.Reset(choice is { } recorded && hotkey?.Current?.Key == recorded.Key ? recorded.Key : null);
         board.HotkeyText = choice?.ToString() ?? beforeRecording;
         board.HotkeyStatus = choice is null ? "已取消录入，原绑定不变。" : $"已录入 {choice}，请保存后生效。";
     }
@@ -735,20 +767,40 @@ public partial class HubWindow : Window
         board.HotkeyStatus = "已填入默认组合，触发方式不变。请保存后生效。";
     }
 
+    private static uint RecordingModifiers()
+    {
+        var mods = Keyboard.Modifiers;
+        return (mods.HasFlag(ModifierKeys.Alt) ? HotkeySpec.Alt : 0) | (mods.HasFlag(ModifierKeys.Control) ? HotkeySpec.Ctrl : 0) |
+            (mods.HasFlag(ModifierKeys.Shift) ? HotkeySpec.Shift : 0) | (mods.HasFlag(ModifierKeys.Windows) ? HotkeySpec.Win : 0);
+    }
+
+    private bool UpdateModifierPreview(Key key, uint mask)
+    {
+        if (key is not (Key.LeftAlt or Key.RightAlt or Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin))
+            return false;
+        board.HotkeyText = mask == 0 ? "请按键…" : new HotkeySpec(mask, 0).ModifierPrefix + "…";
+        return true;
+    }
+
+    protected override void OnPreviewKeyUp(KeyEventArgs e)
+    {
+        if (recordingHotkey && HotkeyInput.IsKeyboardFocused &&
+            UpdateModifierPreview(e.Key == Key.System ? e.SystemKey : e.Key, RecordingModifiers()))
+        {
+            e.Handled = true;
+            return;
+        }
+        base.OnPreviewKeyUp(e);
+    }
+
     private void RecordHotkeyKey(KeyEventArgs e)
     {
         e.Handled = true;
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         if (key == Key.Escape) { FinishRecording(null); return; }
         if (e.IsRepeat) return;
-        var mods = Keyboard.Modifiers;
-        uint mask = (mods.HasFlag(ModifierKeys.Alt) ? HotkeySpec.Alt : 0) | (mods.HasFlag(ModifierKeys.Control) ? HotkeySpec.Ctrl : 0) |
-            (mods.HasFlag(ModifierKeys.Shift) ? HotkeySpec.Shift : 0) | (mods.HasFlag(ModifierKeys.Windows) ? HotkeySpec.Win : 0);
-        if (key is Key.LeftAlt or Key.RightAlt or Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin)
-        {
-            board.HotkeyText = new HotkeySpec(mask, 0).ModifierPrefix + "…";
-            return;
-        }
+        uint mask = RecordingModifiers();
+        if (UpdateModifierPreview(key, mask)) return;
         var choice = new HotkeySpec(mask, (uint)KeyInterop.VirtualKeyFromKey(key));
         if (!HotkeySpec.TryParse(choice.ToString(), out var resolved) || resolved != choice)
         {
@@ -1117,7 +1169,7 @@ public partial class HubWindow : Window
     private async void TodoAdd(object sender, RoutedEventArgs e) => await board.Todo.Sync(force: true, add: true);
     private async void TodoComplete(object sender, RoutedEventArgs e)
     {
-        if (sender is Button { DataContext: TodoRow task }) await board.Todo.Sync(force: true, complete: task.Id);
+        if (sender is Button { DataContext: TodoRow task }) await board.Todo.Sync(force: true, complete: task);
     }
 
     private void GenericBackClick(object sender, RoutedEventArgs e) => GoBack();
@@ -1310,6 +1362,7 @@ public partial class HubWindow : Window
         base.OnClosing(e);
         if (!e.Cancel)
         {
+            hotkeyGeneration++;
             rawShortcut?.Dispose();
             hotkey?.Dispose();
         }

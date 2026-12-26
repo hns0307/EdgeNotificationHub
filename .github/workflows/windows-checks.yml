@@ -2,7 +2,7 @@ name: Windows checks
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, 'integration/*']
 
 permissions:
   contents: read
@@ -30,6 +30,7 @@ jobs:
         run: ./checks/PortableZipChecks.ps1
 
   setup:
+    if: github.base_ref == 'main'
     runs-on: windows-2025
     timeout-minutes: 15
     steps:

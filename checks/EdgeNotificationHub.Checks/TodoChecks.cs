@@ -66,8 +66,11 @@ internal static partial class Program
         internal string? Cursor;
         internal JsonElement Sent;
         internal bool LoseReply, IncompleteSnapshot, DelayedIssue;
+        internal string? ReadPayload;
         internal (Guid Uuid, Guid TempId) LastAdd;
         internal Action? AddReceived;
+        internal Func<object[]>? ReadItems;
+        internal string? LastCommand;
         internal TaskCompletionSource? ReadGate, WriteGate;
         internal readonly TaskCompletionSource Writing = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal HttpStatusCode Code = HttpStatusCode.OK;
@@ -83,7 +86,8 @@ internal static partial class Program
                 using var json = JsonDocument.Parse(commands);
                 var command = json.RootElement[0];
                 Sent = command.GetProperty("args").Clone();
-                if (command.GetProperty("type").GetString() == "item_add")
+                LastCommand = command.GetProperty("type").GetString();
+                if (LastCommand == "item_add")
                 {
                     LastAdd = (command.GetProperty("uuid").GetGuid(), command.GetProperty("temp_id").GetGuid());
                     AddReceived?.Invoke();
@@ -99,9 +103,12 @@ internal static partial class Program
                 var id = (++Reads).ToString();
                 Cursor = form["sync_token"];
                 if (ReadGate != null) await ReadGate.Task; // Simulate cancellation observed late.
-                if (IncompleteSnapshot) body = """{"full_sync":true,"sync_token":"broken"}""";
+                if (ReadItems != null)
+                    body = JsonSerializer.Serialize(new { full_sync = Cursor == "*", sync_token = id, items = ReadItems() });
+                else if (IncompleteSnapshot) body = """{"full_sync":true,"sync_token":"broken"}""";
                 else if (DelayedIssue && Cursor == "snapshot")
                     body = """{"full_sync":false,"sync_token":"fresh","items":[{"id":"t","project_id":"p","content":"linked","description":"https://github.com/example/hub/issues/8"}]}""";
+                else if (ReadPayload is not null) body = ReadPayload;
                 else body = JsonSerializer.Serialize(new { full_sync = true, sync_token = DelayedIssue ? "snapshot" : id,
                     items = new[] { new { id, project_id = "p", content = "task" } } });
             }
@@ -153,6 +160,41 @@ internal static partial class Program
         await vm.Sync(force: true, add: true);
         Require(handler.Writes == 3 && vm.Status.Contains("不重复") && store.Read().Todo.Cursor == "fresh",
             "incremental catch-up after a delayed full snapshot prevents duplicate Issue tasks");
+
+        handler.DelayedIssue = false;
+        cached = store.Read().Todo;
+        foreach (var malformed in new[]
+        {
+            """{"id":"t","content":"incomplete"}""",
+            """{"id":"t","project_id":null,"content":"incomplete"}""",
+            """{"id":"t","project_id":"  ","content":"incomplete"}""",
+            """{"id":"t","project_id":{},"content":"incomplete"}"""
+        })
+        {
+            handler.ReadPayload = """{"full_sync":false,"sync_token":"bad","items":[""" + malformed + "]}";
+            await vm.Sync(force: true, add: true);
+            var retained = store.Read().Todo;
+            Require(handler.Writes == 3 && retained.Cursor == "fresh" && retained.Updated == cached.Updated &&
+                retained.Rows.Count == cached.Rows.Count && vm.Rows.Length == cached.Rows.Count &&
+                vm.Rows.All(row => cached.Rows[row.Id] == row && retained.Rows[row.Id] == row) &&
+                vm.Title == "skip write" && vm.Issue == "8" && vm.Status.Contains("本地缓存"),
+                "missing or invalid project_id must not evict an Issue task, advance the cursor or allow a duplicate add");
+        }
+        vm.Stop();
+        vm = Start();
+        handler.ReadPayload = """{"full_sync":false,"sync_token":"recovered","items":[]}""";
+        await vm.Toggle();
+        Require(handler.Cursor == "fresh" && vm.Rows.Single(row => row.Id == "t").Issue == "example/hub#8",
+            "restart resumes from the last valid delta with the linked task intact");
+        vm.Title = "skip write";
+        vm.Issue = "8";
+        await vm.Sync(force: true, add: true);
+        Require(handler.Writes == 3 && vm.Status.Contains("不重复"), "recovered task still blocks duplicate adds");
+        handler.ReadPayload = """{"full_sync":false,"sync_token":"moved","items":[{"id":"t","project_id":"other"}]}""";
+        await vm.Sync(force: true);
+        Require(handler.Writes == 3 && vm.Rows.Length == cached.Rows.Count - 1 &&
+            vm.Rows.All(row => row.Id != "t" && row == cached.Rows[row.Id]) && store.Read().Todo.Cursor == "moved",
+            "an explicit move to another project still removes the task");
         vm.Stop();
     }
 
@@ -189,7 +231,7 @@ internal static partial class Program
         target = new("p", "example/hub");
         await vm.Toggle();
         target = new("q", "example/other");
-        await vm.Sync(force: true, complete: vm.Rows.Single().Id);
+        await vm.Sync(force: true, complete: vm.Rows.Single());
         Require(!vm.Enabled && handler.Writes == 1, "block completion after project change");
         target = new("p", "example/hub");
         await vm.Toggle();
@@ -282,7 +324,7 @@ internal static partial class Program
             vm.Issue = "8";
             await vm.Sync(force: true, add: true);
             Require(vm.Rows.Any(row => row.Id == "c" && row.Issue == "example/hub#8"), "linked new task uses server ID");
-            await vm.Sync(force: true, complete: "a");
+            await vm.Sync(force: true, complete: vm.Rows.Single(row => row.Id == "a"));
             Require(vm.Rows.Single().Id == "c" && fixture.Writes == 2, "completion reflects remote state");
             vm.Stop();
             Require(vm.Rows.Length == 0 && !vm.Enabled, "turning off hides tasks");

@@ -9,6 +9,19 @@ internal static partial class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        if (args is ["--release-hotkey"])
+        {
+            var app = new App { ResourcesOnly = true, ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown };
+            app.InitializeComponent();
+            HubTheme.Apply(app.Resources, new());
+            try
+            {
+                CheckReleaseHotkey();
+                CheckReleaseEntry();
+            }
+            catch (Exception ex) { Console.Error.WriteLine(ex); Environment.ExitCode = 1; }
+            return;
+        }
         if (args is ["--mute"])
         {
             var app = new App { ResourcesOnly = true };
@@ -45,7 +58,7 @@ internal static partial class Program
             var app = new App { ResourcesOnly = true };
             app.InitializeComponent();
             HubTheme.Apply(app.Resources, new());
-            CheckTodoAddEntry();
+            CheckTodoEntry();
             return;
         }
         if (args is ["--notifications"])
@@ -169,12 +182,13 @@ internal static partial class Program
             CheckThemePreview(app, window);
             CheckGitHubEntry();
             CheckTaskbar(window, board);
-            CheckTodoAddEntry();
+            CheckTodoEntry();
             CheckCardInteraction(window, board);
             CheckCardSizing(window, board);
             CheckSectionEntry();
             CheckCompactCards();
             CheckSettings(window, board);
+            CheckReleaseEntry();
             CheckLoginEntry();
             CheckUpdateEntry();
             CheckNotificationNavigation(window, board);
@@ -652,6 +666,7 @@ internal static partial class Program
         Require(HotkeySpec.TryParse("Win+Alt+F24", out var win) && win.ToString() == "Alt+Win+F24", "recordable Windows modifier");
         Require(!HotkeySpec.TryParse("Fn", out _) && !HotkeySpec.TryParse("F12", out _) && !HotkeySpec.TryParse("A", out _),
             "don't invent an Fn code, reserve F12, and don't swallow ordinary letters");
+        CheckConfirmedRelease();
         var latch = new ReleaseChord();
         Require(!latch.Input(solo, solo.Key, 0, 1, up: false), "does not fire at key press");
         Require(!latch.Input(solo, solo.Key, 0, 1, up: false), "autorepeat does not fire");

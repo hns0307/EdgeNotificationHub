@@ -75,7 +75,14 @@ internal sealed class TodoCache
                 bool Flag(string key) => Field(key) is "True" or "true" or "1";
                 string id = Field("id");
                 if (id.Length == 0) throw new InvalidDataException();
-                if (Flag("is_deleted") || Flag("checked") || Flag("is_completed") || Field("project_id") != target.ProjectId)
+                bool removed = Flag("is_deleted") || Flag("checked") || Flag("is_completed");
+                // Tombstones may contain only an ID and a flag. A missing project on a live
+                // task is not evidence of a move: reject the batch before advancing the cursor.
+                if (!removed && (!item.TryGetProperty("project_id", out var project) ||
+                    project.ValueKind is not (JsonValueKind.String or JsonValueKind.Number) ||
+                    string.IsNullOrWhiteSpace(project.ToString())))
+                    throw new InvalidDataException();
+                if (removed || Field("project_id") != target.ProjectId)
                 {
                     rows.Remove(id);
                     continue;
@@ -131,15 +138,13 @@ internal sealed partial class TodoBoard(
     [ObservableProperty] private string issue = "";
     [ObservableProperty] private TodoRow[] rows = [];
     public string ToggleText => Enabled ? "停止同步" : "开始同步";
-    public string CardSummary => Enabled ? $"{Rows.Length} 项未完成" : "Todoist 未同步";
+    [ObservableProperty] private string cardSummary = "Todoist 未同步";
 
     partial void OnEnabledChanged(bool value)
     {
         OnPropertyChanged(nameof(ToggleText));
-        OnPropertyChanged(nameof(CardSummary));
+        CardSummary = value ? "同步中…" : "Todoist 未同步";
     }
-
-    partial void OnRowsChanged(TodoRow[] value) => OnPropertyChanged(nameof(CardSummary));
 
     private (TodoTarget? Target, string? Token) Configuration(Session current) =>
         testConfig?.Invoke() ?? (TodoTarget.Read(), current.SuppliedToken ?? Environment.GetEnvironmentVariable("HUB_TODOIST_TOKEN"));
@@ -187,7 +192,7 @@ internal sealed partial class TodoBoard(
         Status = "待办同步关闭。已发送的 Todoist 操作不会撤销。";
     }
 
-    internal async Task Sync(bool force = false, string? complete = null, bool add = false)
+    internal async Task Sync(bool force = false, TodoRow? complete = null, bool add = false)
     {
         if (!Enabled || session is not { } current || current.Busy ||
             !force && DateTimeOffset.UtcNow < current.NextRead) return;
@@ -224,8 +229,6 @@ internal sealed partial class TodoBoard(
                 if (!CheckTarget(current, config.Target, config.Token)) return;
                 if (add && number.Length > 0 && cache.Rows.Values.Any(row => row.Issue.Equals(target.Repository + "#" + number, StringComparison.OrdinalIgnoreCase)))
                 { Status = "该 Issue 已关联一条未完成待办，不重复新增。"; return; }
-                if (complete is not null && !cache.Rows.ContainsKey(complete))
-                { Status = "任务已完成、已删除或已移出此项目，未发送修改。"; return; }
 
                 string? draftKey = null;
                 object command;
@@ -257,8 +260,14 @@ internal sealed partial class TodoBoard(
                 }
                 else
                 {
+                    if (!cache.Rows.TryGetValue(complete!.Id, out var latest))
+                    { Status = "任务已完成、已删除或已移出此项目，未发送修改。"; return; }
+                    // A recurring task can advance to its next date under the same ID.
+                    // Only close the version the user saw when clicking the button.
+                    if (latest != complete)
+                    { Status = "任务已更新，未发送完成请求。请核对后再决定是否完成。"; return; }
                     uuid = Guid.NewGuid().ToString();
-                    command = new { type = "item_close", uuid, args = new { id = complete } };
+                    command = new { type = "item_close", uuid, args = new { id = latest.Id } };
                 }
                 attemptedWrite = true;
                 var result = await Post(token, new() { ["commands"] = JsonSerializer.Serialize(new[] { command }) }, ct);
@@ -300,6 +309,7 @@ internal sealed partial class TodoBoard(
             else
             {
                 string stale = cache?.Updated is { } time ? $" · 本地缓存 {time.ToLocalTime():MM-dd HH:mm}" : "";
+                CardSummary = cache?.Updated is null ? "同步不可用" : $"缓存 · {Rows.Length} 项未完成";
                 Status = (wrote ? "已提交，但刷新失败；请刷新后查看。" :
                     attemptedWrite ? "提交结果不确定，请先刷新，勿重复提交。" : "同步暂不可用，请检查网络或项目配置。") + stale;
             }
@@ -326,6 +336,7 @@ internal sealed partial class TodoBoard(
         board.Document.Todo = cache;
         bool saved = board.Save();
         ShowRows(cache);
+        CardSummary = $"{Rows.Length} 项未完成";
         return saved;
     }
 

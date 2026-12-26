@@ -164,6 +164,22 @@ internal static partial class Program
             await center.ReadOneAsync(c);
             Require(center.UnreadCount == 0 && reader.Removes == 1, "mute, bulk read and viewing an already-read toast stay local");
 
+            // The reader can temporarily omit metadata for a toast that is still in Windows.
+            int attempts = reader.RemovalAttempts;
+            reader.Override = () => Task.FromResult<IReadOnlyList<ToastItem>>([a]);
+            await center.TickAsync();
+            Require(center.Rows.Count == 0, "omitted group-read notifications leave the visible list");
+            reader.Override = null;
+            await center.TickAsync();
+            bool stayedRead = center.UnreadCount == 0 && center.Rows.Single().Messages.Single() is { Unread: false };
+            await center.ReadOneAsync(c);
+            Require(stayedRead && reader.RemovalAttempts == attempts && reader.Items.Contains(c),
+                "viewing a group-read notification after a snapshot gap must not request system removal");
+            reader.Items = [c with { AppId = "other" }, c with { Created = c.Created.AddSeconds(1) }];
+            await center.TickAsync();
+            Require(center.UnreadCount == 2 && reader.RemovalAttempts == attempts,
+                "group read markers cannot hide another app or a new occurrence of the same ID");
+
             b = b with { Created = b.Created.AddMinutes(1) };
             var next = b with { Created = b.Created.AddMinutes(1) };
             reader.Items = [a, b];

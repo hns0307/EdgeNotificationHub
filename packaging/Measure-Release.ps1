@@ -22,6 +22,9 @@ foreach($variant in 'baseline','.') {
     $meta=Get-Content -LiteralPath "$($setup.FullName).json" -Raw|ConvertFrom-Json
     if($meta.SHA256 -ne (Get-FileHash $setup.FullName).Hash){throw 'Setup checksum mismatch'}
     if(!$meta.Commit -or ($commit -and $meta.Commit -ne $commit)){throw 'Cannot compare different or unknown source commits'}
+    if($meta.AppSHA256 -isnot [string] -or $meta.AppSHA256 -notmatch '\A[0-9a-fA-F]{64}\z'){
+        throw "Cannot compare different or unknown Hub binaries: missing or invalid Setup AppSHA256 in $folder"
+    }
     if($meta.Dirty){Write-Warning "$variant was built with local changes"}
     $commit=$meta.Commit
     foreach($archive in $zipFile,$package){
@@ -32,7 +35,7 @@ foreach($variant in 'baseline','.') {
             $dll=if($archive.Extension -eq '.zip'){'App/EdgeNotificationHub.dll'}else{'EdgeNotificationHub.dll'}
             $stream=$zip.GetEntry($dll).Open()
             try { $hash=(Get-FileHash -InputStream $stream).Hash } finally { $stream.Dispose() }
-            if(($appHash -and $hash -ne $appHash) -or ($meta.AppSHA256 -and $hash -ne $meta.AppSHA256)){
+            if(($appHash -and $hash -ne $appHash) -or $hash -ne $meta.AppSHA256){
                 throw 'Cannot compare different Hub binaries'
             }
             $appHash=$hash

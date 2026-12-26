@@ -19,7 +19,10 @@ internal static class GitHubMatch
     private static readonly Regex Sender = new(@"^github(?:$|[ .!_])", Options, TimeSpan.FromMilliseconds(40));
     private static readonly Regex MailClient = new(@"Outlook|Thunderbird|WindowsCommunicationsApps|Gmail|邮件",
         Options, TimeSpan.FromMilliseconds(40));
-    private static readonly Regex Browser = new(@"Chrome|Edge|Firefox|Brave|Vivaldi|浏览器",
+    // Match browser tokens in display names and dotted package IDs. "Knowledge"
+    // and "EdgeNotificationHub" also contain Edge but cannot establish a web origin.
+    private static readonly Regex Browser = new(
+        @"(?<![a-z0-9])(?:Chrome|(?:MS|Microsoft)?Edge|Firefox|Brave|Vivaldi)(?![a-z0-9])|浏览器",
         Options, TimeSpan.FromMilliseconds(40));
 
     internal static string? ForToast(string appId, string name, string text)
@@ -52,10 +55,20 @@ internal static class GitHubMatch
     private static bool IsGitHubBrowserText(string text)
     {
         string value = text.Trim();
-        return value.StartsWith("github.com · ", StringComparison.OrdinalIgnoreCase) ||
-            value.EndsWith(" · github.com", StringComparison.OrdinalIgnoreCase) ||
-            (value.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase) &&
-             !value.Any(char.IsWhiteSpace));
+        if (value.StartsWith("github.com · ", StringComparison.OrdinalIgnoreCase) ||
+            value.EndsWith(" · github.com", StringComparison.OrdinalIgnoreCase)) return true;
+
+        // A standalone URL must itself address the thread. A search query
+        // can contain the same reference without being a thread notification.
+        if (text.Length > 8192 || !value.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase) ||
+            value.Any(char.IsWhiteSpace)) return false;
+        try
+        {
+            var match = Explicit.Match(value);
+            return match.Success && match.Index == 0 &&
+                (match.Length == value.Length || value[match.Length] is '/' or '?' or '#');
+        }
+        catch (RegexMatchTimeoutException) { return false; }
     }
 
     internal static string? Identify(string text, bool requireMailHeader = false)
