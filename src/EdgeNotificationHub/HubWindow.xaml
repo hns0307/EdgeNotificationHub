@@ -377,9 +377,9 @@
                                     Padding="{TemplateBinding Padding}">
                                 <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" />
                             </Border>
-                            <Thumb Style="{StaticResource CardGrip}" Tag="Width" Cursor="SizeWE" Width="7" HorizontalAlignment="Right" Margin="0,2,0,12" ToolTip="调整卡片宽度" />
-                            <Thumb Style="{StaticResource CardGrip}" Tag="Height" Cursor="SizeNS" Height="7" VerticalAlignment="Bottom" Margin="2,0,12,0" ToolTip="调整卡片高度" />
-                            <Thumb Style="{StaticResource CardGrip}" Tag="Both" Cursor="SizeNWSE" Width="12" Height="12" HorizontalAlignment="Right" VerticalAlignment="Bottom" ToolTip="调整卡片大小 · 右键卡片可重置" />
+                            <Thumb Style="{StaticResource CardGrip}" Tag="Width" Cursor="SizeWE" Width="7" HorizontalAlignment="Right" Margin="0,2,0,12" ToolTip="调整卡片宽度 · Esc 取消调整" />
+                            <Thumb Style="{StaticResource CardGrip}" Tag="Height" Cursor="SizeNS" Height="7" VerticalAlignment="Bottom" Margin="2,0,12,0" ToolTip="调整卡片高度 · Esc 取消调整" />
+                            <Thumb Style="{StaticResource CardGrip}" Tag="Both" Cursor="SizeNWSE" Width="12" Height="12" HorizontalAlignment="Right" VerticalAlignment="Bottom" ToolTip="调整卡片大小 · 右键卡片可重置 · Esc 取消调整" />
                         </Grid>
                         <ControlTemplate.Triggers>
                             <DataTrigger Binding="{Binding DataContext.CardsLocked, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">

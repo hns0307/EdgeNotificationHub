@@ -546,6 +546,15 @@ public partial class HubWindow : Window
             RecordHotkeyKey(e);
             return;
         }
+        if (e.Key == Key.Escape && cardDrag is { } card)
+        {
+            // CancelDrag can complete synchronously. Ignore that event and any late mouse-up.
+            cardDrag = null;
+            card.Grip.CancelDrag();
+            ApplyCardSize(card.Item);
+            e.Handled = true;
+            return;
+        }
         if (e.Key == Key.Escape && resize is null && CurrentPage != PanelPage.Board)
         {
             GoBack();
