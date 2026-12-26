@@ -21,7 +21,9 @@ internal sealed partial class NotificationCenter : ObservableObject
     private readonly IToastReader? reader;
     private readonly TimeProvider clock;
     private readonly Dictionary<string, NotificationRule> rules;
-    private readonly HashSet<ToastKey> groupRead = [];
+    // Retain only opaque identities for bulk reads until listening stops.
+    private readonly HashSet<string> groupRead = [];
+    private bool IsGroupRead(ToastItem item) => groupRead.Count != 0 && groupRead.Contains(Marker(item));
     // Keep only opaque local markers across a failed read or loss of access.
     // Never persist a notification or enqueue a system action for a later refresh.
     private readonly HashSet<string> dismissed = [];
@@ -132,7 +134,7 @@ internal sealed partial class NotificationCenter : ObservableObject
         // A snapshot can transiently omit a notification. Keep recent markers across
         // such gaps, pruning old ones periodically for long-running sessions.
         if (dismissed.Count >= 4096) dismissed.IntersectWith(items.Select(Marker));
-        if (!Visible(item) || groupRead.Contains(item.Key) || !dismissed.Add(Marker(item)))
+        if (!Visible(item) || IsGroupRead(item) || !dismissed.Add(Marker(item)))
             return Task.CompletedTask;
         RemovalStatus = "";
         Render();
@@ -297,7 +299,6 @@ internal sealed partial class NotificationCenter : ObservableObject
         if (!initial && items.SequenceEqual(next) && CurrentRules.All(p => p.Value.Until is null || p.Value.Until > clock.GetUtcNow()))
             return;
         items = next;
-        groupRead.IntersectWith(items.Select(t => t.Key));
         Render();
     }
 
@@ -352,8 +353,11 @@ internal sealed partial class NotificationCenter : ObservableObject
 
     internal void MarkRead(AppRow row)
     {
+        // A transient gap in a snapshot must not turn an already read item into
+        // a candidate for automatic removal. Prune old markers on bulk actions only.
+        if (groupRead.Count >= 4096) groupRead.IntersectWith(items.Select(Marker));
         foreach (var item in items.Where(t => !IsDuplicate(t) && Key(t.AppId) == row.Key))
-            groupRead.Add(item.Key);
+            groupRead.Add(Marker(item));
         Render();
     }
 
@@ -367,7 +371,7 @@ internal sealed partial class NotificationCenter : ObservableObject
             if (selected is not { } key) return null;
             if (removedDetail?.Key == key) return removedDetail;
             if (items.FirstOrDefault(t => t.Key == key) is not { } item || !Visible(item)) return null;
-            return new(item, !groupRead.Contains(key) && !dismissed.Contains(Marker(item)));
+            return new(item, !IsGroupRead(item) && !dismissed.Contains(Marker(item)));
         }
     }
     public string MessageHeading => CurrentMessage?.Item.Name ?? "消息已移除或不可见";
@@ -413,11 +417,11 @@ internal sealed partial class NotificationCenter : ObservableObject
             string key = Key(group.Key);
             if (rules.ContainsKey(key))
                 continue;
-            int count = group.Count(t => !groupRead.Contains(t.Key));
+            var messages = group.Select(t => new ToastRow(t, !IsGroupRead(t))).ToArray();
+            int count = messages.Count(m => m.Unread);
             unread += count;
             string name = group.First().Name;
             string state = count > 0 ? $"{count} 未读" : "已读";
-            var messages = group.Select(t => new ToastRow(t, !groupRead.Contains(t.Key))).ToArray();
             sources.Add(new(key, name, state, true, count > 0, messages));
             cards.Add(new(key, CardKind.Notifications, $"通知 · {state}", name,
                 group.First().Preview, messages.Take(4).Select(m => new CardLine(m.Label, m.Value)).ToArray(), Demo) { UnreadCount = count });

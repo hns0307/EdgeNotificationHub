@@ -5,6 +5,7 @@ using System.Windows.Automation.Peers;
 using System.Windows.Automation.Provider;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Threading;
 using EdgeNotificationHub;
 
@@ -126,19 +127,44 @@ internal static partial class Program
             Pump();
             Require(!board.Horizontal && WorkHeight() == compact, "auto mode restores density on the other side");
 
-            void Drag(string id, string axis, double dx, double dy)
+            void Drag(string id, string axis, double dx, double dy, bool escape = false)
             {
-                var grip = Find<Thumb>(Item(id), t => t.Tag as string == axis)!;
+                var item = Item(id);
+                var grip = Find<Thumb>(item, t => t.Tag as string == axis)!;
+                double startHeight = item.ActualHeight;
+                // The available width can change when the preview toggles a scrollbar.
+                bool Restored() => item.ActualHeight == startHeight && Math.Abs(item.ActualWidth - item.MaxWidth) < 1 &&
+                    item.ReadLocalValue(FrameworkElement.WidthProperty) == DependencyProperty.UnsetValue;
+                var saved = escape ? JsonSerializer.Serialize(store.Read().VerticalCards) : null;
                 grip.RaiseEvent(new DragStartedEventArgs(0, 0) { RoutedEvent = Thumb.DragStartedEvent });
                 grip.RaiseEvent(new DragDeltaEventArgs(dx, dy) { RoutedEvent = Thumb.DragDeltaEvent });
                 Pump();
+                bool restored = false;
+                if (escape)
+                {
+                    Require(item.ActualHeight != startHeight, "card resize preview must be visible before Escape");
+                    var key = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(item)!, Environment.TickCount, Key.Escape)
+                        { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+                    item.RaiseEvent(key);
+                    Pump();
+                    restored = key.Handled && Restored();
+                    // Deliver stale events after cancellation, including a non-canceled completion.
+                    grip.RaiseEvent(new DragDeltaEventArgs(dx, dy) { RoutedEvent = Thumb.DragDeltaEvent });
+                }
                 grip.RaiseEvent(new DragCompletedEventArgs(dx, dy, false) { RoutedEvent = Thumb.DragCompletedEvent });
                 Pump();
+                if (escape)
+                    Require(restored && Restored() && hub.Width == 320 && saved == JsonSerializer.Serialize(doc.VerticalCards) &&
+                        saved == JsonSerializer.Serialize(store.Read().VerticalCards) && !hub.CardDetails,
+                        $"Escape must restore {axis} immediately and reject late events");
             }
+            Drag("tasks", "Both", -54, 47, escape: true);
             Drag("tasks", "Height", 0, -8);
             Require(WorkHeight() == compact && !doc.VerticalCards.ContainsKey("tasks"), "upward drag must not enlarge a compact card");
             Drag("tasks", "Height", 0, 58);
             Require(Math.Abs(Item("tasks").ActualHeight - 102) < 1, "downward drag gives manual height priority");
+            Drag("tasks", "Height", 0, 36, escape: true);
+            Console.WriteLine("PASS #29 Escape cancels compact corner and manual height previews, ignoring late drag events");
             Drag("github", "Both", 184 - Item("github").ActualWidth, 1);
             Require(doc.VerticalCards["github"].Height == 0, "narrow fallback does not save an unintended height");
             board.LayoutIndex = (int)LayoutMode.Horizontal;

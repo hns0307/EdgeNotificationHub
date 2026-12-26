@@ -26,7 +26,8 @@ internal sealed partial class BoardViewModel : ObservableObject
 
     [ObservableProperty] private int layoutIndex;
     [ObservableProperty] private bool compactCards;
-    [ObservableProperty] private bool cardsLocked;
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(DeleteSectionCommand))]
+    private bool cardsLocked;
     [ObservableProperty] private bool horizontal;
     [ObservableProperty] private bool isBar;
     [ObservableProperty] private string dockStatus = "浮动";
@@ -83,10 +84,15 @@ internal sealed partial class BoardViewModel : ObservableObject
         Save();
     }
 
-    [RelayCommand]
+    // Deletion transfers both saved orders, including slots hidden by mute rules.
+    private bool CanDeleteSection(SectionViewModel? section) =>
+        section is not null && Sections.Contains(section) &&
+        (!CardsLocked || (section.Model.Horizontal.Count == 0 && section.Model.Vertical.Count == 0));
+
+    [RelayCommand(CanExecute = nameof(CanDeleteSection))]
     private void DeleteSection(SectionViewModel? section)
     {
-        if (section is null || !Sections.Contains(section))
+        if (section is null || !CanDeleteSection(section))
             return;
         Document.RemoveSection(section.Model);
         Sections.Remove(section);
@@ -135,9 +141,7 @@ internal sealed partial class BoardViewModel : ObservableObject
             }
             added = true;
         }
-        RefreshSections();
-        if (added)
-            Save();
+        RefreshSourceCards(added);
     }
 
     internal void ReplaceExtensionCards(IEnumerable<HubCard> snapshot)
@@ -154,8 +158,16 @@ internal sealed partial class BoardViewModel : ObservableObject
             Document.Sections[0].Vertical.Add(card.Id);
             added = true;
         }
+        RefreshSourceCards(added);
+    }
+
+    private void RefreshSourceCards(bool added)
+    {
         RefreshSections();
-        if (added) Save();
+        if (!added) return;
+        // A new source can occupy an empty section while Settings is open.
+        if (CardsLocked) DeleteSectionCommand.NotifyCanExecuteChanged();
+        Save();
     }
 
     internal void UpdatePlacement(bool compactFloating)

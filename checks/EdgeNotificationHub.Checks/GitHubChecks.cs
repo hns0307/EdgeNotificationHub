@@ -91,6 +91,12 @@ internal static partial class Program
             GitHubMatch.ForToast("mail", "Outlook", "[team/main] Update (#3)") == "team/main#3",
             "keep forwarded chat links, accept explicit mail and browser references");
 
+        Require(GitHubMatch.ForToast("MSEdge", "Browser", link) == "team/main#8" &&
+            GitHubMatch.ForToast("Microsoft.MicrosoftEdge_8wekyb3d8bbwe!MicrosoftEdge", "Browser", link) == "team/main#8" &&
+            GitHubMatch.ForToast("Google.Chrome", "Chrome", link) == "team/main#8" &&
+            GitHubMatch.ForToast("org.mozilla.firefox", "Firefox", link) == "team/main#8",
+            "keep browser display names and common executable or package IDs");
+
         Require(GitHubMatch.ForToast("browser", "Microsoft Edge", "Slack · Alice: see " + link) is null &&
             GitHubMatch.ForToast("io.github.owner.chat", "Chat", link) is null &&
             GitHubMatch.ForToast("mail", "Outlook", "[team/main] Re: [other/main] same title (#3)") is null &&
@@ -162,15 +168,18 @@ internal static partial class Program
                 new("browser", "Microsoft Edge", 1, clock.Now, "Slack · Alice: see " + link),
                 new("mail", "Outlook", 2, clock.Now, "[team/main] Revert (#3) (#34)"),
                 new("github", "GitHub", 3, clock.Now, link),
-                new("mail", "Outlook", 4, clock.Now, "[team/main] Re: [other/main] one (#3)")
+                new("mail", "Outlook", 4, clock.Now, "[team/main] Re: [other/main] one (#3)"),
+                new("example.knowledge", "Knowledge Base", 5, clock.Now, link),
+                new("EdgeNotificationHub", "Hub", 6, clock.Now, link)
             ];
             await alerts.TickAsync();
             alerts.SetGitHubThreads(inbox.Threads);
-            Require(alerts.Badge == "通知 3" && alerts.Rows.All(r => r.Name != "GitHub"),
-                "dedup only the actual GitHub notification");
+            Require(alerts.Badge == "通知 5" && alerts.Rows.All(r => r.Name != "GitHub") &&
+                alerts.Rows.Any(r => r.Name == "Knowledge Base") && alerts.Rows.Any(r => r.Name == "Hub"),
+                "a browser name embedded in another app name or ID must not hide a forwarded GitHub link");
             alerts.SetGitHubThreads([]);
             gh.Preview();
-            Require(gh.Demo && gh.Groups.Length == 2 && alerts.Badge == "通知 4", "demo stays separate");
+            Require(gh.Demo && gh.Groups.Length == 2 && alerts.Badge == "通知 6", "demo stays separate");
             gh.Stop();
             await VerifyGitHubSessions(board, win, clock, path);
         }
