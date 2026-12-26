@@ -852,6 +852,40 @@
                         <Button DockPanel.Dock="Right" Content="GitHub" Click="GitHubClick" Padding="5,3" FontSize="12" Margin="4,0,5,0" />
                         <TextBlock Text="{Binding Heading}" FontWeight="SemiBold" FontSize="15" VerticalAlignment="Center" />
                     </DockPanel>
+                    <StackPanel DockPanel.Dock="Top" Visibility="{Binding InList, Converter={StaticResource VisibleIf}}">
+                        <DockPanel Margin="0,0,0,5">
+                            <Button x:Name="ClearToastFilter" DockPanel.Dock="Right" Click="ClearToastFilterClick"
+                                    Content="清除" Margin="4,0,0,0" Padding="5,2" FontSize="12"
+                                    Visibility="{Binding Filtering, Converter={StaticResource VisibleIf}}" />
+                            <ComboBox x:Name="ToastScope" DockPanel.Dock="Right" Width="88" Margin="5,0,0,0"
+                                      AutomationProperties.Name="通知范围" SelectedIndex="{Binding FilterMode, Mode=TwoWay}">
+                                <ComboBoxItem Content="全部" />
+                                <ComboBoxItem Content="未读" />
+                                <ComboBoxItem Content="已隐藏" />
+                            </ComboBox>
+                            <Grid>
+                                <TextBox x:Name="ToastQuery" MaxLength="100" IsUndoEnabled="False" Padding="6,2"
+                                         Text="{Binding FilterText, UpdateSourceTrigger=PropertyChanged}"
+                                         TextChanged="ToastQueryChanged" AutomationProperties.Name="筛选应用或消息"
+                                         ToolTip="应用或消息关键词 · Ctrl+F" />
+                                <TextBlock Text="应用或消息" IsHitTestVisible="False" Foreground="{DynamicResource Muted}"
+                                           Margin="8,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding FilterText}" Value="">
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </Grid>
+                        </DockPanel>
+                        <TextBlock x:Name="ToastFilterSummary" Text="{Binding FilterSummary}" Style="{StaticResource StatusText}"
+                                   Visibility="{Binding Filtering, Converter={StaticResource VisibleIf}}" />
+                    </StackPanel>
                     <TextBlock DockPanel.Dock="Top" Text="{Binding RemovalStatus}" TextWrapping="Wrap" Style="{StaticResource StatusText}" />
                     <Grid>
                     <ScrollViewer Visibility="{Binding InMessage, Converter={StaticResource VisibleIf}}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -883,7 +917,7 @@
                             </TextBlock>
                             <TextBlock Text="查看单条未读消息或标为已读时，将同时移除该条系统通知。" TextWrapping="Wrap"
                                        Visibility="{Binding RemoveOnRead, Converter={StaticResource VisibleIf}}" Style="{StaticResource StatusText}" />
-                            <ItemsControl ItemsSource="{Binding Rows}">
+                            <ItemsControl x:Name="FilteredSources" ItemsSource="{Binding ListedRows}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
                                         <Border Tag="{Binding}" Style="{StaticResource Pane}">
@@ -912,7 +946,7 @@
                                                         </DataTemplate>
                                                     </ItemsControl.ItemTemplate>
                                                 </ItemsControl>
-                                                <WrapPanel Visibility="{Binding Visible, Converter={StaticResource VisibleIf}}">
+                                                <WrapPanel Visibility="{Binding ShowSourceActions, Converter={StaticResource VisibleIf}}">
                                                     <Button Content="{x:Static local:NotificationCenter.ReadAllLabel}" Tag="read" Click="ChangeSource" IsEnabled="{Binding HasUnread}" Style="{StaticResource QuietButton}" FontSize="12" Margin="0,8,5,0" />
                                                     <Button Content="{Binding DataContext.Notifications.QuickMute.ActionLabel, RelativeSource={RelativeSource AncestorType=Window}}" Tag="mute" Foreground="{DynamicResource Muted}" Click="ChangeSource" Style="{StaticResource QuietButton}" FontSize="12" Margin="0,8,5,0" />
                                                     <Button Content="{x:Static local:NotificationCenter.DisableLabel}" Tag="disable" Foreground="{DynamicResource Warning}" Click="ChangeSource" Style="{StaticResource QuietButton}" FontSize="12" Margin="0,8,0,0" />
