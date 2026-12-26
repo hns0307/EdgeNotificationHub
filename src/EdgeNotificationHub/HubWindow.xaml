@@ -901,7 +901,7 @@
                                                 </ItemsControl>
                                                 <WrapPanel Visibility="{Binding Visible, Converter={StaticResource VisibleIf}}">
                                                     <Button Content="{x:Static local:NotificationCenter.ReadAllLabel}" Tag="read" Click="ChangeSource" IsEnabled="{Binding HasUnread}" Style="{StaticResource QuietButton}" FontSize="12" Margin="0,8,5,0" />
-                                                    <Button Content="{x:Static local:NotificationCenter.MuteLabel}" Tag="mute" Foreground="{DynamicResource Muted}" Click="ChangeSource" Style="{StaticResource QuietButton}" FontSize="12" Margin="0,8,5,0" />
+                                                    <Button Content="{Binding DataContext.Notifications.QuickMute.ActionLabel, RelativeSource={RelativeSource AncestorType=Window}}" Tag="mute" Foreground="{DynamicResource Muted}" Click="ChangeSource" Style="{StaticResource QuietButton}" FontSize="12" Margin="0,8,5,0" />
                                                     <Button Content="{x:Static local:NotificationCenter.DisableLabel}" Tag="disable" Foreground="{DynamicResource Warning}" Click="ChangeSource" Style="{StaticResource QuietButton}" FontSize="12" Margin="0,8,0,0" />
                                                 </WrapPanel>
                                                 <Button Content="恢复显示" HorizontalAlignment="Left" Tag="restore" Click="ChangeSource" Margin="0,6,0,0">
@@ -1499,6 +1499,14 @@
                         </GroupBox>
                         <GroupBox Header="通知与集成" Tag="{StaticResource BellIcon}">
                             <StackPanel>
+                                <WrapPanel Margin="0,6,0,2">
+                                    <TextBlock Text="Hub 内快捷静音" Margin="0,0,8,0" VerticalAlignment="Center" />
+                                    <ComboBox x:Name="QuickMutePicker" Width="110" AutomationProperties.Name="Hub 内快捷静音时长"
+                                              ItemsSource="{Binding Notifications.MutePresets}" DisplayMemberPath="Display"
+                                              SelectedItem="{Binding Notifications.QuickMute, Mode=TwoWay}" />
+                                </WrapPanel>
+                                <TextBlock Text="只用于新静音，不改变已有截止时间或 Windows 设置。" TextWrapping="Wrap"
+                                           Style="{StaticResource StatusText}" />
                                 <Expander x:Name="NotificationOptions" Header="Windows 通知" DataContext="{Binding Notifications}" Foreground="{DynamicResource Ink}" Margin="0,4,0,6">
                                     <StackPanel Margin="0,6,0,0">
                                         <TextBlock Text="{Binding Explanation}" Style="{StaticResource StatusText}" TextWrapping="Wrap" />
