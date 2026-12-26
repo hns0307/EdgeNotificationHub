@@ -408,12 +408,20 @@ internal sealed partial class NotificationCenter : ObservableObject
 
     internal void MarkRead(AppRow row)
     {
+        // A card menu can stay open across refreshes. Intersect the captured
+        // messages with the currently visible source, including the full payload:
+        // a replacement can reuse the ID and timestamp but change its text.
+        if (!row.Visible || !row.ShowSourceActions ||
+            Rows.FirstOrDefault(r => r.Visible && r.Key == row.Key) is not { } current) return;
+        var captured = row.Messages.Where(m => m.Unread).Select(m => m.Item).ToHashSet();
         // A transient gap in a snapshot must not turn an already read item into
         // a candidate for automatic removal. Prune old markers on bulk actions only.
         if (groupRead.Count >= 4096) groupRead.IntersectWith(items.Select(Marker));
-        foreach (var item in items.Where(t => !IsDuplicate(t) && Key(t.AppId) == row.Key))
-            groupRead.Add(Marker(item));
-        Render();
+        bool changed = false;
+        foreach (var message in current.Messages)
+            if (message.Unread && captured.Contains(message.Item))
+                changed |= groupRead.Add(Marker(message.Item));
+        if (changed) Render();
     }
 
     private ToastKey? selected;
