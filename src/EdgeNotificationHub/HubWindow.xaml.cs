@@ -950,7 +950,8 @@ public partial class HubWindow : Window
         if (card.Kind == CardKind.Notifications && board.Notifications.Rows.FirstOrDefault(row => row.Key == card.Id) is { } sourceRow)
         {
             if (sourceRow.HasUnread) actions.Add((NotificationCenter.ReadAllLabel, () => board.Notifications.MarkRead(sourceRow)));
-            actions.Add((NotificationCenter.MuteLabel, () => board.Notifications.SetRule(sourceRow, TimeSpan.FromHours(1))));
+            var mute = board.Notifications.QuickMute;
+            actions.Add((mute.ActionLabel, () => board.Notifications.SetRule(sourceRow, mute.Duration)));
             actions.Add((NotificationCenter.DisableLabel, () => board.Notifications.SetRule(sourceRow, null)));
         }
         if (!board.CardsLocked) actions.Add(("恢复卡片默认尺寸", () => ResetCard(item, card)));
@@ -1360,7 +1361,7 @@ public partial class HubWindow : Window
         switch (button.Tag)
         {
             case "read": board.Notifications.MarkRead(row); break;
-            case "mute": board.Notifications.SetRule(row, TimeSpan.FromHours(1)); break;
+            case "mute": board.Notifications.SetRule(row, board.Notifications.QuickMute.Duration); break;
             case "disable": board.Notifications.SetRule(row, null); break;
             case "restore": board.Notifications.Restore(row); break;
         }

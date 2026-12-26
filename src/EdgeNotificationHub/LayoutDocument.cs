@@ -65,6 +65,7 @@ internal sealed class LayoutDocument
     public WindowLook WindowLook { get; set; } = new();
     public UpdatePreferences Updates { get; set; } = new();
     public TodoCache Todo { get; set; } = new();
+    public int QuickMuteMinutes { get; set; } = 60;
     public bool NotificationGuideDismissed { get; set; }
     public bool? ResumeNotifications { get; set; }
     // Null is off until the user has confirmed the consequences at least once.

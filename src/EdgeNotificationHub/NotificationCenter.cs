@@ -5,6 +5,12 @@ using CommunityToolkit.Mvvm.ComponentModel;
 namespace EdgeNotificationHub;
 
 internal sealed record NotificationRule(string Name, DateTimeOffset? Until);
+internal sealed record MutePreset(int Minutes, string Display)
+{
+    public string ActionLabel => $"Hub 内静音 {Display}";
+    public TimeSpan Duration => TimeSpan.FromMinutes(Minutes);
+}
+
 internal sealed record AppRow(string Key, string Name, string Status, bool Visible, bool HasUnread,
     IReadOnlyList<ToastRow> Messages);
 internal readonly record struct ToastKey(string App, uint Id, DateTimeOffset Created);
@@ -50,7 +56,22 @@ internal sealed partial class NotificationCenter : ObservableObject
         rules.Where(pair => pair.Key.StartsWith(Prefix, StringComparison.Ordinal));
 
     public const string ReadAllLabel = "本应用全部已读（仅 Hub）";
-    public const string MuteLabel = "Hub 内静音 1 小时";
+    private static readonly MutePreset DefaultMute = new(60, "1 小时");
+    public IReadOnlyList<MutePreset> MutePresets { get; } =
+        [new(15, "15 分钟"), new(30, "30 分钟"), DefaultMute, new(240, "4 小时")];
+
+    public MutePreset QuickMute
+    {
+        get => MutePresets.FirstOrDefault(p => p.Minutes == board.Document.QuickMuteMinutes) ?? DefaultMute;
+        set
+        {
+            if (value is null || !MutePresets.Contains(value) || QuickMute == value) return;
+            board.Document.QuickMuteMinutes = value.Minutes;
+            OnPropertyChanged();
+            board.Save();
+        }
+    }
+
     public const string DisableLabel = "Hub 内持续关闭";
 
     public bool ShowGuide => !board.Document.NotificationGuideDismissed;
