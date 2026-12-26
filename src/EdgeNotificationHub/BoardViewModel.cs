@@ -70,7 +70,11 @@ internal sealed partial class BoardViewModel : ObservableObject
         hotkeyText = document.Hotkey.ToString();
         hotkeyOnRelease = document.HotkeyTrigger == HotkeyTrigger.Release;
         Sections = new(document.Sections.Select(section => new SectionViewModel(section, this)));
-        Sections.CollectionChanged += (_, _) => previousExpansion = null;
+        Sections.CollectionChanged += (_, _) =>
+        {
+            previousExpansion = null;
+            RefreshSectionMoves();
+        };
         Notifications = new NotificationCenter(this, reader, clock);
         GitHub = new GitHubViewModel(new GitHubSource(), Notifications, clock ?? TimeProvider.System);
         RefreshSections();
@@ -114,6 +118,26 @@ internal sealed partial class BoardViewModel : ObservableObject
         Document.Sections.Add(section);
         Sections.Add(new SectionViewModel(section, this));
         Save();
+    }
+
+    private void RefreshSectionMoves()
+    {
+        foreach (var section in Sections) section.RefreshMoveOptions();
+    }
+
+    internal bool MoveSection(SectionViewModel section, int delta)
+    {
+        if (CardsLocked || delta is not (-1 or 1)) return false;
+        int from = Sections.IndexOf(section), to = from + delta;
+        if (from < 0 || to < 0 || to >= Sections.Count ||
+            Document.Sections.Count != Sections.Count || Document.Sections[from] != section.Model) return false;
+
+        // The same section owns both orders, including slots for currently hidden cards.
+        Document.Sections.RemoveAt(from);
+        Document.Sections.Insert(to, section.Model);
+        Sections.Move(from, to);
+        Save();
+        return true;
     }
 
     // Deletion transfers both saved orders, including slots hidden by mute rules.
@@ -242,6 +266,7 @@ internal sealed partial class BoardViewModel : ObservableObject
     partial void OnCardsLockedChanged(bool value)
     {
         Document.CardsLocked = value;
+        RefreshSectionMoves();
         Save();
     }
 
@@ -322,6 +347,14 @@ internal sealed partial class SectionViewModel(SectionLayout model, BoardViewMod
     public bool HasMeters => Cards.Any(card => card.Kind is CardKind.Usage or CardKind.System);
     [ObservableProperty] private int unreadCount;
     public bool IsExpanded => Model.IsExpanded;
+    public bool CanMoveUp => !Board.CardsLocked && Board.Sections.FirstOrDefault() != this;
+    public bool CanMoveDown => !Board.CardsLocked && Board.Sections.LastOrDefault() != this;
+
+    internal void RefreshMoveOptions()
+    {
+        OnPropertyChanged(nameof(CanMoveUp));
+        OnPropertyChanged(nameof(CanMoveDown));
+    }
 
     [RelayCommand]
     private void ToggleExpanded() => Board.ToggleSection(this);

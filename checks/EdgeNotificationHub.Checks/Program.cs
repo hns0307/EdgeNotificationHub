@@ -187,6 +187,7 @@ internal static partial class Program
             CheckCardInteraction(window, board);
             CheckCardSizing(window, board);
             CheckSectionEntry();
+            CheckSectionOrder();
             CheckCompactCards();
             CheckExtensionVisibility();
             CheckSettings(window, board);

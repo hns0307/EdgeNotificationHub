@@ -21,7 +21,7 @@ public partial class HubWindow
         ("快捷键录入与触发", "热键 按下 松开 快捷键录制 hotkey shortcut", HotkeyInput),
         ("竖排卡片紧凑显示", "布局 密度 紧凑模式 单行 compact", CompactCardsToggle),
         ("锁定卡片位置和尺寸", "布局锁定 锁定布局 拖动 缩放 lock", LockCardsToggle),
-        ("新增与管理分区", "卡片 删除 改名 重命名 section", AddSectionEntry),
+        ("新增与管理分区", "卡片 删除 改名 重命名 分区排序 上移 下移 section", AddSectionEntry),
         ("Windows 通知", "通知权限 系统通知 监听 已读移除 诊断 测试 notification", NotificationOptions),
         ("通知与静音规则", "消息 关闭 静音 恢复 mute", MuteEntry),
         ("GitHub 通知", "仓库 未读 收件箱 issue pull request", GitHubEntry),
