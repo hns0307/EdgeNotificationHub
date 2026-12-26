@@ -185,6 +185,7 @@ internal static partial class Program
             CheckTaskbar(window, board);
             CheckTodoEntry();
             CheckCardInteraction(window, board);
+            CheckProcessRows();
             CheckCardSizing(window, board);
             CheckSectionEntry();
             CheckCompactCards();
