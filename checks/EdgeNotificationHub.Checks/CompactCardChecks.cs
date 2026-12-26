@@ -27,7 +27,10 @@ internal static partial class Program
         doc.Updates.Automatic = false;
         doc.Placement.Edge = DockEdge.Right;
         doc.HorizontalCards["tasks"] = new(180, 119);
-        var board = new BoardViewModel(doc, store, DemoCards.All, reader, clock);
+        var todoSource = new DelayedTodo { Code = System.Net.HttpStatusCode.ServiceUnavailable };
+        using var client = new System.Net.Http.HttpClient(todoSource);
+        var board = new BoardViewModel(doc, store, DemoCards.All, reader, clock, createTodo: b =>
+            new TodoBoard(b, client, () => (new TodoTarget("p", "example/hub"), "synthetic")));
         board.UpdatePlacement(false);
         var alerts = board.Notifications;
         alerts.ResumeAsync().GetAwaiter().GetResult();
@@ -90,6 +93,27 @@ internal static partial class Program
                     position.X + caption.ActualWidth < item.ActualWidth && position.Y + caption.ActualHeight < item.ActualHeight - 6 &&
                     Find<Thumb>(item, t => t.Tag as string == "Both") is { IsVisible: true }, "single row, summary and resize grip " + card.Title);
             }
+            string TaskCaption()
+            {
+                Pump();
+                return Find<TextBlock>(Item("tasks"), t => t.IsVisible && t.Name == "Caption")!.Text;
+            }
+            Require(TaskCaption() == "Todoist 未同步", "task summary before opt-in");
+            board.Todo.Toggle().GetAwaiter().GetResult();
+            Require(TaskCaption() == "同步不可用", "a failed initial sync must not report zero open tasks");
+            todoSource.Code = System.Net.HttpStatusCode.OK;
+            board.Todo.Sync(force: true).GetAwaiter().GetResult();
+            Require(TaskCaption() == "1 项未完成", "card displays the fresh count");
+            todoSource.Code = System.Net.HttpStatusCode.ServiceUnavailable;
+            board.Todo.Sync(force: true).GetAwaiter().GetResult();
+            Require(TaskCaption() == "缓存 · 1 项未完成" && WorkHeight() == compact && scroll.ScrollableWidth < 1,
+                "an offline compact task card identifies its cached count");
+            todoSource.Code = System.Net.HttpStatusCode.OK;
+            board.Todo.Sync(force: true).GetAwaiter().GetResult();
+            Require(TaskCaption() == "1 项未完成", "a successful refresh clears the stale label even when the count is unchanged");
+            board.Todo.Stop();
+            Require(TaskCaption() == "Todoist 未同步" && todoSource.Writes == 0, "stopping hides the count without a write");
+            Console.WriteLine("PASS #57 320 DIP WPF task summary before opt-in, offline, cached, recovered and stopped");
             var mail = Item(work.Cards.Single(c => c.Title == longName).Id);
             Require(Find<TextBlock>(mail, t => t.Text == "2") is { IsVisible: true, ActualWidth: > 0 } &&
                 Find<Grid>(mail, g => g.ToolTip is ToolTip) != null, "long source retains unread count and hover detail");
