@@ -862,8 +862,38 @@ public partial class HubWindow : Window
         binding?.UpdateTarget();
     }
 
+    private void MoveSectionClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: SectionViewModel section } button)
+            MoveSectionRow(section, button.Name == "MoveSectionUp" ? -1 : 1, button.Name);
+    }
+
+    private void MoveSectionRow(SectionViewModel section, int delta, string focusName)
+    {
+        if (!board.MoveSection(section, delta)) return;
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (!board.SettingsOpen || closing || !SettingsScroll.IsVisible) return;
+            var control = FindInVisualTree<Control>(SettingsScroll, c => c.DataContext == section &&
+                c.Name == focusName && c.IsEnabled) ??
+                FindInVisualTree<TextBox>(SettingsScroll, t => t.DataContext == section && t.Name == "SectionNameEditor");
+            control?.Focus();
+            control?.BringIntoView();
+        }, DispatcherPriority.Loaded);
+    }
+
     private void SectionNameKeyDown(object sender, KeyEventArgs e)
     {
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (Keyboard.Modifiers == ModifierKeys.Alt && key is Key.Up or Key.Down &&
+            sender is TextBox { DataContext: SectionViewModel section } editor)
+        {
+            e.Handled = true;
+            if (board.CardsLocked) return;
+            CommitSectionName(editor);
+            MoveSectionRow(section, key == Key.Up ? -1 : 1, editor.Name);
+            return;
+        }
         if (e.Key != Key.Enter)
             return;
         CommitSectionName((TextBox)sender);

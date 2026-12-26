@@ -1522,7 +1522,7 @@
                                 <TextBlock Text="标题和摘要排成一行。手动设置的高度和资源仪表保持原样。" Style="{StaticResource StatusText}"
                                            TextWrapping="Wrap" Margin="0,3,0,8" />
                                 <CheckBox x:Name="LockCardsToggle" Content="锁定卡片位置和尺寸" IsChecked="{Binding CardsLocked}" Margin="0,0,0,3" />
-                                <TextBlock Text="锁定时只能删除空分区，隐藏的卡片仍占位。解锁后可拖动卡片跨区排序，拖右边、底边或右下角调整大小，右键可恢复默认尺寸。" TextWrapping="Wrap" Style="{StaticResource StatusText}" Margin="0,0,0,6" />
+                                <TextBlock Text="用上下箭头调整分区顺序。锁定时不能排序，只能删除空分区，隐藏的卡片仍占位。解锁后可拖动卡片跨区排序，拖右边、底边或右下角调整大小，右键可恢复默认尺寸。" TextWrapping="Wrap" Style="{StaticResource StatusText}" Margin="0,0,0,6" />
                                 <ItemsControl ItemsSource="{Binding Sections}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
@@ -1531,9 +1531,15 @@
                                                         Command="{Binding Board.DeleteSectionCommand}" CommandParameter="{Binding}"
                                                         AutomationProperties.Name="{Binding Name, StringFormat=删除 {0}}"
                                                         ToolTip="删除分区并把卡片移到相邻分区" />
-                                                <TextBox Text="{Binding Name, UpdateSourceTrigger=LostFocus}" MaxLength="40" FontWeight="SemiBold"
-                                                         AutomationProperties.Name="分区名称" ToolTip="修改分区名称，按 Enter 保存"
-                                                         KeyDown="SectionNameKeyDown" Margin="0,0,8,0" />
+                                                <Button DockPanel.Dock="Right" x:Name="MoveSectionDown" Content="↓" Style="{StaticResource QuietButton}"
+                                                        Padding="4,2" Width="28" MinWidth="0" Margin="2,0" IsEnabled="{Binding CanMoveDown}"
+                                                        Click="MoveSectionClick" ToolTip="下移分区 (Alt+↓)" AutomationProperties.Name="{Binding Name, StringFormat=下移 {0}}" />
+                                                <Button DockPanel.Dock="Right" x:Name="MoveSectionUp" Content="↑" Style="{StaticResource QuietButton}"
+                                                        Padding="4,2" Width="28" MinWidth="0" Margin="2,0" IsEnabled="{Binding CanMoveUp}"
+                                                        Click="MoveSectionClick" ToolTip="上移分区 (Alt+↑)" AutomationProperties.Name="{Binding Name, StringFormat=上移 {0}}" />
+                                                <TextBox x:Name="SectionNameEditor" Text="{Binding Name, UpdateSourceTrigger=LostFocus}" MaxLength="40" FontWeight="SemiBold"
+                                                         AutomationProperties.Name="分区名称" ToolTip="Enter 保存名称，Alt+↑/↓ 移动分区"
+                                                         PreviewKeyDown="SectionNameKeyDown" Margin="0,0,8,0" />
                                             </DockPanel>
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
