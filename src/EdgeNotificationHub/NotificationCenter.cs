@@ -460,7 +460,7 @@ internal sealed partial class NotificationCenter : ObservableObject
         if (InMessage) RefreshMessage();
         if (Demo || Enabled)
             Status = items.Length == 0 ? "已连接 · 暂无通知"
-                : merged == items.Length ? "相关消息已合并至 GitHub 卡片"
+                : merged == items.Length ? "相关消息已合并，点「GitHub」查看"
                 : cards.Count == 0 ? "暂无活动通知" : $"{cards.Count} 个应用 · {unread} 条未读";
         if (merged > 0 && merged < items.Length) Status += $" · 已合并 {merged} 条 GitHub 通知";
         string label = Demo ? "通知演示" : "通知";
