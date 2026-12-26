@@ -15,7 +15,8 @@ public partial class HubWindow : Window
     private readonly Func<bool?, Task<LoginState>> updateLogin;
     private readonly DispatcherTimer pointerTimer;
     private readonly DispatcherTimer themeTimer = new() { Interval = TimeSpan.FromSeconds(2) };
-    private bool themeDialogOpen;
+    private ThemeDialog? activeThemeDialog;
+    private bool themeDialogOpen => activeThemeDialog is not null;
     private bool extensionPromptOpen;
     private bool displayDialogOpen;
     private int? opacityPreview;
@@ -109,7 +110,8 @@ public partial class HubWindow : Window
         pointerTimer.Tick += PointerTick;
         themeTimer.Tick += (_, _) =>
         {
-            if (!themeDialogOpen) HubTheme.Apply(Application.Current.Resources, board.Document.Theme ?? new());
+            if (activeThemeDialog is { } preview) preview.RefreshPreview(HubTheme.ReadSystemLight(), SystemParameters.HighContrast);
+            else HubTheme.Apply(Application.Current.Resources, board.Document.Theme ?? new());
         };
         notificationTimer.Tick += async (_, _) =>
         {
@@ -644,10 +646,9 @@ public partial class HubWindow : Window
     {
         FinishSlideForInteraction();
         var original = board.Document.Theme ?? new();
-        themeDialogOpen = true;
         try
         {
-            var dialog = new ThemeDialog(original) { Owner = this };
+            var dialog = activeThemeDialog = new ThemeDialog(original) { Owner = this };
             if (dialog.ShowDialog() == true)
             {
                 board.Document.Theme = dialog.Selection;
@@ -656,7 +657,7 @@ public partial class HubWindow : Window
         }
         finally
         {
-            themeDialogOpen = false;
+            activeThemeDialog = null;
             pointerLeftAt = null;
             HubTheme.Apply(Application.Current.Resources, board.Document.Theme ?? new());
         }
