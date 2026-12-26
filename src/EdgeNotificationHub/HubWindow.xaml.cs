@@ -580,6 +580,13 @@ public partial class HubWindow : Window
 
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
+        if (board.Taskbar.Open && !recordingHotkey && e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            WindowSearch.Focus();
+            WindowSearch.SelectAll();
+            e.Handled = true;
+            return;
+        }
         if (recordingHotkey && HotkeyInput.IsKeyboardFocused)
         {
             RecordHotkeyKey(e);
@@ -1154,6 +1161,7 @@ public partial class HubWindow : Window
     private void GoBack()
     {
         if (SettingsFinder.IsVisible) { EndSettingsFind(); return; }
+        if (board.Taskbar.Open && board.Taskbar.Query.Length > 0) { ResetWindowSearch(); return; }
         if (board.Taskbar.Open && board.Taskbar.Selected is not null) { board.Taskbar.Selected = null; return; }
         if (board.Notifications.Open && board.Notifications.Selected is { } key)
         {
@@ -1348,6 +1356,26 @@ public partial class HubWindow : Window
 
     private void SystemSizeChanged(object sender, SizeChangedEventArgs e) =>
         SystemDetails.Visibility = e.NewSize.Height >= 166 ? Visibility.Visible : Visibility.Collapsed;
+
+    private void ClearWindowSearch(object sender, RoutedEventArgs e) => ResetWindowSearch();
+
+    private void ResetWindowSearch()
+    {
+        board.Taskbar.Query = "";
+        WindowSearch.Focus();
+    }
+
+    private void WindowSearchChanged(object sender, TextChangedEventArgs e) => WindowScroll?.ScrollToTop();
+
+    private void WindowSearchKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key is not (Key.Enter or Key.Down) || !board.Taskbar.Searching) return;
+        e.Handled = true;
+        var rows = board.Taskbar.Matches;
+        if (rows.Length == 0) return;
+        if (e.Key == Key.Enter && rows.Length == 1) board.Taskbar.SwitchTo(rows[0]);
+        else FindInVisualTree<Button>(WindowMatches, b => b.DataContext == rows[0])?.Focus();
+    }
 
     private void TaskbarClick(object sender, RoutedEventArgs e) => TogglePage(PanelPage.Taskbar, sender);
 

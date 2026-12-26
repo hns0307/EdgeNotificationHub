@@ -183,6 +183,7 @@ internal static partial class Program
             CheckGitHubEntry();
             CheckCardMoveMenu();
             CheckTaskbar(window, board);
+            CheckWindowSearch();
             CheckTodoEntry();
             CheckCardInteraction(window, board);
             CheckCardSizing(window, board);
@@ -320,8 +321,9 @@ internal static partial class Program
         Require(grouped.Length == 2 && grouped[0].Windows.Length == 2 && grouped[0].Windows[0].Active,
             "group same application, current app and window first");
         var model = new TaskbarViewModel { Open = true };
-        model.Choose(grouped[0]);
-        Require(model.Selected == grouped[0], "multi-window application opens its window choices");
+        model.ApplySnapshot(fixture);
+        model.Choose(model.Apps[0]);
+        Require(model.Selected == model.Apps[0], "multi-window application opens its window choices");
         model.Open = false;
         Require(model.Selected is null && model.Apps.Length == 0, "closing window list discards visible window data");
         Require(!DesktopWindows.TryActivate(fixture[0]), "invalid window cannot be activated");
