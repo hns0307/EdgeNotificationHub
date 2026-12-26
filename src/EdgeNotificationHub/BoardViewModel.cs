@@ -17,6 +17,7 @@ internal sealed partial class BoardViewModel : ObservableObject
     public UpdateViewModel Updates { get; }
     public SystemMonitorViewModel Monitor { get; } = new();
     public TaskbarViewModel Taskbar { get; } = new();
+    public IReadOnlyList<BuiltInCardChoice> BuiltInChoices { get; }
     public ExtensionBoard Extensions { get; }
     public TodoBoard Todo { get; }
     public UsageViewModel Usage { get; } = new(new CodexUsageSource(), TimeProvider.System);
@@ -62,6 +63,8 @@ internal sealed partial class BoardViewModel : ObservableObject
         this.cards["quota"] = new("quota", CardKind.Usage, "额度", "Codex 额度", "", []);
         this.cards["github"] = new("github", CardKind.GitHub, "协作", "GitHub", "", []);
         Document = document;
+        BuiltInChoices = this.cards.Values.Where(card => LayoutDocument.IsBuiltInCard(card.Id))
+            .Select(card => new BuiltInCardChoice(this, card.Id, card.Title)).ToArray();
         Updates = new(document.Updates, clock ?? TimeProvider.System, () => Save());
         layoutIndex = (int)document.Mode;
         compactCards = document.CompactCards;
@@ -200,6 +203,15 @@ internal sealed partial class BoardViewModel : ObservableObject
         }
         Extensions.UpdateChoices(choices);
         RefreshSourceCards(added);
+    }
+
+    internal void SetBuiltInVisible(string id, bool visible)
+    {
+        if (!LayoutDocument.IsBuiltInCard(id)) return;
+        var hidden = Document.HiddenBuiltInCards;
+        if (!(visible ? hidden.Remove(id) : hidden.Add(id))) return;
+        RefreshSections();
+        Save();
     }
 
     internal void SetExtensionVisible(HubCard card, bool visible)
@@ -350,7 +362,7 @@ internal sealed partial class SectionViewModel(SectionLayout model, BoardViewMod
         int index = 0;
         foreach (string id in Model.Order(horizontal))
         {
-            if (!available.TryGetValue(id, out var card) ||
+            if (!available.TryGetValue(id, out var card) || Board.Document.HiddenBuiltInCards.Contains(id) ||
                 (card.Kind == CardKind.Extension && Board.Document.HiddenExtensionCards.Contains(id)))
                 continue;
             if (index == Cards.Count)
@@ -363,5 +375,21 @@ internal sealed partial class SectionViewModel(SectionLayout model, BoardViewMod
             Cards.RemoveAt(Cards.Count - 1);
         UnreadCount = Cards.Sum(card => card.Kind == CardKind.GitHub ? Board.GitHubUnreadCount : card.UnreadCount);
         if (HasMeters != hadMeters) OnPropertyChanged(nameof(HasMeters));
+    }
+}
+
+internal sealed class BuiltInCardChoice(BoardViewModel board, string id, string title) : ObservableObject
+{
+    internal string Id => id;
+    public string Title => title;
+    public bool ShowOnBoard
+    {
+        get => !board.Document.HiddenBuiltInCards.Contains(id);
+        set
+        {
+            if (value == ShowOnBoard) return;
+            board.SetBuiltInVisible(id, value);
+            OnPropertyChanged();
+        }
     }
 }

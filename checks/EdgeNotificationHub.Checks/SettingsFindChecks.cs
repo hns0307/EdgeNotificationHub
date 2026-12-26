@@ -93,6 +93,10 @@ internal static partial class Program
                 Search("GiThUb   通知");
                 Click(Result("GitHub 通知"));
                 At("GitHubEntry");
+                Search("内置卡片");
+                Click(Result("首页内置卡片"));
+                Require(Control<Expander>("BuiltInOptions").IsExpanded, "built-in choices open on jump");
+                At("BuiltInOptions");
                 Search("紧凑");
                 Require(query.IsKeyboardFocused, "find field has keyboard focus");
                 Press(Key.Enter);

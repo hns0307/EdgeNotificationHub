@@ -19,6 +19,7 @@ public partial class HubWindow
         ("贴边与窗口尺寸", "位置 大小 恢复默认 重置窗口 解除贴边 dock size", SizeEntry),
         ("卡片排列", "横排 竖排 自动 布局 layout", LayoutEntry),
         ("快捷键录入与触发", "热键 按下 松开 快捷键录制 hotkey shortcut", HotkeyInput),
+        ("首页内置卡片", "选择卡片 显示卡片 隐藏卡片 项目待办 GitHub Codex 额度 系统状态 widgets", BuiltInOptions),
         ("竖排卡片紧凑显示", "布局 密度 紧凑模式 单行 compact", CompactCardsToggle),
         ("锁定卡片位置和尺寸", "布局锁定 锁定布局 拖动 缩放 lock", LockCardsToggle),
         ("新增与管理分区", "卡片 删除 改名 重命名 section", AddSectionEntry),
@@ -108,9 +109,17 @@ public partial class HubWindow
                 SettingsScroll.ScrollToVerticalOffset(settingsFindOffset);
                 return;
             }
-            if (target == NotificationOptions) NotificationOptions.IsExpanded = true;
+            if (target is Expander group) group.IsExpanded = true;
             if (target.IsEnabled) target.Focus();
-            target.BringIntoView();
+            if (target is Expander)
+            {
+                // A full expanded group can be taller than the panel. Anchor its
+                // heading after expansion and focus have updated the layout.
+                SettingsScroll.UpdateLayout();
+                double y = target.TranslatePoint(new Point(), SettingsScroll).Y;
+                SettingsScroll.ScrollToVerticalOffset(SettingsScroll.VerticalOffset + y - 6);
+            }
+            else target.BringIntoView();
         }, DispatcherPriority.Loaded);
     }
 }

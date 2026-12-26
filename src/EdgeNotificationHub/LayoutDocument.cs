@@ -54,6 +54,8 @@ internal sealed class LayoutDocument
     public int Version { get; set; } = 1;
     public LayoutMode Mode { get; set; }
     public bool CompactCards { get; set; }
+    internal static bool IsBuiltInCard(string id) => id is "tasks" or "github" or "quota" or "system";
+    public HashSet<string> HiddenBuiltInCards { get; set; } = [];
     public HashSet<string> HiddenExtensionCards { get; set; } = [];
     public bool CardsLocked { get; set; }
     public List<SectionLayout> Sections { get; set; } = [];

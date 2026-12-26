@@ -189,6 +189,7 @@ internal static partial class Program
             CheckSectionEntry();
             CheckCompactCards();
             CheckExtensionVisibility();
+            CheckBuiltInVisibility();
             CheckSettings(window, board);
             CheckReleaseEntry();
             CheckLoginEntry();
