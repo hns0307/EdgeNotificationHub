@@ -45,7 +45,7 @@ internal static partial class Program
             var app = new App { ResourcesOnly = true };
             app.InitializeComponent();
             HubTheme.Apply(app.Resources, new());
-            CheckTodoAddEntry();
+            CheckTodoEntry();
             return;
         }
         if (args is ["--notifications"])
@@ -169,7 +169,7 @@ internal static partial class Program
             CheckThemePreview(app, window);
             CheckGitHubEntry();
             CheckTaskbar(window, board);
-            CheckTodoAddEntry();
+            CheckTodoEntry();
             CheckCardInteraction(window, board);
             CheckCardSizing(window, board);
             CheckSectionEntry();

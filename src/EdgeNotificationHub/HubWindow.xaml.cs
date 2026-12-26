@@ -1117,7 +1117,7 @@ public partial class HubWindow : Window
     private async void TodoAdd(object sender, RoutedEventArgs e) => await board.Todo.Sync(force: true, add: true);
     private async void TodoComplete(object sender, RoutedEventArgs e)
     {
-        if (sender is Button { DataContext: TodoRow task }) await board.Todo.Sync(force: true, complete: task.Id);
+        if (sender is Button { DataContext: TodoRow task }) await board.Todo.Sync(force: true, complete: task);
     }
 
     private void GenericBackClick(object sender, RoutedEventArgs e) => GoBack();

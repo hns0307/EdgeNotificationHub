@@ -68,6 +68,8 @@ internal static partial class Program
         internal bool LoseReply, IncompleteSnapshot, DelayedIssue;
         internal (Guid Uuid, Guid TempId) LastAdd;
         internal Action? AddReceived;
+        internal Func<object[]>? ReadItems;
+        internal string? LastCommand;
         internal TaskCompletionSource? ReadGate, WriteGate;
         internal readonly TaskCompletionSource Writing = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal HttpStatusCode Code = HttpStatusCode.OK;
@@ -83,7 +85,8 @@ internal static partial class Program
                 using var json = JsonDocument.Parse(commands);
                 var command = json.RootElement[0];
                 Sent = command.GetProperty("args").Clone();
-                if (command.GetProperty("type").GetString() == "item_add")
+                LastCommand = command.GetProperty("type").GetString();
+                if (LastCommand == "item_add")
                 {
                     LastAdd = (command.GetProperty("uuid").GetGuid(), command.GetProperty("temp_id").GetGuid());
                     AddReceived?.Invoke();
@@ -99,7 +102,9 @@ internal static partial class Program
                 var id = (++Reads).ToString();
                 Cursor = form["sync_token"];
                 if (ReadGate != null) await ReadGate.Task; // Simulate cancellation observed late.
-                if (IncompleteSnapshot) body = """{"full_sync":true,"sync_token":"broken"}""";
+                if (ReadItems != null)
+                    body = JsonSerializer.Serialize(new { full_sync = Cursor == "*", sync_token = id, items = ReadItems() });
+                else if (IncompleteSnapshot) body = """{"full_sync":true,"sync_token":"broken"}""";
                 else if (DelayedIssue && Cursor == "snapshot")
                     body = """{"full_sync":false,"sync_token":"fresh","items":[{"id":"t","project_id":"p","content":"linked","description":"https://github.com/example/hub/issues/8"}]}""";
                 else body = JsonSerializer.Serialize(new { full_sync = true, sync_token = DelayedIssue ? "snapshot" : id,
@@ -189,7 +194,7 @@ internal static partial class Program
         target = new("p", "example/hub");
         await vm.Toggle();
         target = new("q", "example/other");
-        await vm.Sync(force: true, complete: vm.Rows.Single().Id);
+        await vm.Sync(force: true, complete: vm.Rows.Single());
         Require(!vm.Enabled && handler.Writes == 1, "block completion after project change");
         target = new("p", "example/hub");
         await vm.Toggle();
@@ -282,7 +287,7 @@ internal static partial class Program
             vm.Issue = "8";
             await vm.Sync(force: true, add: true);
             Require(vm.Rows.Any(row => row.Id == "c" && row.Issue == "example/hub#8"), "linked new task uses server ID");
-            await vm.Sync(force: true, complete: "a");
+            await vm.Sync(force: true, complete: vm.Rows.Single(row => row.Id == "a"));
             Require(vm.Rows.Single().Id == "c" && fixture.Writes == 2, "completion reflects remote state");
             vm.Stop();
             Require(vm.Rows.Length == 0 && !vm.Enabled, "turning off hides tasks");
