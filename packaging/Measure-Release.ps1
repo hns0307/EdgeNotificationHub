@@ -1,4 +1,4 @@
-param([string]$Root=(Join-Path $PSScriptRoot '../artifacts/release'))
+param([string]$Root=(Join-Path $PSScriptRoot '../artifacts/release'), [string]$SummaryPath)
 $ErrorActionPreference='Stop'
 function Get-PayloadGroup([string]$name) {
     $leaf=[IO.Path]::GetFileName($name)
@@ -11,9 +11,11 @@ function Get-PayloadGroup([string]$name) {
     if($leaf -match '^(e_sqlite3|clr(gc|jit)|coreclr|host(fxr|policy)|mscord|msquic|vcruntime|D3DCompiler|DirectWriteForwarder|wpfgfx|PenImc|createdump|clretwrc|mscorrc)'){return 'Native'}
     return 'Other .NET / WPF'
 }
+$results=@{}
 $commit=$null
 $appHash=$null
 foreach($variant in 'baseline','.') {
+    $results[$variant]=@{}
     $folder=Join-Path $Root $variant
     $zipFile=Get-Item "$folder/EdgeNotificationHub-*-win-x64-simple.zip"
     $setup=Get-Item "$folder/EdgeNotificationHub-*-Setup-x64.exe"
@@ -42,9 +44,36 @@ foreach($variant in 'baseline','.') {
             $totals=$entries | Group-Object {Get-PayloadGroup $_.FullName} | ForEach-Object {
                 [pscustomobject]@{Group=$_.Name;Files=$_.Count;Bytes=($_.Group|Measure-Object Length -Sum).Sum;Compressed=($_.Group|Measure-Object CompressedLength -Sum).Sum}
             }
-            "$variant $($archive.Extension) bytes=$($archive.Length) expanded=$(($entries|Measure-Object Length -Sum).Sum) hash=$((Get-FileHash $archive.FullName).Hash)"
+            $expanded=[long]($entries | Measure-Object Length -Sum).Sum
+            $format=if($archive.Extension -eq '.zip'){'ZIP'}else{'MSIX'}
+            $results[$variant][$format]=@{Download=$archive.Length; Payload=$expanded}
+            "$variant $($archive.Extension) bytes=$($archive.Length) expanded=$expanded hash=$((Get-FileHash $archive.FullName).Hash)"
             $totals|Sort-Object Bytes -Descending|Format-Table -AutoSize
         }finally{$zip.Dispose()}
     }
+    if($SummaryPath -and (($meta.PayloadBytes -isnot [int] -and $meta.PayloadBytes -isnot [long] -and $meta.PayloadBytes -isnot [double]) -or
+        $meta.PayloadBytes -le 0 -or [long]$meta.PayloadBytes -ne $meta.PayloadBytes)){
+        throw 'Expected a positive Setup payload byte count'
+    }
+    $results[$variant]['Setup']=@{Download=$setup.Length; Payload=$meta.PayloadBytes}
     "$variant Setup bytes=$($setup.Length) payload=$($meta.PayloadBytes) hash=$($meta.SHA256) commit=$($meta.Commit)"
+}
+
+# Append once, after both variants pass every identity and payload check.
+if($SummaryPath){
+    $lines=@(
+        '### Windows x64 自包含包体积对照（字节）'
+        ''
+        '| 格式 | 基线下载 | 当前下载 | 下载减少 | 基线展开 | 当前展开 |'
+        '|---|---:|---:|---:|---:|---:|'
+        foreach($format in 'ZIP','Setup','MSIX'){
+            $before=$results['baseline'][$format]
+            $after=$results['.'][$format]
+            '| {0} | {1} | {2} | {3} | {4} | {5} |' -f $format, $before.Download, $after.Download,
+                ($before.Download - $after.Download), [long]$before.Payload, [long]$after.Payload
+        }
+        ''
+        '基线与当前包使用同一源码提交。负值表示下载增大。Setup 展开量为应用文件总长，不含卸载器、用户数据和文件系统开销。MSIX 未签名。'
+    )
+    Add-Content -LiteralPath $SummaryPath -Value $lines -Encoding utf8
 }

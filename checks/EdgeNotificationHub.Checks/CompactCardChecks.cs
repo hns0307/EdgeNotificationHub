@@ -225,6 +225,32 @@ internal static partial class Program
             SetDensity(false);
             Require(WorkHeight() == regular && State() == prior && alerts.UnreadCount == 3 && reader.Reads == reads &&
                 reader.Requests == 0 && reader.Removes == 0 && !hub.IsActive, "restored density, unchanged orders, mutes and messages");
+            // An unrelated notification can arrive between DragDelta and DragCompleted.
+            var original = work.Cards.Single(c => c.Title == longName);
+            var resizing = Item(original.Id);
+            var handle = Find<Thumb>(resizing, t => t.Tag as string == "Height")!;
+            double initial = resizing.ActualHeight;
+            handle.RaiseEvent(new DragStartedEventArgs(0, 0) { RoutedEvent = Thumb.DragStartedEvent });
+            handle.RaiseEvent(new DragDeltaEventArgs(0, 38) { RoutedEvent = Thumb.DragDeltaEvent });
+            Pump();
+            Require(resizing.ActualHeight == initial + 38, "mail preview before unrelated refresh");
+            reader.Items = [.. reader.Items, new("chat", "聊天", 5, clock.Now.AddSeconds(1), "刷新聊天")];
+            alerts.TickAsync().GetAwaiter().GetResult();
+            Pump();
+            Require(work.Cards.Single(c => c.Title == "聊天").UnreadCount == 2 && alerts.UnreadCount == 4,
+                "unrelated notification is visible without delaying refresh");
+            handle.RaiseEvent(new DragCompletedEventArgs(0, 38, false) { RoutedEvent = Thumb.DragCompletedEvent });
+            Pump();
+            Require(ReferenceEquals(Item(original.Id).Content, original) &&
+                store.Read().VerticalCards.GetValueOrDefault(original.Id).Height == initial + 38,
+                "unrelated toast refresh must not discard an active resize");
+            reader.Items[1] = new("mail", longName, 2, clock.Now, "第二条已更新");
+            alerts.TickAsync().GetAwaiter().GetResult();
+            Pump();
+            Require(work.Cards.Single(c => c.Id == original.Id).Lines.Any(l => l.Value.Contains("第二条已更新")) &&
+                Item(original.Id).ActualHeight == initial + 38 && reader.RemovalAttempts == 0,
+                "detail-only changes refresh the card while preserving the resized height");
+            Console.WriteLine("PASS #29 resize across unrelated notification refresh and changed detail lines");
             Console.WriteLine("PASS #57 settings, SQLite reload, details, folding, manual size, narrow fallback and no notification actions");
         }
         finally { hub.Close(); File.Delete(path); }

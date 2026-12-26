@@ -28,6 +28,8 @@ internal sealed partial class SystemMonitorViewModel : ObservableObject
     [ObservableProperty] private ProcessRow[] rows = [];
     [ObservableProperty] private string empty = "正在读取进程…";
 
+    [ObservableProperty] private string subtotal = "";
+    private bool listUnavailable;
     private ProcessRow[] all = [];
     private string sort = "cpu";
     private bool descending = true;
@@ -51,10 +53,9 @@ internal sealed partial class SystemMonitorViewModel : ObservableObject
             Status = data.Count.HasValue ? $"{data.Count} 个进程" : "进程";
             return;
         }
+        listUnavailable = data.Processes is null;
         all = data.Processes ?? [];
         Refresh();
-        if (data.Processes is null)
-            Empty = "暂时无法读取进程列表";
     }
 
     private static string Format(double? value, bool warming) =>
@@ -66,6 +67,8 @@ internal sealed partial class SystemMonitorViewModel : ObservableObject
         {
             Paused = false;
             all = Rows = [];
+            listUnavailable = false;
+            Subtotal = "";
             Empty = "正在读取进程…";
             Search = "";
         }
@@ -91,7 +94,12 @@ internal sealed partial class SystemMonitorViewModel : ObservableObject
     {
         if (!Open) return;
         string query = Search.Trim();
-        var matches = all.Where(p => query.Length == 0 || p.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
+        bool exact = query.StartsWith("pid:", StringComparison.OrdinalIgnoreCase);
+        int pid = -1;
+        if (exact && !int.TryParse(query.AsSpan(4).Trim(), System.Globalization.NumberStyles.None,
+            System.Globalization.CultureInfo.InvariantCulture, out pid)) pid = -1;
+        var matches = all.Where(p => exact ? pid >= 0 && p.Pid == pid :
+            query.Length == 0 || p.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
             || p.Pid.ToString().Contains(query, StringComparison.Ordinal));
         double? Value(ProcessRow p) => sort switch { "ram" => p.Bytes, "gpu" => p.Gpu, _ => p.Cpu };
         var ordered = sort == "name"
@@ -100,6 +108,24 @@ internal sealed partial class SystemMonitorViewModel : ObservableObject
             : matches.OrderBy(p => Value(p) is null).ThenBy(p => descending ? -Value(p) : Value(p));
         Rows = ordered.ThenBy(p => p.Pid).ToArray();
         Status = query.Length == 0 ? $"{all.Length} 个进程" : $"{Rows.Length} / {all.Length}";
-        Empty = Rows.Length == 0 ? "没有匹配的进程" : "";
+        Empty = listUnavailable ? "暂时无法读取进程列表" : exact && pid < 0 ? "请输入 pid: 加数字" :
+            Rows.Length == 0 ? "没有匹配的进程" : "";
+        if (listUnavailable) Status = "进程不可用";
+        Subtotal = query.Length > 0 && Rows.Length > 0 ? Summarize(Rows) : "";
+    }
+
+    private static string Summarize(ProcessRow[] rows)
+    {
+        // A missing sample is unknown. Report the known part with an explicit marker.
+        int cpus = 0, sets = 0;
+        double cpu = 0, bytes = 0;
+        foreach (var row in rows)
+        {
+            if (row.Cpu is { } load) { cpu += load; cpus++; }
+            if (row.Bytes is { } size) { bytes += size; sets++; }
+        }
+        string Part(int known, string value) => known == 0 ? "—" : known < rows.Length ? value + "(部分)" : value;
+        string memory = bytes >= 1073741824d ? $"{bytes / 1073741824d:0.00} G" : $"{bytes / 1048576d:0.0} M";
+        return $"{rows.Length} 项 · CPU {Part(cpus, $"{cpu:0.0}%")} · 工作集 {Part(sets, memory)}";
     }
 }

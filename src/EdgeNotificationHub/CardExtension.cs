@@ -8,6 +8,35 @@ using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace EdgeNotificationHub;
 
+internal static class ExtensionFailure
+{
+    internal const string Missing = "未找到扩展文件，请重新选择可信的 .exe。";
+    internal const string Exit = "扩展返回了失败状态，请检查扩展后刷新。";
+    internal const string Size = "扩展输出超过 64 KiB，请精简后刷新。";
+    internal const string Version = "扩展版本不兼容，请选择支持卡片协议 v1 的版本。";
+    internal const string Shape = "扩展数据结构不正确，请检查 v1 JSON 格式。";
+    internal const string Cards = "请检查扩展的 cards 数组，最多支持 12 张卡片。";
+    internal const string Id = "卡片 ID 无效或重复，请修正后刷新。";
+    internal const string Lines = "请检查扩展的 lines 数组，每张卡最多 8 行。";
+    internal const string Field = "卡片字段无效，请检查必填文本、长度与控制字符。";
+
+    // Only return fixed Hub strings. Exception messages can contain file paths or payload fragments.
+    internal static string Explain(Exception error) => error switch
+    {
+        TimeoutException => "扩展超过 4 秒未返回，请重试或停止。",
+        JsonException => "扩展输出不是有效的 JSON，请检查标准输出后刷新。",
+        InvalidDataException invalid => invalid.Message switch
+        {
+            Missing => Missing, Exit => Exit, Size => Size, Version => Version, Shape => Shape,
+            Cards => Cards, Id => Id, Lines => Lines, Field => Field,
+            _ => "扩展数据无效，请检查卡片协议后刷新。"
+        },
+        UnauthorizedAccessException => "无法访问扩展，请检查文件权限或重新选择。",
+        System.ComponentModel.Win32Exception => "无法启动扩展，请确认文件可运行后重新选择。",
+        _ => "无法读取扩展，请刷新或重新选择可信文件。"
+    };
+}
+
 internal static class ExtensionProtocol
 {
     internal const int Version = 1, MaxPayload = 64 * 1024;
@@ -15,14 +44,15 @@ internal static class ExtensionProtocol
 
     internal static HubCard[] Parse(ReadOnlyMemory<byte> json, string sourceId)
     {
-        if (json.Length > MaxPayload) throw new InvalidDataException("扩展数据超出上限。");
+        if (json.Length > MaxPayload) throw new InvalidDataException(ExtensionFailure.Size);
         using var doc = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 8 });
         var root = doc.RootElement;
+        if (root.ValueKind != JsonValueKind.Object) throw new InvalidDataException(ExtensionFailure.Shape);
         if (!root.TryGetProperty("protocolVersion", out var version) || version.ValueKind != JsonValueKind.Number ||
             !version.TryGetInt32(out var n) || n != Version)
-            throw new InvalidDataException("扩展协议版本不兼容。");
+            throw new InvalidDataException(ExtensionFailure.Version);
         if (!root.TryGetProperty("cards", out var cards) || cards.ValueKind != JsonValueKind.Array || cards.GetArrayLength() > 12)
-            throw new InvalidDataException("无效的扩展卡片列表。");
+            throw new InvalidDataException(ExtensionFailure.Cards);
 
         var used = new HashSet<string>(StringComparer.Ordinal);
         var output = new List<HubCard>();
@@ -30,14 +60,14 @@ internal static class ExtensionProtocol
         {
             string id = Text(card, "id", 40, required: true);
             if (!Regex.IsMatch(id, @"^[a-z0-9][a-z0-9-]*$") || !used.Add(id))
-                throw new InvalidDataException("扩展卡片 ID 无效或重复。");
+                throw new InvalidDataException(ExtensionFailure.Id);
             string title = Text(card, "title", 80, required: true);
             string summary = Text(card, "summary", 180);
             var lines = new List<CardLine>();
             if (card.TryGetProperty("lines", out var items))
             {
                 if (items.ValueKind != JsonValueKind.Array || items.GetArrayLength() > 8)
-                    throw new InvalidDataException("扩展卡片明细过多。");
+                    throw new InvalidDataException(ExtensionFailure.Lines);
                 foreach (var item in items.EnumerateArray())
                     lines.Add(new(Text(item, "label", 45, required: true), Text(item, "value", 180)));
             }
@@ -48,11 +78,12 @@ internal static class ExtensionProtocol
 
     private static string Text(JsonElement value, string name, int max, bool required = false)
     {
+        if (value.ValueKind != JsonValueKind.Object) throw new InvalidDataException(ExtensionFailure.Shape);
         string? text = value.TryGetProperty(name, out var field) && field.ValueKind == JsonValueKind.String ? field.GetString() : null;
         if (text is null && !required) return "";
         text = text?.Trim();
         if (text is null || (required && text.Length == 0) || text.Length > max || text.Any(char.IsControl))
-            throw new InvalidDataException("扩展字段格式或长度不正确。");
+            throw new InvalidDataException(ExtensionFailure.Field);
         return text;
     }
 
@@ -66,7 +97,7 @@ internal static class ExtensionRunner
     {
         executable = Path.GetFullPath(executable);
         if (!Path.GetExtension(executable).Equals(".exe", StringComparison.OrdinalIgnoreCase) || !File.Exists(executable))
-            throw new InvalidDataException("请选择仍存在的 .exe 扩展。");
+            throw new InvalidDataException(ExtensionFailure.Missing);
         var start = new ProcessStartInfo(executable)
         {
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true,
@@ -91,7 +122,7 @@ internal static class ExtensionRunner
             var payload = await read.ConfigureAwait(false);
             await process.WaitForExitAsync(deadline.Token).ConfigureAwait(false);
             await drain.ConfigureAwait(false);
-            if (process.ExitCode != 0) throw new InvalidDataException("扩展未正常退出。");
+            if (process.ExitCode != 0) throw new InvalidDataException(ExtensionFailure.Exit);
             return ExtensionProtocol.Parse(payload, ExtensionProtocol.SourceId(executable));
         }
         catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
@@ -115,19 +146,37 @@ internal static class ExtensionRunner
         int count;
         while ((count = await stream.ReadAsync(buffer, cancellation).ConfigureAwait(false)) != 0)
         {
-            if (output.Length + count > ExtensionProtocol.MaxPayload) throw new InvalidDataException("扩展数据超出上限。");
+            if (output.Length + count > ExtensionProtocol.MaxPayload) throw new InvalidDataException(ExtensionFailure.Size);
             output.Write(buffer, 0, count);
         }
         return output.ToArray();
     }
 }
 
+internal sealed class ExtensionCardChoice(BoardViewModel board, HubCard card)
+{
+    public string Title => card.Title;
+    public bool Visible
+    {
+        get => !board.Document.HiddenExtensionCards.Contains(card.Id);
+        set => board.SetExtensionVisible(card, value);
+    }
+}
+
 internal sealed partial class ExtensionBoard(BoardViewModel board) : ObservableObject
 {
+    [ObservableProperty] private ExtensionCardChoice[] choices = [];
+
+    internal void UpdateChoices(IEnumerable<HubCard> snapshot) =>
+        Choices = snapshot.Select(card => new ExtensionCardChoice(board, card)).ToArray();
+
     private string? executable;
     private CancellationTokenSource? running;
-    [ObservableProperty] private bool enabled;
-    [ObservableProperty] private bool busy;
+    internal Func<string, CancellationToken, Task<HubCard[]>> ReadCards { get; set; } =
+        (path, token) => ExtensionRunner.Read(path, token);
+    public bool CanRefresh => Enabled && !Busy;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanRefresh))] private bool enabled;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanRefresh))] private bool busy;
     [ObservableProperty] private string status = "只运行你信任的独立扩展。打开应用后需要重新选择。";
 
     internal async Task Select(string file)
@@ -147,7 +196,7 @@ internal sealed partial class ExtensionBoard(BoardViewModel board) : ObservableO
         Status = "正在读取扩展卡片…";
         try
         {
-            var cards = await ExtensionRunner.Read(path, request.Token);
+            var cards = await ReadCards(path, request.Token);
             if (running != request) return;
             board.ReplaceExtensionCards(cards);
             Status = $"已加载 {cards.Length} 张卡片 · {DateTime.Now:HH:mm:ss}";
@@ -158,12 +207,7 @@ internal sealed partial class ExtensionBoard(BoardViewModel board) : ObservableO
         {
             if (running != request) return;
             board.ReplaceExtensionCards([]);
-            Status = error switch
-            {
-                TimeoutException => "扩展超时，已关闭子进程；可重试或停止。",
-                JsonException or InvalidDataException => "扩展没有返回兼容的卡片数据。",
-                _ => "无法读取所选扩展，请检查文件。"
-            };
+            Status = ExtensionFailure.Explain(error);
         }
         finally
         {
