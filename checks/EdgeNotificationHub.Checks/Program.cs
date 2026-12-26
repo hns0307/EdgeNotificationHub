@@ -30,9 +30,9 @@ internal static partial class Program
             CheckMuteEntry();
             return;
         }
-        if (args is ["--desktop-edges"])
+        if (args is ["--desktop-edges"] or ["--desktop-edges-fixture"])
         {
-            CheckDesktopEdges();
+            CheckDesktopEdges(useFixture: args[0] == "--desktop-edges-fixture");
             return;
         }
         if (args is ["--live-github"])
@@ -181,16 +181,19 @@ internal static partial class Program
             }
             CheckThemePreview(app, window);
             CheckGitHubEntry();
+            CheckCardMoveMenu();
             CheckTaskbar(window, board);
             CheckTodoEntry();
             CheckCardInteraction(window, board);
             CheckCardSizing(window, board);
             CheckSectionEntry();
             CheckCompactCards();
+            CheckExtensionVisibility();
             CheckSettings(window, board);
             CheckReleaseEntry();
             CheckLoginEntry();
             CheckUpdateEntry();
+            CheckSettingsFind();
             CheckNotificationNavigation(window, board);
             CheckWindowLook(window, board);
             CheckMuteEntry();

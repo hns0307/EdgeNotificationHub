@@ -68,5 +68,35 @@ internal static partial class Program
         }
         catch (TimeoutException) { }
         Console.WriteLine("PASS real independent extension process and expired deadline");
+
+        var dir = Directory.CreateTempSubdirectory("HubExtensionSmoke-");
+        try
+        {
+            var store = new LayoutStore(Path.Combine(dir.FullName, "layout.db"));
+            BoardViewModel Restart() => new(store.Read(), store, DemoCards.All);
+            var board = Restart();
+            await board.Extensions.Select(path);
+            var id = result.Single().Id;
+            bool Shown() => board.Sections.SelectMany(section => section.Cards).Any(c => c.Id == id);
+            Require(Shown() && board.Extensions.Choices.Single().Visible, "sample visible on selection");
+            board.Extensions.Choices.Single().Visible = false;
+            await board.Extensions.Refresh();
+            Require(!Shown() && board.Extensions.Enabled && !board.Extensions.Choices.Single().Visible,
+                "manual sample refresh must not re-show a hidden card");
+            board.Extensions.Stop();
+            board = Restart();
+            Require(!board.Extensions.Enabled && board.Extensions.Choices.Length == 0, "restart never launches the sample");
+            await board.Extensions.Select(path);
+            Require(!Shown() && !board.Extensions.Choices.Single().Visible, "manual reselect remembers the hidden sample");
+            board.Extensions.Choices.Single().Visible = true;
+            Require(Shown() && store.Read().HiddenExtensionCards.Count == 0, "restore the live sample without relaunch");
+            board.Extensions.Stop();
+            Console.WriteLine("PASS #84 local EXE select, hide, refresh, stop, reopen and restore");
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            dir.Delete(true);
+        }
     }
 }

@@ -78,6 +78,7 @@ internal sealed class LayoutStore(string path)
             document.Todo.Rows.Values.Any(row => row is null || row.Id is null || row.Name is null ||
                 row.Due is null || row.Issue is null))
             throw new InvalidDataException("本地布局版本或内容无法读取。");
+        document.HiddenExtensionCards ??= [];
         document.Updates ??= new();
         Pending = PrivacyChange.None;
         if (File.Exists(StopMarker))

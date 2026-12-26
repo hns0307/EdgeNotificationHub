@@ -18,13 +18,18 @@ internal static partial class Program
         public bool Supported { get; set; } = true;
         internal ListenerAccess Access = ListenerAccess.Allowed;
         internal int Requests, Reads, Checks, RemovalAttempts, Removes;
-        internal bool Reject, Ignore;
+        internal bool Reject, Ignore, RevokeOnRemove;
         public bool IsAbsent(uint id) => !Items.Any(item => item.Id == id);
         public bool TryRemove(ToastItem expected)
         {
             RemovalAttempts++;
             // Like GetNotification(id), resolve the current occupant before comparing the full record.
             if (Items.FirstOrDefault(item => item.Id == expected.Id) != expected) return false;
+            if (RevokeOnRemove)
+            {
+                Access = ListenerAccess.Denied;
+                throw new UnauthorizedAccessException();
+            }
             Removes++;
             if (Reject) throw new InvalidOperationException();
             if (!Ignore) Items = Items.Where(t => t != expected).ToArray();
@@ -110,6 +115,34 @@ internal static partial class Program
             await restarted.RemoveOneAsync(a);
             Require(!restarted.Enabled && !restarted.AllowRemoval && reader.Removes == 4, "revocation");
             Console.WriteLine("PASS #39 single removal, read, mute, revoke, stale ID and restart");
+
+            // Windows can revoke access between the preflight and the reader's final check.
+            reader.Access = ListenerAccess.Allowed;
+            reader.RevokeOnRemove = true;
+            var racing = StartCenter();
+            await racing.EnableAsync();
+            racing.AllowRemoval = true;
+            Require(store.Read().ResumeNotifications == true, "opt-in before mid-operation revocation");
+            await racing.RemoveOneAsync(a);
+            Require(!racing.Enabled && !racing.AllowRemoval && racing.Rows.Count == 0 &&
+                reader.Items.Single() == a && reader.Removes == 4 && racing.RemovalStatus.Contains("无法确认"),
+                "last-moment revocation stops listening without claiming removal");
+            reader.Access = ListenerAccess.Allowed;
+            reader.RevokeOnRemove = false;
+            var calls = (reader.Requests, reader.Checks, reader.Reads, reader.RemovalAttempts);
+            var afterRevocation = StartCenter();
+            await afterRevocation.ResumeAsync();
+            Require(!afterRevocation.Enabled && store.Read().ResumeNotifications == false &&
+                calls == (reader.Requests, reader.Checks, reader.Reads, reader.RemovalAttempts),
+                "late access denial must prevent automatic resume even if permission returns");
+            await afterRevocation.EnableAsync();
+            Require(afterRevocation.Enabled && afterRevocation.UnreadCount == 1 && reader.Removes == 4 &&
+                !afterRevocation.AllowRemoval, "explicit restart restores listening without replaying the removal");
+            reader.Override = () => throw new UnauthorizedAccessException();
+            await afterRevocation.TickAsync();
+            Require(!afterRevocation.Enabled && store.Read().ResumeNotifications == false,
+                "access denied during polling must also disable automatic resume");
+            Console.WriteLine("PASS #39 late access denial, no auto-resume, explicit reconnect and no removal replay");
         }
         finally { SqliteConnection.ClearAllPools(); folder.Delete(true); }
     }
