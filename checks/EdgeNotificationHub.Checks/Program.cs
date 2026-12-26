@@ -30,6 +30,13 @@ internal static partial class Program
         if (args is ["--github"])
         {
             CheckGitHub().GetAwaiter().GetResult();
+            if (OperatingSystem.IsWindows())
+            {
+                var app = new App { ResourcesOnly = true };
+                app.InitializeComponent();
+                HubTheme.Apply(app.Resources, new());
+                CheckGitHubEntry();
+            }
             return;
         }
         if (args is ["--todo"])
@@ -159,6 +166,7 @@ internal static partial class Program
                 Require(HitAt(width / 2, height / 2) is null, "Panel content isn't covered by resize grips");
             }
             CheckThemePreview(app, window);
+            CheckGitHubEntry();
             CheckTaskbar(window, board);
             CheckTodoAddEntry();
             CheckCardInteraction(window, board);

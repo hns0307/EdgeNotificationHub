@@ -38,6 +38,12 @@
 
 在仓库根目录运行 `dotnet run --project checks/EdgeNotificationHub.Checks -c Release -- --github`。该检查使用模拟响应和合成 Toast，覆盖多个 Link 头、十页上限、跨页重复、同名不同仓库和编号。邮件主题同时提到两个仓库时保留 Windows 消息。应用 ID 中的 `io.github.` 等前缀也不能单独证明消息来自 GitHub。
 
+邮件去重只把通知首段中的完整主题（如 `Re: [team/main] Update (#3)`）或 [GitHub 通知发件地址](https://docs.github.com/en/subscriptions-and-notifications/reference/email-notification-headers) `notifications@github.com` 当作来源线索。整条消息还要能定位到唯一的仓库和编号。普通日历邮件里引用链接、正文提到发件地址、主题和正文指向不同仓库时，都应保留在 Windows 列表。仅凭 Toast 文本无法核实收件账号。
+
+离线回归用两个模拟账号、临时 SQLite 布局和合成通知。5 条不同的 Windows 通知中有 2 条对应同一未读 Issue，连接后应剩 3 条。断网后恢复为 5 条，期间本地读掉 1 条，自动重试成功后剩 3 条。模拟 GitHub 返回已读后应有 4 条。换用同编号、不同仓库的账号后，旧线程不能再打开。保存并重新加载布局，检查通知内容、测试令牌和本地已读状态没有混入布局。
+
+Windows 上同一命令还会用屏幕外的 WPF 窗口验证「通知 → GitHub → 停止 → 返回」。界面使用模拟 API 和合成通知，不启动真实监听、CLI 或浏览器。
+
 仅在隔离 Windows 测试环境中运行下列在线检查。先确认标准目录中的 GitHub CLI 登录的是获准的专用测试账号，且环境变量未切换账号。前十条未读通知中要有一条 Issue 和一条 PR。
 
 ```powershell

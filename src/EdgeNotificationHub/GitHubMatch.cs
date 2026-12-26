@@ -26,12 +26,25 @@ internal static class GitHubMatch
     {
         string source = name + " " + appId;
         // An unrelated application may have a reverse-domain ID such as io.github.owner.chat.
-        if (Sender.IsMatch(name) || Sender.IsMatch(appId) ||
-            (MailClient.IsMatch(source) && (text.Contains("@github.com", StringComparison.OrdinalIgnoreCase) ||
-                text.StartsWith('[') || text.StartsWith("Re: [", StringComparison.OrdinalIgnoreCase))) ||
-            (Browser.IsMatch(source) && IsGitHubBrowserText(text)))
-            return Identify(text);
-        return null;
+        if (Sender.IsMatch(name) || Sender.IsMatch(appId)) return Identify(text);
+        if (MailClient.IsMatch(source)) return Identify(text, requireMailHeader: true);
+        return Browser.IsMatch(source) && IsGitHubBrowserText(text) ? Identify(text) : null;
+    }
+
+    // WindowsToastReader joins text elements with " · ". Only the first one is
+    // evidence of origin. A forwarded link or address in the body is not.
+    private static bool IsGitHubMailHeader(string text)
+    {
+        int split = text.IndexOf(" · ", StringComparison.Ordinal);
+        string header = (split < 0 ? text : text[..split]).Trim();
+        const string sender = "notifications@github.com";
+        if (header.Equals(sender, StringComparison.OrdinalIgnoreCase) ||
+            header.Equals($"<{sender}>", StringComparison.OrdinalIgnoreCase) ||
+            header.EndsWith($" <{sender}>", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (header.StartsWith("Re:", StringComparison.OrdinalIgnoreCase))
+            header = header[3..].TrimStart();
+        return Mail.Match(header) is { Success: true, Index: 0 } subject && subject.Length == header.Length;
     }
 
     // A browser can also be the host for chat. A link embedded in prose
@@ -45,11 +58,12 @@ internal static class GitHubMatch
              !value.Any(char.IsWhiteSpace));
     }
 
-    internal static string? Identify(string text)
+    internal static string? Identify(string text, bool requireMailHeader = false)
     {
         if (text.Length > 8192) return null;
         try
         {
+            if (requireMailHeader && !IsGitHubMailHeader(text)) return null;
             var keys = Explicit.Matches(text).Concat(Mail.Matches(text))
                 .Select(m => m.Groups["repo"].Value + "#" + m.Groups["number"].Value)
                 .Distinct(StringComparer.OrdinalIgnoreCase).Take(2).ToArray();
