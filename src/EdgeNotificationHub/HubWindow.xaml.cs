@@ -925,6 +925,46 @@ public partial class HubWindow : Window
         }
     }
 
+    private void SectionContext(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not Button { DataContext: SectionViewModel section } button) return;
+        e.Handled = true;
+        ShowSectionMenu(button, section);
+    }
+
+    private void SectionKeyboard(object sender, KeyEventArgs e)
+    {
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (key != Key.Apps && !(key == Key.F10 && Keyboard.Modifiers == ModifierKeys.Shift)) return;
+        if (sender is not Button { DataContext: SectionViewModel section } button) return;
+        e.Handled = true;
+        if (!e.IsRepeat) ShowSectionMenu(button, section);
+    }
+
+    private void ShowSectionMenu(Button button, SectionViewModel section)
+    {
+        var actions = new List<(string Label, Action Run)>
+        {
+            ("只展开此分区", () =>
+            {
+                if (board.Sections.Contains(section)) board.SetSectionsExpanded(s => s == section);
+            }),
+            ("全部折叠", () => board.SetSectionsExpanded(_ => false)),
+            ("全部展开", () => board.SetSectionsExpanded(_ => true))
+        };
+        if (board.CanUndoExpansion) actions.Add(("撤销上次批量调整", board.UndoExpansion));
+        // Expanding earlier sections can push the invoking heading off screen.
+        Action KeepInView(Action change) => () =>
+        {
+            change();
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (button.IsVisible && button.DataContext == section) button.BringIntoView();
+            }, DispatcherPriority.Loaded);
+        };
+        ShowActionMenu(button, actions.Select(action => (action.Label, KeepInView(action.Run))));
+    }
+
     private void CardKeyboard(object sender, KeyEventArgs e)
     {
         if (sender is not ListBoxItem { Content: HubCard card } item ||

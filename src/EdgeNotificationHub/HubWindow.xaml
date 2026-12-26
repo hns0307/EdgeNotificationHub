@@ -771,9 +771,11 @@
                                             </Style.Triggers>
                                         </Style>
                                     </StackPanel.Style>
-                                    <Button x:Name="SectionHeading" Style="{StaticResource QuietButton}" Command="{Binding ToggleExpandedCommand}"
+                                    <Button x:Name="SectionHeading" MouseRightButtonUp="SectionContext" KeyDown="SectionKeyboard"
+                                            Style="{StaticResource QuietButton}" Command="{Binding ToggleExpandedCommand}"
                                             Margin="1,0,8,4" Padding="5,2" HorizontalContentAlignment="Stretch"
-                                            Foreground="{DynamicResource Ink}" AutomationProperties.ItemStatus="已展开" ToolTip="折叠分区">
+                                            Foreground="{DynamicResource Ink}" AutomationProperties.ItemStatus="已展开" ToolTip="折叠分区 · 右击批量调整"
+                                            AutomationProperties.AcceleratorKey="Shift+F10" AutomationProperties.HelpText="右击或按 Shift+F10 批量展开或折叠分区">
                                         <AutomationProperties.Name>
                                             <MultiBinding StringFormat="{}{0}，{1} 张卡片，{2} 条未读">
                                                 <Binding Path="Name" />
@@ -817,7 +819,7 @@
                                     <DataTrigger Binding="{Binding IsExpanded}" Value="False">
                                         <Setter TargetName="SectionChevron" Property="Data" Value="M3,1 L7,5 L3,9" />
                                         <Setter TargetName="SectionHeading" Property="AutomationProperties.ItemStatus" Value="已折叠" />
-                                        <Setter TargetName="SectionHeading" Property="ToolTip" Value="展开分区" />
+                                        <Setter TargetName="SectionHeading" Property="ToolTip" Value="展开分区 · 右击批量调整" />
                                     </DataTrigger>
                                     <DataTrigger Binding="{Binding Board.CardsLocked}" Value="True">
                                         <Setter TargetName="EmptyLabel" Property="Text" Value="空分区 · 卡片已锁定" />

@@ -83,6 +83,24 @@ internal static partial class Program
                     Environment.TickCount, key) { RoutedEvent = ev });
             Pump();
         }
+        void SectionAction(string label, bool mouse = false, SectionViewModel? target = null)
+        {
+            var button = Header(target ?? section);
+            if (mouse)
+                button.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Right)
+                    { RoutedEvent = UIElement.MouseRightButtonUpEvent });
+            else
+                button.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(button)!,
+                    Environment.TickCount, Key.Apps) { RoutedEvent = Keyboard.KeyDownEvent });
+            Pump();
+            Require(hub.ActiveActionMenu is { IsOpen: true } active && active.PlacementTarget == button,
+                "section menu belongs to the heading");
+            var menu = hub.ActiveActionMenu!;
+            var command = menu.Items.OfType<MenuItem>().Single(m => m.Header as string == label);
+            command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            menu.IsOpen = false;
+            Pump();
+        }
         void CheckFolded(int cards, int unread)
         {
             var header = Header(section);
@@ -110,7 +128,33 @@ internal static partial class Program
                 doc.HorizontalCards, doc.VerticalCards, doc.NotificationRules });
             string before = Orders();
             int reads = win.Reads;
+            SectionAction("只展开此分区", mouse: true);
+            Require(section.IsExpanded && board.Sections.Skip(1).All(s => !s.IsExpanded) &&
+                store.Read().Sections.Count(s => s.IsExpanded) == 1, "right click isolates the selected section");
+            SectionAction("只展开此分区");
+            SectionAction("撤销上次批量调整");
+            Require(board.Sections.All(s => s.IsExpanded) && !board.CanUndoExpansion,
+                "a no-op does not overwrite the last useful undo");
+            SectionAction("全部折叠");
+            CheckFolded(4, 2);
+            Require(store.Read().Sections.All(s => !s.IsExpanded) &&
+                board.Sections.All(s => !Drag.GetIsDropTarget(List(s))), "collapsed sections persist without drop targets");
+            var viewport = (ScrollViewer)hub.FindName("BoardScroll");
+            var bottom = Header(empty);
+            bottom.BringIntoView();
+            Pump();
+            Require(AutomationProperties.GetAcceleratorKey(bottom) == "Shift+F10" &&
+                AutomationProperties.GetHelpText(bottom).Contains("批量"), "announce the keyboard menu");
+            SectionAction("全部展开", target: empty);
+            double y = Header(empty).TranslatePoint(new Point(), viewport).Y;
+            Require(y >= -1 && y + Header(empty).ActualHeight <= viewport.ActualHeight + 1,
+                "expanding earlier rows must keep the invoking header in view");
+            viewport.ScrollToTop();
+            Pump();
+            Require(Orders() == before && win.Reads == reads && win.RemovalAttempts == 0 &&
+                center.UnreadCount == 2 && board.CanUndoExpansion, "batch actions are layout-only");
             Click(section);
+            Require(!board.CanUndoExpansion, "individual toggle invalidates previous batch");
             CheckFolded(4, 2);
             Require(board.Sections[1].IsExpanded && !hub.CardDetails && !store.Read().Sections[0].IsExpanded &&
                 win.Reads == reads && center.UnreadCount == 2 && Orders() == before, "fold saves only its own state");
@@ -210,6 +254,12 @@ internal static partial class Program
             scroll.ScrollToRightEnd();
             Pump();
             Require(scroll.HorizontalOffset > 0, "locked board still scrolls");
+            SectionAction("全部折叠");
+            Require(board.Sections.All(s => !s.IsExpanded) && board.CardsLocked && board.Horizontal,
+                "locked horizontal board supports batch folding");
+            SectionAction("撤销上次批量调整");
+            Require(section.IsExpanded && empty.IsExpanded && Orders() == before, "undo restores the locked horizontal layout");
+            Console.WriteLine("PASS #86 WPF section menus, persistence, no-op undo, unread badges and locked horizontal layout");
             scroll.ScrollToLeftEnd();
             Pump();
             Click(section);
@@ -260,8 +310,11 @@ internal static partial class Program
 
             // Model a layout with an empty first section, where new extension cards arrive.
             var first = new SectionViewModel(new(), board);
+            SectionAction("全部折叠");
+            Require(board.CanUndoExpansion, "undo available before a structural change");
             doc.Sections.Insert(0, first.Model);
             board.Sections.Insert(0, first);
+            Require(!board.CanUndoExpansion, "structural changes invalidate stale undo");
             board.CardsLocked = true;
             Invoke((Button)hub.FindName("SettingsButton"));
             var deleteFirst = Delete(first);
