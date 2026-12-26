@@ -1167,7 +1167,7 @@
                     <Button Grid.Column="3" Style="{StaticResource ColumnButton}" Content="{Binding GpuHeader}" Command="{Binding SortByCommand}"
                             CommandParameter="gpu" ToolTip="该进程最忙引擎的使用率，缺少计数器时显示横线" />
                 </Grid>
-                <ListBox Grid.Row="4" Foreground="{DynamicResource Ink}" Background="{DynamicResource Card}" BorderThickness="0" Padding="0"
+                <ListBox x:Name="ProcessList" Grid.Row="4" Foreground="{DynamicResource Ink}" Background="{DynamicResource Card}" BorderThickness="0" Padding="0"
                          ItemsSource="{Binding Rows}" AutomationProperties.Name="只读进程列表"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Visible"
                          VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
@@ -1195,9 +1195,9 @@
                             </Setter>
                         </Style>
                     </ListBox.ItemContainerStyle>
-                    <ListBox.ItemTemplate>
-                        <DataTemplate>
-                            <Grid TextElement.FontSize="12">
+                    <ListBox.Resources>
+                        <DataTemplate x:Key="WideProcessRow">
+                            <Grid x:Name="ProcessColumns" TextElement.FontSize="12">
                                 <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="1.7*" />
                                         <ColumnDefinition Width="*" />
@@ -1214,7 +1214,39 @@
                                 <TextBlock Grid.Column="3" Text="{Binding GpuText}" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="NoWrap" />
                             </Grid>
                         </DataTemplate>
-                    </ListBox.ItemTemplate>
+                        <DataTemplate x:Key="NarrowProcessRow">
+                            <StackPanel x:Name="ProcessLines" Margin="5,0" TextElement.FontSize="12">
+                                <DockPanel>
+                                    <TextBlock x:Name="RowPid" DockPanel.Dock="Right" Text="{Binding ProcessId}" FontSize="11"
+                                               Foreground="{DynamicResource Muted}" Margin="5,0,0,0" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="RowName" Text="{Binding Label}" TextWrapping="NoWrap"
+                                               TextTrimming="CharacterEllipsis" ToolTip="{Binding Label}" FontWeight="SemiBold" />
+                                </DockPanel>
+                                <Grid Margin="0,2,0,0" TextElement.FontSize="11" TextElement.Foreground="{DynamicResource Muted}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="1.35*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="RowCpu" Text="{Binding CpuText, StringFormat=CPU {0}}" />
+                                    <TextBlock x:Name="RowRam" Grid.Column="1" HorizontalAlignment="Center"
+                                               Text="{Binding MemoryText, StringFormat=内存 {0}}" />
+                                    <TextBlock x:Name="RowGpu" Grid.Column="2" HorizontalAlignment="Right"
+                                               Text="{Binding GpuText, StringFormat=GPU {0}}" />
+                                </Grid>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListBox.Resources>
+                    <ListBox.Style>
+                        <Style TargetType="ListBox" BasedOn="{StaticResource {x:Type ListBox}}">
+                            <Setter Property="ItemTemplate" Value="{StaticResource WideProcessRow}" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding ActualWidth, RelativeSource={RelativeSource Self}, Converter={StaticResource Below}, ConverterParameter=365}" Value="True">
+                                    <Setter Property="ItemTemplate" Value="{StaticResource NarrowProcessRow}" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ListBox.Style>
                 </ListBox>
                 <TextBlock Grid.Row="4" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"
                            Style="{StaticResource StatusText}" Text="{Binding Empty}" />
