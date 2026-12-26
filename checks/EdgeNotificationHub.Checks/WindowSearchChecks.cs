@@ -51,6 +51,10 @@ internal static partial class Program
             hub.Show();
             Pump();
             Click((Button)hub.FindName("WindowListEntry"));
+            // Show() creates the WPF surface without Start() and its system timers.
+            // Deliver the first snapshot through the same refresh entry as the timer.
+            taskbar.Refresh();
+            Pump();
             Require(taskbar.Open && apps.IsVisible && apps.Items.Count == 2, "actual grouped taskbar entry");
             taskbar.Choose(taskbar.Apps[0]);
             int before = reads;
