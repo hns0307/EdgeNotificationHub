@@ -735,20 +735,40 @@ public partial class HubWindow : Window
         board.HotkeyStatus = "已填入默认组合，触发方式不变。请保存后生效。";
     }
 
+    private static uint RecordingModifiers()
+    {
+        var mods = Keyboard.Modifiers;
+        return (mods.HasFlag(ModifierKeys.Alt) ? HotkeySpec.Alt : 0) | (mods.HasFlag(ModifierKeys.Control) ? HotkeySpec.Ctrl : 0) |
+            (mods.HasFlag(ModifierKeys.Shift) ? HotkeySpec.Shift : 0) | (mods.HasFlag(ModifierKeys.Windows) ? HotkeySpec.Win : 0);
+    }
+
+    private bool UpdateModifierPreview(Key key, uint mask)
+    {
+        if (key is not (Key.LeftAlt or Key.RightAlt or Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin))
+            return false;
+        board.HotkeyText = mask == 0 ? "请按键…" : new HotkeySpec(mask, 0).ModifierPrefix + "…";
+        return true;
+    }
+
+    protected override void OnPreviewKeyUp(KeyEventArgs e)
+    {
+        if (recordingHotkey && HotkeyInput.IsKeyboardFocused &&
+            UpdateModifierPreview(e.Key == Key.System ? e.SystemKey : e.Key, RecordingModifiers()))
+        {
+            e.Handled = true;
+            return;
+        }
+        base.OnPreviewKeyUp(e);
+    }
+
     private void RecordHotkeyKey(KeyEventArgs e)
     {
         e.Handled = true;
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         if (key == Key.Escape) { FinishRecording(null); return; }
         if (e.IsRepeat) return;
-        var mods = Keyboard.Modifiers;
-        uint mask = (mods.HasFlag(ModifierKeys.Alt) ? HotkeySpec.Alt : 0) | (mods.HasFlag(ModifierKeys.Control) ? HotkeySpec.Ctrl : 0) |
-            (mods.HasFlag(ModifierKeys.Shift) ? HotkeySpec.Shift : 0) | (mods.HasFlag(ModifierKeys.Windows) ? HotkeySpec.Win : 0);
-        if (key is Key.LeftAlt or Key.RightAlt or Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin)
-        {
-            board.HotkeyText = new HotkeySpec(mask, 0).ModifierPrefix + "…";
-            return;
-        }
+        uint mask = RecordingModifiers();
+        if (UpdateModifierPreview(key, mask)) return;
         var choice = new HotkeySpec(mask, (uint)KeyInterop.VirtualKeyFromKey(key));
         if (!HotkeySpec.TryParse(choice.ToString(), out var resolved) || resolved != choice)
         {
