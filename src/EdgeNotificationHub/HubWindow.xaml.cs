@@ -586,6 +586,23 @@ public partial class HubWindow : Window
             return;
         }
         if (board.SettingsOpen && HandleSettingsFindKey(e)) return;
+        if (board.Notifications.Open && board.Notifications.InList && !ToastScope.IsDropDownOpen)
+        {
+            if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
+            {
+                ToastQuery.Focus();
+                ToastQuery.SelectAll();
+                e.Handled = true;
+                return;
+            }
+            if (e.Key == Key.Escape && (board.Notifications.Filtering || ToastQuery.Text.Length != 0))
+            {
+                ResetToastFilter();
+                e.Handled = true;
+                return;
+            }
+        }
+        if (e.Key == Key.Escape && ToastScope.IsDropDownOpen) { base.OnPreviewKeyDown(e); return; }
         if (e.Key == Key.Escape && CancelCardResize())
         {
             e.Handled = true;
@@ -1133,8 +1150,7 @@ public partial class HubWindow : Window
     {
         if (sender is not Button { DataContext: ToastRow row }) return;
         var center = board.Notifications;
-        if (!center.Open || center.InMessage) return;
-        if (!center.Rows.SelectMany(r => r.Messages).Contains(row)) return;
+        if (!center.IsListed(row)) return;
         var offset = NotificationScroll.VerticalOffset;
         center.Selected = row.Key;
         messageOffset = offset;
@@ -1403,14 +1419,26 @@ public partial class HubWindow : Window
             "同时移除系统通知", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes);
     }
 
+    private void ToastQueryChanged(object sender, TextChangedEventArgs e) => NotificationScroll?.ScrollToTop();
+
+    private void ClearToastFilterClick(object sender, RoutedEventArgs e) => ResetToastFilter();
+
+    private void ResetToastFilter()
+    {
+        board.Notifications.ClearFilter();
+        NotificationScroll.ScrollToTop();
+        ToastQuery.Focus();
+    }
+
     private async void ReadToast(object sender, RoutedEventArgs e)
     {
-        if (sender is FrameworkElement { DataContext: ToastRow row }) await board.Notifications.ReadOneAsync(row.Item);
+        if (sender is FrameworkElement { DataContext: ToastRow row } && board.Notifications.IsListed(row))
+            await board.Notifications.ReadOneAsync(row.Item);
     }
 
     private async void RemoveToast(object sender, RoutedEventArgs e)
     {
-        if (sender is not FrameworkElement { DataContext: ToastRow row }) return;
+        if (sender is not FrameworkElement { DataContext: ToastRow row } || !board.Notifications.IsListed(row)) return;
         if (MessageBox.Show(this, $"从 Windows 通知中心移除 {row.Item.Name} 的这条通知？此操作无法撤销。",
             "移除单条通知", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes)
             await board.Notifications.RemoveOneAsync(row.Item);
@@ -1433,6 +1461,7 @@ public partial class HubWindow : Window
     {
         if (sender is not Button { DataContext: AppRow row } button)
             return;
+        if (!board.Notifications.ListedRows.Contains(row) || (!row.ShowSourceActions && button.Tag is not "restore")) return;
         switch (button.Tag)
         {
             case "read": board.Notifications.MarkRead(row); break;

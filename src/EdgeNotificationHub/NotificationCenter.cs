@@ -12,7 +12,10 @@ internal sealed record MutePreset(int Minutes, string Display)
 }
 
 internal sealed record AppRow(string Key, string Name, string Status, bool Visible, bool HasUnread,
-    IReadOnlyList<ToastRow> Messages);
+    IReadOnlyList<ToastRow> Messages)
+{
+    public bool ShowSourceActions { get; init; } = Visible;
+}
 internal readonly record struct ToastKey(string App, uint Id, DateTimeOffset Created);
 internal sealed record ToastRow(ToastItem Item, bool Unread)
 {
@@ -348,6 +351,7 @@ internal sealed partial class NotificationCenter : ObservableObject
 
     internal void Stop(string reason = "监听已关闭")
     {
+        ClearFilter();
         Enabled = false;
         AllowRemoval = false;
         RemovalStatus = "";
