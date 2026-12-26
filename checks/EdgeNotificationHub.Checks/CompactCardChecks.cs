@@ -1,0 +1,162 @@
+using System.IO;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Threading;
+using EdgeNotificationHub;
+
+internal static partial class Program
+{
+    private static void CheckCompactCards()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"hub-density-{Guid.NewGuid():N}.db");
+        var store = new LayoutStore(path);
+        var doc = store.Read();
+        var clock = new TestClock();
+        const string longName = "这是一个用于测试窄栏的超长通知来源";
+        var reader = new TestReader { Items = [
+            new("mail", longName, 1, clock.Now, "项目更新和一段很长的摘要，用于检查截断后角标仍然可见"),
+            new("mail", longName, 2, clock.Now, "第二条"),
+            new("chat", "聊天", 3, clock.Now, "新消息"),
+            new("mute", "静音", 4, clock.Now, "不应显示")] };
+        doc.ResumeNotifications = true;
+        doc.Updates.Automatic = false;
+        doc.Placement.Edge = DockEdge.Right;
+        doc.HorizontalCards["tasks"] = new(180, 119);
+        var board = new BoardViewModel(doc, store, DemoCards.All, reader, clock);
+        board.UpdatePlacement(false);
+        var alerts = board.Notifications;
+        alerts.ResumeAsync().GetAwaiter().GetResult();
+        alerts.SetRule(alerts.Rows.Single(r => r.Name == "静音"), null);
+        var work = board.Sections[0];
+        var hub = new HubWindow(board) { ShowInTaskbar = false, Left = -30000, Top = -30000, Width = 320, Height = 592 };
+        var scroll = (ScrollViewer)hub.FindName("BoardScroll");
+        var toggle = (CheckBox)hub.FindName("CompactCardsToggle");
+        void Pump()
+        {
+            hub.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            hub.UpdateLayout();
+        }
+        ListBoxItem Item(string id) => Find<ListBoxItem>(scroll, i => i.Content is HubCard card && card.Id == id)!;
+        double WorkHeight() => work.Cards.Sum(c => Item(c.Id).ActualHeight);
+        void Click(Button button)
+        {
+            ((IInvokeProvider)new ButtonAutomationPeer(button).GetPattern(PatternInterface.Invoke)!).Invoke();
+            Pump();
+        }
+        void SetDensity(bool enabled)
+        {
+            Click((Button)hub.FindName("SettingsButton"));
+            toggle.BringIntoView();
+            Pump();
+            var settings = (ScrollViewer)hub.FindName("SettingsScroll");
+            Require(settings.IsVisible && toggle.IsVisible && toggle.IsTabStop && toggle.IsChecked == !enabled &&
+                settings.ExtentWidth <= settings.ViewportWidth + 1 && toggle.ActualWidth <= settings.ViewportWidth, "narrow settings switch");
+            ((IToggleProvider)new CheckBoxAutomationPeer(toggle).GetPattern(PatternInterface.Toggle)!).Toggle();
+            Pump();
+            Require(toggle.IsChecked == enabled && store.Read().CompactCards == enabled, "settings persisted");
+            Click(Find<Button>(hub, b => b.IsVisible && b.Content as string == "返回")!);
+            Require(scroll.IsVisible && !settings.IsVisible, "return to board");
+        }
+        string State() => JsonSerializer.Serialize(new { doc.Sections, doc.HorizontalCards, doc.VerticalCards, doc.NotificationRules });
+        try
+        {
+            hub.PreviewGotKeyboardFocus += (_, e) => e.Handled = true;
+            hub.ConfigureResizeGrips(doc.Placement.Edge);
+            hub.Show();
+            Pump();
+            double regular = WorkHeight();
+            double meters = Item("quota").ActualHeight + Item("system").ActualHeight;
+            int reads = reader.Reads;
+            string prior = State();
+            Require(!JsonSerializer.Deserialize<LayoutDocument>("{}")!.CompactCards && !board.CompactCards &&
+                work.Cards.Count == 4 && alerts.UnreadCount == 3, "legacy and new layouts start in regular density");
+            SetDensity(true);
+            double compact = WorkHeight();
+            Require(regular - compact >= 48 && scroll.ScrollableWidth < 1 &&
+                Item("quota").ActualHeight + Item("system").ActualHeight == meters, "compact saves space without compressing meters");
+            foreach (var card in work.Cards)
+            {
+                var item = Item(card.Id);
+                var title = Find<TextBlock>(item, t => t.Name == "WorkTitle")!;
+                var caption = Find<TextBlock>(item, t => t.Name == "Caption")!;
+                var position = caption.TranslatePoint(new Point(), item);
+                Require(title.Text == card.Title && title.IsVisible && title.ActualWidth > 15 && caption.IsVisible &&
+                    caption.Text.Length > 0 && caption.ActualWidth > 60 && DockPanel.GetDock(title) == Dock.Left &&
+                    position.X + caption.ActualWidth < item.ActualWidth && position.Y + caption.ActualHeight < item.ActualHeight - 6 &&
+                    Find<Thumb>(item, t => t.Tag as string == "Both") is { IsVisible: true }, "single row, summary and resize grip " + card.Title);
+            }
+            var mail = Item(work.Cards.Single(c => c.Title == longName).Id);
+            Require(Find<TextBlock>(mail, t => t.Text == "2") is { IsVisible: true, ActualWidth: > 0 } &&
+                Find<Grid>(mail, g => g.ToolTip is ToolTip) != null, "long source retains unread count and hover detail");
+            Console.WriteLine($"PASS #57 320 DIP work rows {regular:F1} -> {compact:F1} DIP, titles, summaries, unread, grips and meters");
+            board.StorageError = "布局未保存，将重试。";
+            Pump();
+            Require(Find<TextBlock>(hub, t => t.IsVisible && t.Text == board.StorageError) != null, "storage warning remains visible");
+            board.StorageError = "";
+            Click(Find<Button>(Item("github"), b => b.Name == "GitHubAction")!);
+            Require(board.GitHub.Open, "GitHub detail remains available");
+            Click(Find<Button>(hub, b => b.IsVisible && b.Content as string == "返回")!);
+            var header = Find<Button>(hub, b => b.Name == "SectionHeading" && b.DataContext == work)!;
+            Click(header);
+            Require(!work.IsExpanded && work.UnreadCount == 3 && store.Read().CompactCards, "fold preserves unread and density");
+            SetDensity(false);
+            SetDensity(true);
+            Require(!work.IsExpanded && !store.Read().Sections[0].IsExpanded, "settings leave folded sections alone");
+            Click(header);
+            Require(WorkHeight() == compact && State() == prior, "reopening restores compact view without changing layout");
+            var fresh = new BoardViewModel(store.Read(), store, DemoCards.All, new TestReader(), clock);
+            Require(fresh.CompactCards, "restart restores compact preference");
+
+            doc.Placement.Edge = DockEdge.Top;
+            hub.Width = 690;
+            hub.Height = 240;
+            hub.ConfigureResizeGrips(doc.Placement.Edge);
+            board.UpdatePlacement(false);
+            Pump();
+            Require(board.IsBar && board.Horizontal && Item("github").ActualHeight > 100, "bar keeps its normal row");
+            doc.Placement.Edge = DockEdge.Left;
+            hub.Width = 320;
+            hub.Height = 592;
+            hub.ConfigureResizeGrips(doc.Placement.Edge);
+            board.UpdatePlacement(false);
+            Pump();
+            Require(!board.Horizontal && WorkHeight() == compact, "auto mode restores density on the other side");
+
+            void Drag(string id, string axis, double dx, double dy)
+            {
+                var grip = Find<Thumb>(Item(id), t => t.Tag as string == axis)!;
+                grip.RaiseEvent(new DragStartedEventArgs(0, 0) { RoutedEvent = Thumb.DragStartedEvent });
+                grip.RaiseEvent(new DragDeltaEventArgs(dx, dy) { RoutedEvent = Thumb.DragDeltaEvent });
+                Pump();
+                grip.RaiseEvent(new DragCompletedEventArgs(dx, dy, false) { RoutedEvent = Thumb.DragCompletedEvent });
+                Pump();
+            }
+            Drag("tasks", "Height", 0, -8);
+            Require(WorkHeight() == compact && !doc.VerticalCards.ContainsKey("tasks"), "upward drag must not enlarge a compact card");
+            Drag("tasks", "Height", 0, 58);
+            Require(Math.Abs(Item("tasks").ActualHeight - 102) < 1, "downward drag gives manual height priority");
+            Drag("github", "Both", 184 - Item("github").ActualWidth, 1);
+            Require(doc.VerticalCards["github"].Height == 0, "narrow fallback does not save an unintended height");
+            board.LayoutIndex = (int)LayoutMode.Horizontal;
+            Pump();
+            Require(Math.Abs(Item("tasks").ActualHeight - 119) < 1 && Item("github").ActualHeight > 100, "horizontal unchanged");
+            board.LayoutIndex = (int)LayoutMode.Vertical;
+            Pump();
+            Require(Math.Abs(Item("tasks").ActualHeight - 102) < 1 && Item("github").ActualHeight >= 58 &&
+                DockPanel.GetDock(Find<TextBlock>(Item("github"), t => t.Name == "WorkTitle")!) == Dock.Top, "manual height and narrow fallback");
+            hub.ResetCard(Item("tasks"), work.Cards.Single(c => c.Id == "tasks"));
+            hub.ResetCard(Item("github"), work.Cards.Single(c => c.Id == "github"));
+            Pump();
+            Require(WorkHeight() == compact, "reset to automatic compact height");
+            SetDensity(false);
+            Require(WorkHeight() == regular && State() == prior && alerts.UnreadCount == 3 && reader.Reads == reads &&
+                reader.Requests == 0 && reader.Removes == 0 && !hub.IsActive, "restored density, unchanged orders, mutes and messages");
+            Console.WriteLine("PASS #57 settings, SQLite reload, details, folding, manual size, narrow fallback and no notification actions");
+        }
+        finally { hub.Close(); File.Delete(path); }
+    }
+}

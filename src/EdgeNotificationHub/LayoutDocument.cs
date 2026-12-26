@@ -53,6 +53,7 @@ internal sealed class LayoutDocument
 {
     public int Version { get; set; } = 1;
     public LayoutMode Mode { get; set; }
+    public bool CompactCards { get; set; }
     public List<SectionLayout> Sections { get; set; } = [];
     public PanelPlacement Placement { get; set; } = new();
     public Dictionary<string, PanelSize> HorizontalCards { get; set; } = [];

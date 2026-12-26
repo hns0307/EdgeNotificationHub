@@ -17,6 +17,7 @@
         </ItemsPanelTemplate>
         <local:Below x:Key="Below" />
         <local:CardWidth x:Key="CardWidth" />
+        <local:CompactWorkCard x:Key="CompactWorkCard" />
         <Geometry x:Key="BellIcon">M2,16 Q4,13 4,9 C4,0 16,0 16,9 Q16,13 18,16 Z M8,19 Q10,21 12,19 M10,2 V0</Geometry>
         <Geometry x:Key="KeyboardIcon">M2,0 H18 Q20,0 20,2 V12 Q20,14 18,14 H2 Q0,14 0,12 V2 Q0,0 2,0 Z M4,4 H5 M8,4 H9 M12,4 H13 M16,4 H16.5 M4,7 H5 M8,7 H9 M12,7 H13 M16,7 H16.5 M6,10 H14</Geometry>
         <Style x:Key="Icon" TargetType="Path">
@@ -143,10 +144,10 @@
                     <Button x:Name="GitHubAction" Content="查看 ›" Click="GitHubClick" Style="{StaticResource TileAction}"
                             AutomationProperties.Name="查看 GitHub 通知" ToolTip="查看 GitHub 通知" Visibility="Collapsed" />
                 </Grid>
-                <StackPanel x:Name="Info" Grid.Row="1" Grid.ColumnSpan="3" VerticalAlignment="Bottom">
-                    <TextBlock Text="{Binding Title}" Style="{StaticResource TileTitle}" />
+                <DockPanel x:Name="Info" Grid.Row="1" Grid.ColumnSpan="3" VerticalAlignment="Bottom">
+                    <TextBlock x:Name="WorkTitle" DockPanel.Dock="Top" Text="{Binding Title}" Style="{StaticResource TileTitle}" />
                     <TextBlock x:Name="Caption" Text="{Binding Summary}" Style="{StaticResource TileNote}" Margin="0,4,0,0" />
-                </StackPanel>
+                </DockPanel>
             </Grid>
             <DataTemplate.Triggers>
                 <DataTrigger Binding="{Binding Kind}" Value="Tasks">
@@ -186,6 +187,15 @@
                     <Setter TargetName="Info" Property="Margin" Value="10,0,3,0" />
                     <Setter TargetName="Info" Property="VerticalAlignment" Value="Center" />
                 </MultiDataTrigger>
+                <DataTrigger Binding="{Binding Height, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="{x:Static local:CompactWorkCard.Height}">
+                    <Setter TargetName="Mark" Property="Width" Value="16" />
+                    <Setter TargetName="Mark" Property="Height" Value="16" />
+                    <Setter TargetName="Info" Property="Margin" Value="8,0,5,0" />
+                    <Setter TargetName="WorkTitle" Property="DockPanel.Dock" Value="Left" />
+                    <Setter TargetName="WorkTitle" Property="MaxWidth" Value="92" />
+                    <Setter TargetName="Caption" Property="Margin" Value="8,0,0,0" />
+                    <Setter TargetName="Caption" Property="VerticalAlignment" Value="Center" />
+                </DataTrigger>
             </DataTemplate.Triggers>
         </DataTemplate>
         <Style x:Key="MeterLabel" TargetType="TextBlock" BasedOn="{StaticResource TileNote}">
@@ -407,6 +417,18 @@
                     </MultiDataTrigger.Conditions>
                     <Setter Property="Height" Value="108" />
                 </MultiDataTrigger>
+                <DataTrigger Value="True">
+                    <DataTrigger.Binding>
+                        <MultiBinding Converter="{StaticResource CompactWorkCard}">
+                            <Binding Path="DataContext.Board.CompactCards" RelativeSource="{RelativeSource AncestorType=ListBox}" />
+                            <Binding Path="DataContext.Board.Horizontal" RelativeSource="{RelativeSource AncestorType=ListBox}" />
+                            <Binding Path="DataContext.Board.IsBar" RelativeSource="{RelativeSource AncestorType=ListBox}" />
+                            <Binding Path="Kind" />
+                            <Binding Path="ActualWidth" RelativeSource="{RelativeSource Self}" />
+                        </MultiBinding>
+                    </DataTrigger.Binding>
+                    <Setter Property="Height" Value="{x:Static local:CompactWorkCard.Height}" />
+                </DataTrigger>
                 <DataTrigger Binding="{Binding ActualWidth, RelativeSource={RelativeSource Self}, Converter={StaticResource Below}, ConverterParameter=160}" Value="True">
                     <Setter Property="Padding" Value="8,10" />
                 </DataTrigger>
@@ -1428,6 +1450,9 @@
                         </GroupBox>
                         <GroupBox Header="卡片与分区" Tag="M0,0 H8 V8 H0 Z M12,0 H20 V8 H12 Z M0,12 H8 V20 H0 Z M12,12 H20 V20 H12 Z">
                             <StackPanel>
+                                <CheckBox x:Name="CompactCardsToggle" Content="竖排卡片紧凑显示" IsChecked="{Binding CompactCards}" />
+                                <TextBlock Text="标题和摘要排成一行。手动设置的高度和资源仪表保持原样。" Style="{StaticResource StatusText}"
+                                           TextWrapping="Wrap" Margin="0,3,0,8" />
                                 <TextBlock Text="拖动卡片可跨区排序。拖右边、底边或右下角调整大小，右键可恢复默认尺寸。" TextWrapping="Wrap" Style="{StaticResource StatusText}" Margin="0,0,0,6" />
                                 <ItemsControl ItemsSource="{Binding Sections}">
                                     <ItemsControl.ItemTemplate>
