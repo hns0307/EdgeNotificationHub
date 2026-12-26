@@ -75,7 +75,14 @@ internal sealed class TodoCache
                 bool Flag(string key) => Field(key) is "True" or "true" or "1";
                 string id = Field("id");
                 if (id.Length == 0) throw new InvalidDataException();
-                if (Flag("is_deleted") || Flag("checked") || Flag("is_completed") || Field("project_id") != target.ProjectId)
+                bool removed = Flag("is_deleted") || Flag("checked") || Flag("is_completed");
+                // Tombstones may contain only an ID and a flag. A missing project on a live
+                // task is not evidence of a move: reject the batch before advancing the cursor.
+                if (!removed && (!item.TryGetProperty("project_id", out var project) ||
+                    project.ValueKind is not (JsonValueKind.String or JsonValueKind.Number) ||
+                    string.IsNullOrWhiteSpace(project.ToString())))
+                    throw new InvalidDataException();
+                if (removed || Field("project_id") != target.ProjectId)
                 {
                     rows.Remove(id);
                     continue;
