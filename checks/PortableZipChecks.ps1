@@ -123,7 +123,28 @@ try {
             if ($_.Exception.Message.StartsWith('Cannot compare different')) { continue }
             throw
         }
+        finally { $meta | ConvertTo-Json | Set-Content -LiteralPath "$installer.json" }
         throw "Comparison accepted inconsistent $change"
     }
     'PASS release comparison rejects different commits or application binaries'
+
+    # Both Setup builds must identify the application they contain. An installer
+    # checksum alone cannot be compared with the DLL in the portable ZIP and MSIX.
+    foreach ($file in "$installer.json", (Join-Path $baseline.FullName (Split-Path -Leaf "$installer.json"))) {
+        foreach ($value in 'missing', $null, '', 'not-a-hash') {
+            $incomplete = $meta.Clone()
+            if ($value -eq 'missing') { $incomplete.Remove('AppSHA256') }
+            else { $incomplete.AppSHA256 = $value }
+            $incomplete | ConvertTo-Json | Set-Content -LiteralPath $file
+            try { & $measure -Root $tmp | Out-Null }
+            catch {
+                if ($_.Exception.Message.StartsWith('Cannot compare different')) { continue }
+                throw
+            }
+            finally { $meta | ConvertTo-Json | Set-Content -LiteralPath $file }
+            throw 'Comparison accepted missing or invalid Setup application identity'
+        }
+    }
+    & $measure -Root $tmp | Out-Null
+    'PASS both Setup variants require an application hash and recover with complete metadata'
 } finally { Remove-Item -LiteralPath $tmp -Recurse -Force }
