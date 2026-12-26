@@ -22,6 +22,12 @@ jobs:
         run: dotnet restore checks/EdgeNotificationHub.Checks -r win-x64 --locked-mode
       - name: Build checks
         run: dotnet build checks/EdgeNotificationHub.Checks -c Release -r win-x64 --no-restore
+      - name: Publish the local sample and check extension visibility across refresh
+        run: |
+          $sample = Join-Path $env:RUNNER_TEMP 'HubCardSample'
+          dotnet publish examples/CardExtensionSample -c Release -r win-x64 --self-contained true -o $sample
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet run --project checks/EdgeNotificationHub.Checks -c Release -r win-x64 --no-build -- --extension-smoke (Join-Path $sample 'CardExtensionSample.exe')
       - name: Check isolated WPF update entry
         run: dotnet run --project checks/EdgeNotificationHub.Checks -c Release -r win-x64 --no-build -- --updates
       - name: Run Hub checks with synthetic notifications and integrations
