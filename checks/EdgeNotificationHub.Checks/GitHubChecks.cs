@@ -91,6 +91,18 @@ internal static partial class Program
             GitHubMatch.ForToast("mail", "Outlook", "[team/main] Update (#3)") == "team/main#3",
             "keep forwarded chat links, accept explicit mail and browser references");
 
+        string? BrowserKey(string url) => GitHubMatch.ForToast("MSEdge", "Microsoft Edge", url);
+        Require(BrowserKey("https://github.com/search?q=" + link) is null &&
+            BrowserKey("https://github.com/explore?query=team/main#8") is null &&
+            BrowserKey(link + "-notes") is null,
+            "a nested reference or partial path is not a direct browser thread");
+        Require(BrowserKey(link + "#discussion_r1") == "team/main#8" &&
+            BrowserKey(link + "/files?diff=split") == "team/main#8" &&
+            BrowserKey("https://github.com/team/main/issues/8?view=full") == "team/main#8" &&
+            BrowserKey(link + "?next=https://github.com/team/other/issues/8") is null,
+            "keep direct issue and pull links while rejecting ambiguous destinations");
+        Console.WriteLine("PASS #13 browser thread paths versus nested references");
+
         Require(GitHubMatch.ForToast("MSEdge", "Browser", link) == "team/main#8" &&
             GitHubMatch.ForToast("Microsoft.MicrosoftEdge_8wekyb3d8bbwe!MicrosoftEdge", "Browser", link) == "team/main#8" &&
             GitHubMatch.ForToast("Google.Chrome", "Chrome", link) == "team/main#8" &&
