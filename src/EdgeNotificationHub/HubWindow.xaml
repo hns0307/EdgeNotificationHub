@@ -1478,7 +1478,7 @@
                                 <TextBlock Text="标题和摘要排成一行。手动设置的高度和资源仪表保持原样。" Style="{StaticResource StatusText}"
                                            TextWrapping="Wrap" Margin="0,3,0,8" />
                                 <CheckBox x:Name="LockCardsToggle" Content="锁定卡片位置和尺寸" IsChecked="{Binding CardsLocked}" Margin="0,0,0,3" />
-                                <TextBlock Text="解锁后，拖动卡片可跨区排序。拖右边、底边或右下角调整大小，右键可恢复默认尺寸。" TextWrapping="Wrap" Style="{StaticResource StatusText}" Margin="0,0,0,6" />
+                                <TextBlock Text="锁定时只能删除空分区，隐藏的卡片仍占位。解锁后可拖动卡片跨区排序，拖右边、底边或右下角调整大小，右键可恢复默认尺寸。" TextWrapping="Wrap" Style="{StaticResource StatusText}" Margin="0,0,0,6" />
                                 <ItemsControl ItemsSource="{Binding Sections}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>

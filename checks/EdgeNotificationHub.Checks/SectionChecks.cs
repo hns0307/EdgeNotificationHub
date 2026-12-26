@@ -52,8 +52,12 @@ internal static partial class Program
         board.UpdatePlacement(false);
         var center = board.Notifications;
         center.ResumeAsync().GetAwaiter().GetResult();
-        center.SetRule(center.Rows.Single(r => r.Name == "Chat"), null);
         var section = board.Sections[0];
+        var chat = center.Rows.Single(r => r.Name == "Chat");
+        board.AddSectionCommand.Execute(null);
+        var hidden = board.Sections.Last();
+        board.MoveCard(section, hidden, section.Cards.Single(c => c.Id == chat.Key), 0);
+        center.SetRule(chat, null);
         section.Name = "我的工作与项目消息 · 用于检查超长标题在窄窗口中的省略";
         board.AddSectionCommand.Execute(null);
         var empty = board.Sections.Last();
@@ -150,14 +154,44 @@ internal static partial class Program
             drop.Card = section.Cards.Single(c => c.Id == "tasks");
             drop.Target = List(empty);
             var handler = Drag.GetDropHandler(drop.Target)!;
+            Button Delete(SectionViewModel target) => Find<Button>(hub, b => b.IsVisible &&
+                b.Command == board.DeleteSectionCommand && b.CommandParameter == target)!;
+            void Invoke(Button button)
+            {
+                ((IInvokeProvider)new ButtonAutomationPeer(button).GetPattern(PatternInterface.Invoke)!).Invoke();
+                Pump();
+            }
             void SetLock(bool value)
             {
                 ((Button)hub.FindName("SettingsButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Pump();
                 var toggle = (CheckBox)hub.FindName("LockCardsToggle");
                 Require(toggle.IsVisible && toggle.IsChecked == !value, "lock switch in settings, default off");
+                var remove = Delete(section);
                 ((IToggleProvider)new CheckBoxAutomationPeer(toggle).GetPattern(PatternInterface.Toggle)!).Toggle();
                 Pump();
+                if (value)
+                {
+                    Require(!remove.IsEnabled && hidden.Cards.Count == 0 && !Delete(hidden).IsEnabled &&
+                        Delete(empty).IsEnabled, "lock protects visible and muted card slots but permits empty sections");
+                    string saved = JsonSerializer.Serialize(store.Read().Sections);
+                    board.DeleteSectionCommand.Execute(section);
+                    board.DeleteSectionCommand.Execute(hidden);
+                    Invoke(Find<Button>(hub, b => b.Command == board.AddSectionCommand)!);
+                    var spare = board.Sections.Last();
+                    Invoke(Delete(spare));
+                    Require(!board.Sections.Contains(spare) && JsonSerializer.Serialize(store.Read().Sections) == saved,
+                        "stale delete commands cannot move locked cards and a genuinely empty section can be deleted");
+                }
+                else
+                {
+                    Require(remove.IsEnabled && Delete(hidden).IsEnabled, "unlock immediately enables section removal");
+                    Invoke(Delete(hidden));
+                    var target = store.Read().Sections.Single(s => s.Id == empty.Model.Id);
+                    Require(!board.Sections.Contains(hidden) && target.Horizontal.Contains(chat.Key) && target.Vertical.Contains(chat.Key),
+                        "unlock restores moving a muted card to its neighbor in both orders");
+                    Console.WriteLine("PASS #59 WPF section deletion, muted card slots, late commands, empty section and unlock");
+                }
                 Find<Button>(hub, b => b.IsVisible && b.Content as string == "返回")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Pump();
                 Require(board.CardsLocked == value && store.Read().CardsLocked == value, "lock persists");
@@ -223,6 +257,20 @@ internal static partial class Program
             Require(center.UnreadCount == 0 && win.Removes == 0 && store.Read().Sections[0].IsExpanded,
                 "no stale badge, no notification removal and expansion persisted");
             Console.WriteLine("PASS #55 folded counts react to synthetic source and read changes, zero badge hidden");
+
+            // Model a layout with an empty first section, where new extension cards arrive.
+            var first = new SectionViewModel(new(), board);
+            doc.Sections.Insert(0, first.Model);
+            board.Sections.Insert(0, first);
+            board.CardsLocked = true;
+            Invoke((Button)hub.FindName("SettingsButton"));
+            var deleteFirst = Delete(first);
+            Require(deleteFirst.IsEnabled, "empty first section starts removable");
+            board.ReplaceExtensionCards([new("ext:sample", CardKind.Extension, "test", "sample", "local", [])]);
+            Pump();
+            Require(deleteFirst.IsVisible && !deleteFirst.IsEnabled && store.Read().Sections[0].Horizontal.Contains("ext:sample"),
+                "an incoming card disables the existing delete button before leaving settings");
+            Console.WriteLine("PASS #59 new card protects an empty section while settings stay open");
         }
         finally { hub.Close(); File.Delete(path); }
     }
