@@ -884,8 +884,9 @@ public partial class HubWindow : Window
         var actions = new List<(string Label, Action Run)> { ("打开", () => OpenCard(card, item)) };
         if (card.Kind == CardKind.Notifications && board.Notifications.Rows.FirstOrDefault(row => row.Key == card.Id) is { } sourceRow)
         {
-            if (sourceRow.HasUnread) actions.Add(("设为已读", () => board.Notifications.MarkRead(sourceRow)));
-            actions.Add(("静音 1 小时", () => board.Notifications.SetRule(sourceRow, TimeSpan.FromHours(1))));
+            if (sourceRow.HasUnread) actions.Add((NotificationCenter.ReadAllLabel, () => board.Notifications.MarkRead(sourceRow)));
+            actions.Add((NotificationCenter.MuteLabel, () => board.Notifications.SetRule(sourceRow, TimeSpan.FromHours(1))));
+            actions.Add((NotificationCenter.DisableLabel, () => board.Notifications.SetRule(sourceRow, null)));
         }
         actions.Add(("恢复卡片默认尺寸", () => ResetCard(item, card)));
         ShowActionMenu(item, actions);
@@ -1238,11 +1239,14 @@ public partial class HubWindow : Window
         Dispatcher.BeginInvoke(() => NotificationOptions.BringIntoView(new Rect(0, 0, 1, 25)), DispatcherPriority.Loaded);
     }
 
+    internal Action<System.Diagnostics.ProcessStartInfo> StartNotificationSettings { get; init; } =
+        info => System.Diagnostics.Process.Start(info);
+
     private void OpenSystemNotifications(object sender, RoutedEventArgs e)
     {
         try
         {
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:notifications") { UseShellExecute = true });
+            StartNotificationSettings(new("ms-settings:notifications") { UseShellExecute = true });
         }
         catch (Exception)
         {
