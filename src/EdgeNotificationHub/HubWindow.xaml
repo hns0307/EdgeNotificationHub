@@ -1619,11 +1619,12 @@
                         </GroupBox>
                         <GroupBox Header="扩展" Tag="M0,4 H6 A3,3 0 1 1 12,4 H18 V10 A3,3 0 1 1 18,16 V20 H0 V14 A3,3 0 1 0 0,8 Z" DataContext="{Binding Extensions}">
                             <StackPanel>
-                                <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Style="{StaticResource StatusText}" Margin="0,0,0,5" />
+                                <TextBlock x:Name="ExtensionStatus" Text="{Binding Status}" TextWrapping="Wrap" Style="{StaticResource StatusText}" Margin="0,0,0,5"
+                                           AutomationProperties.LiveSetting="Polite" />
                                 <WrapPanel>
                                     <Button x:Name="ExtensionEntry" Content="选择可信扩展" Foreground="{DynamicResource Accent}" Click="ChooseExtensionClick" Margin="0,0,6,4" />
-                                    <Button Content="刷新" Click="RefreshExtensionClick" IsEnabled="{Binding Enabled}" Margin="0,0,6,4" />
-                                    <Button Content="停止" Click="StopExtensionClick" IsEnabled="{Binding Enabled}" Margin="0,0,0,4" />
+                                    <Button x:Name="RefreshExtension" Content="刷新" Click="RefreshExtensionClick" IsEnabled="{Binding CanRefresh}" Margin="0,0,6,4" />
+                                    <Button x:Name="StopExtension" Content="停止" Click="StopExtensionClick" IsEnabled="{Binding Enabled}" Margin="0,0,0,4" />
                                 </WrapPanel>
                                 <ItemsControl x:Name="ExtensionChoices" ItemsSource="{Binding Choices}">
                                     <ItemsControl.Style>

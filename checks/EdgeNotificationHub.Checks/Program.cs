@@ -190,6 +190,7 @@ internal static partial class Program
             CheckCompactCards();
             CheckExtensionVisibility();
             CheckSettings(window, board);
+            CheckExtensionRecovery();
             CheckReleaseEntry();
             CheckLoginEntry();
             CheckUpdateEntry();
