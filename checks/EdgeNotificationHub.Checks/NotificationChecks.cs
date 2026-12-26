@@ -17,12 +17,14 @@ internal static partial class Program
     {
         public bool Supported { get; set; } = true;
         internal ListenerAccess Access = ListenerAccess.Allowed;
-        internal int Requests, Reads, Checks, Removes;
+        internal int Requests, Reads, Checks, RemovalAttempts, Removes;
         internal bool Reject, Ignore;
         public bool IsAbsent(uint id) => !Items.Any(item => item.Id == id);
         public bool TryRemove(ToastItem expected)
         {
-            if (!Items.Contains(expected)) return false;
+            RemovalAttempts++;
+            // Like GetNotification(id), resolve the current occupant before comparing the full record.
+            if (Items.FirstOrDefault(item => item.Id == expected.Id) != expected) return false;
             Removes++;
             if (Reject) throw new InvalidOperationException();
             if (!Ignore) Items = Items.Where(t => t != expected).ToArray();
@@ -208,6 +210,66 @@ internal static partial class Program
         finally { SqliteConnection.ClearAllPools(); folder.Delete(true); }
     }
 
+    private static async Task CheckReadRemovalIsolation()
+    {
+        var folder = Directory.CreateTempSubdirectory("HubReadIsolation-");
+        try
+        {
+            var store = new LayoutStore(Path.Combine(folder.FullName, "layout.db"));
+            var clock = new TestClock();
+            var first = new ToastItem("source.a", "Same", 42, clock.Now, "Same body");
+            var replacement = first with { AppId = "source.b" };
+            var sibling = first with { Id = 43 };
+            var reader = new TestReader { Items = [first, sibling] };
+            NotificationCenter Start() => new BoardViewModel(store.Read(), store, DemoCards.All, reader, clock).Notifications;
+            var center = Start();
+            await center.EnableAsync();
+            center.ChangeReadRemoval(true, () => true);
+            center.Selected = first.Key;
+
+            // Only the source changes between the snapshot and the user's read.
+            reader.Items = [replacement, sibling];
+            await center.ReadOneAsync(first);
+            Require(reader.RemovalAttempts == 1 && reader.Removes == 0 && center.RemovalStatus.Contains("已变化") &&
+                reader.Items.SequenceEqual([replacement, sibling]) && center.CurrentMessage is null &&
+                center.UnreadCount == 2 && center.Rows.SelectMany(row => row.Messages).All(message => message.Unread),
+                "an id reused by another app cannot redirect the detail, inherit a read or be removed");
+            await center.ReadOneAsync(first);
+            Require(reader.RemovalAttempts == 1, "a stale activation never reaches the system again");
+
+            reader.Reject = true;
+            await center.ReadOneAsync(replacement);
+            reader.Reject = false;
+            reader.Items = [replacement with { Preview = "Changed preview" }, sibling];
+            await center.TickAsync();
+            await center.ReadOneAsync(reader.Items[0]);
+            Require(reader.RemovalAttempts == 2 && reader.Removes == 1 && center.RemovalStatus.Contains("无法") &&
+                center.UnreadCount == 1 && center.Rows.Single().Messages.Single().Item == sibling,
+                "failed removal remains locally read after a preview refresh without replay");
+
+            var pending = new TaskCompletionSource<IReadOnlyList<ToastItem>>();
+            reader.Override = () => pending.Task;
+            var removal = center.ReadOneAsync(sibling);
+            Require(center.Busy && reader.RemovalAttempts == 3 && reader.Items.Single().AppId == replacement.AppId,
+                "the selected sibling alone is removed before verification");
+            await center.ReadOneAsync(sibling);
+            center.StopByUser();
+            pending.SetResult(reader.Items);
+            await removal;
+            Require(!center.Enabled && center.Rows.Count == 0 && !center.RemovalStatus.Contains("已确认") &&
+                reader.RemovalAttempts == 3, "double activation and a late response after stop cannot claim success or retry");
+
+            reader.Override = null;
+            var restarted = Start();
+            await restarted.EnableAsync();
+            await restarted.TickAsync();
+            Require(restarted.RemoveOnRead && reader.RemovalAttempts == 3 && reader.Items.Length == 1,
+                "restart with automatic removal enabled does not retry historical failures");
+            Console.WriteLine("PASS #41 cross-app ID reuse, failed preview refresh, late verification and no replay");
+        }
+        finally { SqliteConnection.ClearAllPools(); folder.Delete(true); }
+    }
+
     private static async Task CheckPrivacyWrites()
     {
         var folder = Directory.CreateTempSubdirectory("HubPrivacy-");
@@ -303,6 +365,7 @@ internal static partial class Program
         await CheckPrivacyWrites();
         await CheckSingleToast();
         await CheckReadRemoval();
+        await CheckReadRemovalIsolation();
         var path = Path.Combine(AppContext.BaseDirectory, $"notify-{Guid.NewGuid():N}.db");
         var store = new LayoutStore(path);
         var clock = new TestClock();
