@@ -54,6 +54,9 @@ internal static partial class Program
             Pump();
             Require(center.QuickMute.Minutes == 60 && center.QuickMute.ActionLabel == "Hub 内静音 1 小时",
                 "default one hour");
+            Choose(1);
+            Require(center.QuickMute.ActionLabel == "Hub 内静音 30 分钟" && store.Read().QuickMuteMinutes == 30 &&
+                store.Read().NotificationRules.Count == 0 && center.UnreadCount == 2, "changing the preset alone mutes nothing");
             Choose(0);
             var item = Find<ListBoxItem>(hub, i => i.Content is HubCard c && c.Id == key)!;
             hub.ShowCardMenu((HubCard)item.Content, item);
