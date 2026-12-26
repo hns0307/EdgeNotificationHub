@@ -191,6 +191,7 @@ internal static partial class Program
             CheckReleaseEntry();
             CheckLoginEntry();
             CheckUpdateEntry();
+            CheckSettingsFind();
             CheckNotificationNavigation(window, board);
             CheckWindowLook(window, board);
             CheckMuteEntry();

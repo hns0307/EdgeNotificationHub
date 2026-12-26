@@ -585,6 +585,7 @@ public partial class HubWindow : Window
             RecordHotkeyKey(e);
             return;
         }
+        if (board.SettingsOpen && HandleSettingsFindKey(e)) return;
         if (e.Key == Key.Escape && CancelCardResize())
         {
             e.Handled = true;
@@ -1080,6 +1081,7 @@ public partial class HubWindow : Window
 
     private void GoBack()
     {
+        if (SettingsFinder.IsVisible) { EndSettingsFind(); return; }
         if (board.Taskbar.Open && board.Taskbar.Selected is not null) { board.Taskbar.Selected = null; return; }
         if (board.Notifications.Open && board.Notifications.Selected is { } key)
         {
@@ -1121,6 +1123,8 @@ public partial class HubWindow : Window
             var row = Ancestor<ScrollViewer>(anchor);
             boardReturn = new(anchor, row, row?.HorizontalOffset ?? 0, BoardScroll.HorizontalOffset, BoardScroll.VerticalOffset);
         }
+        if (page != PanelPage.Settings && SettingsFinder.Visibility == Visibility.Visible)
+            EndSettingsFind(restore: false);
         board.SettingsOpen = page == PanelPage.Settings;
         if (board.SettingsOpen) _ = RefreshLoginAsync();
         if (!board.SettingsOpen)

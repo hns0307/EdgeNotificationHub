@@ -1409,17 +1409,48 @@
                 </DockPanel>
             </Grid>
             <DockPanel Grid.Row="1" Margin="12,0,8,0" Visibility="{Binding SettingsOpen, Converter={StaticResource VisibleIf}}">
-                <DockPanel DockPanel.Dock="Top" Margin="0,0,4,9">
+                <DockPanel x:Name="SettingsHeading" DockPanel.Dock="Top" Margin="0,0,4,9">
                     <Button Content="返回" DockPanel.Dock="Right" Click="GenericBackClick" Style="{StaticResource BackButton}" />
+                    <Button x:Name="FindSettingsButton" Content="查找" DockPanel.Dock="Right" Style="{StaticResource QuietButton}"
+                            Click="FindSettingsClick" ToolTip="查找设置 (Ctrl+F)" AutomationProperties.Name="查找设置"
+                            AutomationProperties.AcceleratorKey="Ctrl+F" Margin="0,0,5,0" />
                     <TextBlock Text="设置" Style="{StaticResource PageTitle}" />
+                </DockPanel>
+                <DockPanel x:Name="SettingsFinder" DockPanel.Dock="Top" Visibility="Collapsed">
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,4,6">
+                        <Button x:Name="CancelFindSettings" Content="取消" DockPanel.Dock="Right" Click="CancelFindClick"
+                                Style="{StaticResource BackButton}" Margin="5,0,0,0" />
+                        <Grid>
+                            <TextBox x:Name="SettingsQuery" MaxLength="80" IsUndoEnabled="False" TextChanged="SettingsQueryChanged"
+                                     AutomationProperties.Name="查找设置" ToolTip="输入关键词，回车定位，Esc 取消" />
+                            <TextBlock Text="查找设置" IsHitTestVisible="False" VerticalAlignment="Center"
+                                       Margin="10,0,0,0" Foreground="{DynamicResource Muted}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Text, ElementName=SettingsQuery}" Value="">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Grid>
+                    </DockPanel>
+                    <TextBlock x:Name="NoSettingsFound" Text="没有匹配的设置，试试其他关键词。" TextWrapping="Wrap"
+                               Style="{StaticResource StatusText}" Visibility="Collapsed" DockPanel.Dock="Top" />
+                    <ScrollViewer x:Name="SettingsResultsScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                        <StackPanel x:Name="SettingsResults" />
+                    </ScrollViewer>
                 </DockPanel>
                 <ScrollViewer x:Name="SettingsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel Margin="0,0,5,8">
                         <GroupBox Header="窗口与贴边" Tag="M0,10 A10,10 0 1 1 20,10 Q20,14 16,14 H13 Q10,14 12,17 C14,21 0,22 0,10 Z M5,9 V8 M9,5 H10 M15,8 V9">
                             <StackPanel>
                                 <WrapPanel>
-                                    <Button Content="主题与强调色" Background="{DynamicResource AccentTint}" Foreground="{DynamicResource Accent}" Click="ThemeClick" Margin="0,0,6,5" />
-                                    <Button Content="固定、置顶与透明度" Click="DisplayClick" Margin="0,0,6,5" />
+                                    <Button x:Name="ThemeEntry" Content="主题与强调色" Background="{DynamicResource AccentTint}" Foreground="{DynamicResource Accent}" Click="ThemeClick" Margin="0,0,6,5" />
+                                    <Button x:Name="DisplayEntry" Content="固定、置顶与透明度" Click="DisplayClick" Margin="0,0,6,5" />
                                 </WrapPanel>
                                 <CheckBox x:Name="LoginToggle" Content="登录 Windows 时启动 Hub" IsEnabled="False"
                                           Checked="ChangeLoginStartup" Unchecked="ChangeLoginStartup" Margin="0,5,0,3" />
@@ -1431,9 +1462,9 @@
                             <StackPanel>
                                 <WrapPanel>
                                     <Button Content="解除贴边" Click="DetachClick" IsEnabled="{Binding IsDocked}" Margin="0,0,6,4" />
-                                    <Button Content="恢复当前窗口尺寸" Click="ResetSizeClick" Margin="0,0,6,4" />
+                                    <Button x:Name="SizeEntry" Content="恢复当前窗口尺寸" Click="ResetSizeClick" Margin="0,0,6,4" />
                                 </WrapPanel>
-                                <ListBox ItemsSource="{Binding LayoutLabels}" SelectedIndex="{Binding LayoutIndex}"
+                                <ListBox x:Name="LayoutEntry" ItemsSource="{Binding LayoutLabels}" SelectedIndex="{Binding LayoutIndex}"
                                          AutomationProperties.Name="卡片排列" ItemContainerStyle="{StaticResource ModeOption}"
                                          Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}"
                                          HorizontalAlignment="Left" Margin="0,4,0,0">
@@ -1494,7 +1525,7 @@
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
-                                <Button Content="＋ 新增分区" Style="{StaticResource QuietButton}" Command="{Binding AddSectionCommand}" HorizontalAlignment="Left" />
+                                <Button x:Name="AddSectionEntry" Content="＋ 新增分区" Style="{StaticResource QuietButton}" Command="{Binding AddSectionCommand}" HorizontalAlignment="Left" />
                             </StackPanel>
                         </GroupBox>
                         <GroupBox Header="通知与集成" Tag="{StaticResource BellIcon}">
@@ -1528,13 +1559,13 @@
                                         </Expander>
                                     </StackPanel>
                                 </Expander>
-                                <Button Content="通知与静音规则  ›" Style="{StaticResource QuietButton}" HorizontalAlignment="Left" Click="NotificationClick" Margin="-7,3,0,0" />
+                                <Button x:Name="MuteEntry" Content="通知与静音规则  ›" Style="{StaticResource QuietButton}" HorizontalAlignment="Left" Click="NotificationClick" Margin="-7,3,0,0" />
                                 <TextBlock Text="{Binding Notifications.Status}" Style="{StaticResource StatusText}" TextWrapping="Wrap" />
-                                <Button Content="GitHub  ›" Style="{StaticResource QuietButton}" HorizontalAlignment="Left" Click="GitHubClick" Margin="-7,3,0,0" />
+                                <Button x:Name="GitHubEntry" Content="GitHub  ›" Style="{StaticResource QuietButton}" HorizontalAlignment="Left" Click="GitHubClick" Margin="-7,3,0,0" />
                                 <TextBlock Text="{Binding GitHub.Status}" Style="{StaticResource StatusText}" TextWrapping="Wrap" />
-                                <Button Content="Todoist  ›" Style="{StaticResource QuietButton}" HorizontalAlignment="Left" Click="SettingsTodoClick" Margin="-7,3,0,0" />
+                                <Button x:Name="TodoEntry" Content="Todoist  ›" Style="{StaticResource QuietButton}" HorizontalAlignment="Left" Click="SettingsTodoClick" Margin="-7,3,0,0" />
                                 <TextBlock Text="{Binding Todo.Status}" Style="{StaticResource StatusText}" TextWrapping="Wrap" />
-                                <Button Content="额度  ›" Style="{StaticResource QuietButton}" HorizontalAlignment="Left" Click="UsageClick" Margin="-7,3,0,0" />
+                                <Button x:Name="UsageEntry" Content="额度  ›" Style="{StaticResource QuietButton}" HorizontalAlignment="Left" Click="UsageClick" Margin="-7,3,0,0" />
                                 <TextBlock Text="{Binding Usage.Status}" Style="{StaticResource StatusText}" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding Usage.DotValue, StringFormat=Dot 日额度 · {0}}" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Style="{StaticResource StatusText}" />
                             </StackPanel>
@@ -1550,7 +1581,7 @@
                                 <CheckBox Content="包括预发布版" IsChecked="{Binding IncludePrereleases}" />
                                 <TextBlock Text="每天检查 GitHub 公开版本，无需登录。仅在你选择下载后打开附件，不自动安装。"
                                            Style="{StaticResource StatusText}" TextWrapping="Wrap" Margin="0,3,0,7" />
-                                <Button Content="检查更新" Click="CheckUpdates" IsEnabled="{Binding CanCheck}" HorizontalAlignment="Left" />
+                                <Button x:Name="UpdateEntry" Content="检查更新" Click="CheckUpdates" IsEnabled="{Binding CanCheck}" HorizontalAlignment="Left" />
                                 <TextBlock Text="{Binding Status}" Style="{StaticResource StatusText}" TextWrapping="Wrap" Margin="0,5,0,0" />
                                 <StackPanel Visibility="{Binding HasUpdate, Converter={StaticResource VisibleIf}}" Margin="0,7,0,0">
                                     <TextBlock Text="{Binding AvailableVersion, StringFormat=可用版本 {0}}" FontWeight="SemiBold" TextWrapping="Wrap" />
@@ -1569,7 +1600,7 @@
                             <StackPanel>
                                 <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Style="{StaticResource StatusText}" Margin="0,0,0,5" />
                                 <WrapPanel>
-                                    <Button Content="选择可信扩展" Foreground="{DynamicResource Accent}" Click="ChooseExtensionClick" Margin="0,0,6,4" />
+                                    <Button x:Name="ExtensionEntry" Content="选择可信扩展" Foreground="{DynamicResource Accent}" Click="ChooseExtensionClick" Margin="0,0,6,4" />
                                     <Button Content="刷新" Click="RefreshExtensionClick" IsEnabled="{Binding Enabled}" Margin="0,0,6,4" />
                                     <Button Content="停止" Click="StopExtensionClick" IsEnabled="{Binding Enabled}" Margin="0,0,0,4" />
                                 </WrapPanel>
