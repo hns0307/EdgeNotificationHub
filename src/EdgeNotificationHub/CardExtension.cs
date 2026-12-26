@@ -122,8 +122,23 @@ internal static class ExtensionRunner
     }
 }
 
+internal sealed class ExtensionCardChoice(BoardViewModel board, HubCard card)
+{
+    public string Title => card.Title;
+    public bool Visible
+    {
+        get => !board.Document.HiddenExtensionCards.Contains(card.Id);
+        set => board.SetExtensionVisible(card, value);
+    }
+}
+
 internal sealed partial class ExtensionBoard(BoardViewModel board) : ObservableObject
 {
+    [ObservableProperty] private ExtensionCardChoice[] choices = [];
+
+    internal void UpdateChoices(IEnumerable<HubCard> snapshot) =>
+        Choices = snapshot.Select(card => new ExtensionCardChoice(board, card)).ToArray();
+
     private string? executable;
     private CancellationTokenSource? running;
     [ObservableProperty] private bool enabled;

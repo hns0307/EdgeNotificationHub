@@ -1573,6 +1573,34 @@
                                     <Button Content="刷新" Click="RefreshExtensionClick" IsEnabled="{Binding Enabled}" Margin="0,0,6,4" />
                                     <Button Content="停止" Click="StopExtensionClick" IsEnabled="{Binding Enabled}" Margin="0,0,0,4" />
                                 </WrapPanel>
+                                <ItemsControl x:Name="ExtensionChoices" ItemsSource="{Binding Choices}">
+                                    <ItemsControl.Style>
+                                        <Style TargetType="ItemsControl">
+                                            <Style.Triggers>
+                                                <Trigger Property="HasItems" Value="False">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                </Trigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </ItemsControl.Style>
+                                    <ItemsControl.Template>
+                                        <ControlTemplate TargetType="ItemsControl">
+                                            <StackPanel>
+                                                <TextBlock Text="选择首页显示的卡片，隐藏不影响扩展运行。" TextWrapping="Wrap"
+                                                           Style="{StaticResource StatusText}" Margin="0,6,0,4" />
+                                                <ItemsPresenter />
+                                            </StackPanel>
+                                        </ControlTemplate>
+                                    </ItemsControl.Template>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <CheckBox IsChecked="{Binding Visible, Mode=TwoWay}" ToolTip="{Binding Title}"
+                                                      AutomationProperties.Name="{Binding Title}" HorizontalContentAlignment="Stretch">
+                                                <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                                            </CheckBox>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
                             </StackPanel>
                         </GroupBox>
                     </StackPanel>

@@ -148,17 +148,29 @@ internal sealed partial class BoardViewModel : ObservableObject
     {
         var previous = cards.Values.Where(card => card.Kind == CardKind.Extension).Select(card => card.Id).ToArray();
         foreach (var id in previous) cards.Remove(id);
+        List<HubCard> choices = [];
         bool added = false;
         foreach (var card in snapshot)
         {
             if (card.Kind != CardKind.Extension || !card.Id.StartsWith("ext:", StringComparison.Ordinal)) continue;
             cards.Add(card.Id, card);
+            choices.Add(card);
             if (Document.Sections.Any(section => section.Horizontal.Contains(card.Id))) continue;
             Document.Sections[0].Horizontal.Add(card.Id);
             Document.Sections[0].Vertical.Add(card.Id);
             added = true;
         }
+        Extensions.UpdateChoices(choices);
         RefreshSourceCards(added);
+    }
+
+    internal void SetExtensionVisible(HubCard card, bool visible)
+    {
+        if (card.Kind != CardKind.Extension || !ReferenceEquals(cards.GetValueOrDefault(card.Id), card)) return;
+        var hidden = Document.HiddenExtensionCards;
+        if (!(visible ? hidden.Remove(card.Id) : hidden.Add(card.Id))) return;
+        RefreshSections();
+        Save();
     }
 
     private void RefreshSourceCards(bool added)
@@ -298,7 +310,8 @@ internal sealed partial class SectionViewModel(SectionLayout model, BoardViewMod
         int index = 0;
         foreach (string id in Model.Order(horizontal))
         {
-            if (!available.TryGetValue(id, out var card))
+            if (!available.TryGetValue(id, out var card) ||
+                (card.Kind == CardKind.Extension && Board.Document.HiddenExtensionCards.Contains(id)))
                 continue;
             if (index == Cards.Count)
                 Cards.Add(card);
