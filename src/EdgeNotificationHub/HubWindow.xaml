@@ -1094,9 +1094,9 @@
                     <Button DockPanel.Dock="Right" Style="{StaticResource CompactButton}" Content="{Binding PauseLabel}"
                             Margin="6,0" Click="PauseClick" ToolTip="暂停或继续刷新，不影响正在运行的进程" />
                     <Grid>
-                        <TextBox x:Name="ProcessSearch" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged}"
+                        <TextBox x:Name="ProcessSearch" IsUndoEnabled="False" ToolTip="进程名或 PID 模糊查找，输入 pid:123 精确匹配" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged}"
                                  Padding="6,2" MaxLength="100" AutomationProperties.Name="搜索进程或 PID" />
-                        <TextBlock Text="进程名 / PID" IsHitTestVisible="False" VerticalAlignment="Center" Margin="8,0,0,0">
+                        <TextBlock Text="名称 / pid:123" IsHitTestVisible="False" VerticalAlignment="Center" Margin="8,0,0,0">
                             <TextBlock.Style>
                                 <Style TargetType="TextBlock" BasedOn="{StaticResource StatusText}">
                                     <Setter Property="Visibility" Value="Collapsed" />
@@ -1145,12 +1145,26 @@
                         </StackPanel>
                     </Border>
                 </UniformGrid>
-                <DockPanel Grid.Row="2" x:Name="SystemDetails" Margin="1,2,1,2">
-                    <TextBlock Text="{Binding Updated}" DockPanel.Dock="Right" Style="{StaticResource StatusText}" />
-                    <TextBlock Text="{Binding Status}" Style="{StaticResource StatusText}" Margin="0,0,8,0" />
-                    <TextBlock Text="{Binding RamInfo}" Style="{StaticResource StatusText}" TextWrapping="NoWrap"
-                               TextTrimming="CharacterEllipsis" ToolTip="{Binding RamInfo}" />
-                </DockPanel>
+                <Grid Grid.Row="2" x:Name="SystemDetails" Margin="1,2,1,2">
+                    <TextBlock x:Name="ProcessSubtotal" Text="{Binding Subtotal}" Style="{StaticResource StatusText}"
+                               TextWrapping="Wrap" ToolTip="筛选小计。工作集含共享页，可能重复计算。部分表示只统计有数据的进程，— 表示均无数据。GPU 引擎占比不相加。" />
+                    <DockPanel>
+                        <DockPanel.Style>
+                            <Style TargetType="DockPanel">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Subtotal}" Value="">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </DockPanel.Style>
+                        <TextBlock Text="{Binding Updated}" DockPanel.Dock="Right" Style="{StaticResource StatusText}" />
+                        <TextBlock Text="{Binding Status}" Style="{StaticResource StatusText}" Margin="0,0,8,0" />
+                        <TextBlock Text="{Binding RamInfo}" Style="{StaticResource StatusText}" TextWrapping="NoWrap"
+                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding RamInfo}" />
+                    </DockPanel>
+                </Grid>
                 <Grid Grid.Row="3" Margin="0,0,17,0">
                     <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="1.7*" />
