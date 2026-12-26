@@ -182,6 +182,26 @@ internal static partial class Program
                         saved == JsonSerializer.Serialize(store.Read().VerticalCards) && !hub.CardDetails,
                         $"Escape must restore {axis} immediately and reject late events");
             }
+            {
+                var item = Item("tasks");
+                var grip = Find<Thumb>(item, t => t.Tag as string == "Height")!;
+                void Delta() => grip.RaiseEvent(new DragDeltaEventArgs(0, 58) { RoutedEvent = Thumb.DragDeltaEvent });
+                grip.RaiseEvent(new DragStartedEventArgs(0, 0) { RoutedEvent = Thumb.DragStartedEvent });
+                Delta();
+                Pump();
+                Require(WorkHeight() > compact, "visible resize before locking");
+                board.CardsLocked = true;
+                Pump();
+                bool reverted = WorkHeight() == compact;
+                board.CardsLocked = false;
+                Pump();
+                Delta();
+                grip.RaiseEvent(new DragCompletedEventArgs(0, 58, false) { RoutedEvent = Thumb.DragCompletedEvent });
+                Pump();
+                Require(reverted && WorkHeight() == compact && !doc.VerticalCards.ContainsKey("tasks") &&
+                    !store.Read().VerticalCards.ContainsKey("tasks"), "lock must cancel an active resize even after unlock");
+                Console.WriteLine("PASS #59 lock cancels live resize and rejects stale events after unlock");
+            }
             Drag("tasks", "Both", -54, 47, escape: true);
             Drag("tasks", "Height", 0, -8);
             Require(WorkHeight() == compact && !doc.VerticalCards.ContainsKey("tasks"), "upward drag must not enlarge a compact card");

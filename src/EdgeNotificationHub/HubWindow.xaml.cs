@@ -99,6 +99,7 @@ public partial class HubWindow : Window
         CreateResizeGrips();
         DockVisual.RenderTransform = slideOffset;
         slideTimer.Tick += (_, _) => AdvanceSlide();
+        board.PropertyChanged += BoardLockChanged;
         DataContext = board;
         ApplyWindowLook();
         pointerTimer = new DispatcherTimer(DispatcherPriority.Input)
@@ -561,6 +562,22 @@ public partial class HubWindow : Window
         UpdateGeometry();
     }
 
+    private void BoardLockChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(BoardViewModel.CardsLocked) && board.CardsLocked)
+            CancelCardResize();
+    }
+
+    private bool CancelCardResize()
+    {
+        if (cardDrag is not { } card) return false;
+        // CancelDrag can complete synchronously. Ignore that event and any late mouse-up.
+        cardDrag = null;
+        card.Grip.CancelDrag();
+        ApplyCardSize(card.Item);
+        return true;
+    }
+
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
         if (recordingHotkey && HotkeyInput.IsKeyboardFocused)
@@ -568,12 +585,9 @@ public partial class HubWindow : Window
             RecordHotkeyKey(e);
             return;
         }
-        if (e.Key == Key.Escape && cardDrag is { } card)
+        if (board.SettingsOpen && HandleSettingsFindKey(e)) return;
+        if (e.Key == Key.Escape && CancelCardResize())
         {
-            // CancelDrag can complete synchronously. Ignore that event and any late mouse-up.
-            cardDrag = null;
-            card.Grip.CancelDrag();
-            ApplyCardSize(card.Item);
             e.Handled = true;
             return;
         }
@@ -1067,6 +1081,7 @@ public partial class HubWindow : Window
 
     private void GoBack()
     {
+        if (SettingsFinder.IsVisible) { EndSettingsFind(); return; }
         if (board.Taskbar.Open && board.Taskbar.Selected is not null) { board.Taskbar.Selected = null; return; }
         if (board.Notifications.Open && board.Notifications.Selected is { } key)
         {
@@ -1108,6 +1123,8 @@ public partial class HubWindow : Window
             var row = Ancestor<ScrollViewer>(anchor);
             boardReturn = new(anchor, row, row?.HorizontalOffset ?? 0, BoardScroll.HorizontalOffset, BoardScroll.VerticalOffset);
         }
+        if (page != PanelPage.Settings && SettingsFinder.Visibility == Visibility.Visible)
+            EndSettingsFind(restore: false);
         board.SettingsOpen = page == PanelPage.Settings;
         if (board.SettingsOpen) _ = RefreshLoginAsync();
         if (!board.SettingsOpen)
@@ -1374,6 +1391,7 @@ public partial class HubWindow : Window
         board.Extensions.Stop();
         board.GitHub.Stop();
         board.Todo.Stop();
+        board.PropertyChanged -= BoardLockChanged;
         windowLifetime.Cancel();
         windowLifetime.Dispose();
         pointerTimer.Stop();
