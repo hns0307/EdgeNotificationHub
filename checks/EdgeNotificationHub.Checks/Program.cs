@@ -179,6 +179,7 @@ internal static partial class Program
                 }
                 Require(HitAt(width / 2, height / 2) is null, "Panel content isn't covered by resize grips");
             }
+            CheckProcessSubtotal();
             CheckThemePreview(app, window);
             CheckGitHubEntry();
             CheckCardMoveMenu();
