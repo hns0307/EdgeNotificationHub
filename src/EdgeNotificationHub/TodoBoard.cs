@@ -274,7 +274,9 @@ internal sealed partial class TodoBoard(
                 if (session != current) return;
                 var outcome = result.GetProperty("sync_status").GetProperty(uuid);
                 bool accepted = outcome.ValueKind == JsonValueKind.String && outcome.GetString() == "ok";
-                if (!accepted && outcome.ValueKind != JsonValueKind.Object)
+                // A malformed receipt or transient command error does not establish
+                // rejection. Keep the same IDs available for a manual retry.
+                if (!accepted && !IsTerminalRejection(outcome))
                     throw new InvalidDataException();
                 if (draftKey is not null)
                 {
@@ -321,6 +323,11 @@ internal sealed partial class TodoBoard(
             if (session == current) Ready = current.Target is not null;
         }
     }
+
+    private static bool IsTerminalRejection(JsonElement outcome) =>
+        outcome.ValueKind == JsonValueKind.Object &&
+        outcome.TryGetProperty("http_code", out var code) && code.ValueKind == JsonValueKind.Number &&
+        code.TryGetInt32(out int status) && status is 400 or 403 or 404 or 409 or 422;
 
     private void HideCachedRows() => Rows = [];
 

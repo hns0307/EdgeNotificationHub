@@ -30,9 +30,9 @@ internal static partial class Program
             CheckMuteEntry();
             return;
         }
-        if (args is ["--desktop-edges"])
+        if (args is ["--desktop-edges"] or ["--desktop-edges-fixture"])
         {
-            CheckDesktopEdges();
+            CheckDesktopEdges(useFixture: args[0] == "--desktop-edges-fixture");
             return;
         }
         if (args is ["--live-github"])
@@ -179,22 +179,32 @@ internal static partial class Program
                 }
                 Require(HitAt(width / 2, height / 2) is null, "Panel content isn't covered by resize grips");
             }
+            CheckProcessSubtotal();
             CheckThemePreview(app, window);
             CheckGitHubEntry();
+            CheckCardMoveMenu();
             CheckTaskbar(window, board);
+            CheckWindowSearch();
             CheckTodoEntry();
             CheckCardInteraction(window, board);
+            CheckProcessRows();
             CheckCardSizing(window, board);
             CheckSectionEntry();
+            CheckSectionOrder();
             CheckCompactCards();
+            CheckExtensionVisibility();
+            CheckBuiltInVisibility();
             CheckSettings(window, board);
+            CheckExtensionRecovery();
             CheckReleaseEntry();
             CheckLoginEntry();
             CheckUpdateEntry();
             CheckSettingsFind();
             CheckNotificationNavigation(window, board);
+            CheckToastFilters();
             CheckWindowLook(window, board);
             CheckMuteEntry();
+            CheckToastPreviewPrivacy();
         }
         finally { window.Close(); }
         Console.WriteLine("PASS WPF hit targets across all free edges and corners");
@@ -318,8 +328,9 @@ internal static partial class Program
         Require(grouped.Length == 2 && grouped[0].Windows.Length == 2 && grouped[0].Windows[0].Active,
             "group same application, current app and window first");
         var model = new TaskbarViewModel { Open = true };
-        model.Choose(grouped[0]);
-        Require(model.Selected == grouped[0], "multi-window application opens its window choices");
+        model.ApplySnapshot(fixture);
+        model.Choose(model.Apps[0]);
+        Require(model.Selected == model.Apps[0], "multi-window application opens its window choices");
         model.Open = false;
         Require(model.Selected is null && model.Apps.Length == 0, "closing window list discards visible window data");
         Require(!DesktopWindows.TryActivate(fixture[0]), "invalid window cannot be activated");
@@ -393,6 +404,32 @@ internal static partial class Program
             var next = ((System.Windows.Media.SolidColorBrush)window.Background).Color;
             if (!System.Windows.SystemParameters.HighContrast)
                 Require(first != next && next == HubTheme.Palette(dark, false)["Panel"], "existing Hub dynamically repaints");
+            var feedback = nodes.OfType<System.Windows.Controls.TextBlock>().Single(t => t.Name == "AccentFeedback");
+            string Effective()
+            {
+                var color = ((System.Windows.Media.SolidColorBrush)app.Resources["Accent"]).Color;
+                return $"#{color.R:X2}{color.G:X2}{color.B:X2}";
+            }
+            dialog.RefreshPreview(true, false);
+            Require(feedback.Text.Contains("深色") && feedback.Text.Contains(Effective()) &&
+                feedback.Text.Contains("对比度") && dialog.Selection == dark, "fixed mode, adjusted accent and raw preference");
+            nodes.OfType<System.Windows.Controls.RadioButton>().Single(b => Equals(b.Content, "跟随系统")).IsChecked = true;
+            input.Text = "#ffdb00";
+            dialog.RefreshPreview(true, false);
+            var day = Effective();
+            Require(feedback.Text.Contains("浅色") && feedback.Text.Contains(day) && day != "#FFDB00", "light adjusted swatch");
+            dialog.RefreshPreview(false, false);
+            Require(feedback.Text.Contains("深色") && feedback.Text.Contains(Effective()) && day != Effective() &&
+                input.Text == "#ffdb00" && dialog.Selection == new ThemePreferences(HubThemeMode.System, "#FFDB00"),
+                "follow simulated system appearance without modifying original color");
+            dialog.RefreshPreview(false, true);
+            Require(feedback.Text.Contains("高对比度") && feedback.Text.Contains(Effective()), "high contrast priority");
+            input.Text = "#xyz";
+            string invalid = feedback.Text;
+            dialog.RefreshPreview(true, false);
+            Require(!save.IsEnabled && input.Text == "#xyz" && feedback.Text == invalid && Effective() == day,
+                "invalid draft survives appearance update");
+            Console.WriteLine("PASS #111 WPF live accent feedback, simulated theme changes, high contrast and invalid input");
             reset.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
             Require(dialog.Selection == new ThemePreferences(), "theme reset returns to system and default color");
         }

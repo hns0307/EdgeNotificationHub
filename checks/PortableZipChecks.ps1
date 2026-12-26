@@ -108,17 +108,18 @@ try {
     $baseline = New-Item -ItemType Directory -Path "$tmp/baseline"
     $installer = "$tmp/EdgeNotificationHub-fixture-Setup-x64.exe"
     Set-Content $installer 'fixture'
-    $meta = @{ Commit='fixture'; SHA256=(Get-FileHash $installer).Hash; AppSHA256=(Get-FileHash "$app/$dll").Hash }
+    $meta = @{ PayloadBytes=456; Commit='fixture'; SHA256=(Get-FileHash $installer).Hash; AppSHA256=(Get-FileHash "$app/$dll").Hash }
     $meta | ConvertTo-Json | Set-Content "$installer.json"
     Move-Item $target "$tmp/EdgeNotificationHub-fixture-win-x64-simple.zip"
     Copy-Item "$tmp/EdgeNotificationHub-*" $baseline.FullName
     $measure = Join-Path $packaging 'Measure-Release.ps1'
     & $measure -Root $tmp | Out-Null
+    $report = Join-Path $tmp 'size-summary.md'
     foreach ($change in 'Commit','AppSHA256') {
         $different = $meta.Clone()
         $different[$change] = 'different'
         $different | ConvertTo-Json | Set-Content "$installer.json"
-        try { & $measure -Root $tmp | Out-Null }
+        try { & $measure -Root $tmp -SummaryPath $report | Out-Null }
         catch {
             if ($_.Exception.Message.StartsWith('Cannot compare different')) { continue }
             throw
@@ -146,5 +147,26 @@ try {
         }
     }
     & $measure -Root $tmp | Out-Null
+    if(Test-Path -LiteralPath $report){throw 'Partial comparison published a summary'}
+    $before = (Get-Item $installer).Length
+    $new = $meta.Clone()
+    $new.PayloadBytes = 0
+    $new | ConvertTo-Json | Set-Content "$installer.json"
+    try { & $measure -Root $tmp -SummaryPath $report | Out-Null }
+    catch { if(!$_.Exception.Message.StartsWith('Expected a positive Setup')){throw} }
+    if(Test-Path -LiteralPath $report){throw 'Missing payload was reported as zero'}
+    Add-Content -LiteralPath $installer -Value 'larger'
+    $after = (Get-Item $installer).Length
+    $new.PayloadBytes = 789
+    $new.SHA256 = (Get-FileHash $installer).Hash
+    $new | ConvertTo-Json | Set-Content "$installer.json"
+    'Prior checks' | Set-Content $report
+    & $measure -Root $tmp -SummaryPath $report | Out-Null
+    $lines = Get-Content $report
+    if($lines[0] -ne 'Prior checks' -or $lines -notcontains "| Setup | $before | $after | $($before-$after) | 456 | 789 |" -or
+        ($lines -match '^\| (ZIP|MSIX) \| [0-9]+ \| [0-9]+ \| 0 \|').Count -ne 2){
+        throw 'Expected append-only size summary, signed Setup delta and unchanged ZIP/MSIX'
+    }
+    'PASS #34 complete release size summary with signed download changes and separate payloads'
     'PASS both Setup variants require an application hash and recover with complete metadata'
 } finally { Remove-Item -LiteralPath $tmp -Recurse -Force }

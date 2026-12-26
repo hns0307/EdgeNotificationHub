@@ -1,0 +1,96 @@
+using System.IO;
+using System.Text;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Threading;
+using EdgeNotificationHub;
+using Microsoft.Data.Sqlite;
+
+internal static partial class Program
+{
+    private static void CheckExtensionRecovery()
+    {
+        var folder = Directory.CreateTempSubdirectory("ExtRecovery-");
+        var store = new LayoutStore(Path.Combine(folder.FullName, "layout.db"));
+        var doc = store.Read();
+        doc.Updates.Automatic = false;
+        var board = new BoardViewModel(doc, store, DemoCards.All, new TestReader());
+        var ext = board.Extensions;
+        var hub = new HubWindow(board, _ => Task.FromResult(new LoginState(false, true, "fixture")))
+            { Left = -30000, Top = -30000, Width = 280, Height = 360, ShowInTaskbar = false };
+        var refresh = (Button)hub.FindName("RefreshExtension");
+        var stop = (Button)hub.FindName("StopExtension");
+        var status = (TextBlock)hub.FindName("ExtensionStatus");
+        void Pump()
+        {
+            hub.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            hub.UpdateLayout();
+        }
+        void Click(Button button)
+        {
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Pump();
+        }
+        try
+        {
+            hub.Show();
+            Pump();
+            Click((Button)hub.FindName("SettingsButton"));
+            ext.Select(Path.Combine(folder.FullName, "private-fixture.exe")).GetAwaiter().GetResult();
+            status.BringIntoView();
+            Pump();
+            Require(status.IsVisible && status.Text.Contains("未找到") && !status.Text.Contains("private-fixture")
+                && refresh.IsEnabled && stop.IsEnabled, "missing executable is actionable without path disclosure");
+            var payload = SampleCards;
+            ext.ReadCards = (_, _) => Task.FromResult(ExtensionProtocol.Parse(Encoding.UTF8.GetBytes(payload), "fixture"));
+            Click(refresh);
+            var card = board.Sections[0].Cards.Single(c => c.Kind == CardKind.Extension);
+            board.MoveCard(board.Sections[0], board.Sections[1], card, 0);
+            ext.Choices.Single().Visible = false;
+            foreach (var (bad, hint) in new[]
+            {
+                ("private-fixture", "JSON"),
+                ("[]", "结构"),
+                ("""{ "protocolVersion": 7, "cards": [] }""", "v1"),
+                ("""{ "protocolVersion": 1, "cards": [null] }""", "结构"),
+                ("""{ "protocolVersion": 1, "cards": [{"id":"private-fixture","title":"one","lines":[0]}] }""", "结构"),
+                ("""{ "protocolVersion": 1, "cards": [{"id":"BAD","title":"private-fixture"}] }""", "ID"),
+                (new string('a', ExtensionProtocol.MaxPayload + 1), "64 KiB")
+            })
+            {
+                payload = bad;
+                Click(refresh);
+                Require(status.Text.Contains(hint) && !status.Text.Contains("private-fixture") &&
+                    refresh.IsEnabled && ext.Choices.Length == 0 && board.Sections[1].Model.Vertical.Contains(card.Id),
+                    "safe extension failure: " + hint);
+            }
+            Require(!ExtensionFailure.Explain(new InvalidDataException("private-fixture")).Contains("private-fixture")
+                && ExtensionFailure.Explain(new TimeoutException()).Contains("4 秒") &&
+                ExtensionFailure.Explain(new InvalidDataException(ExtensionFailure.Exit)).Contains("失败状态"),
+                "fixed fallback, timeout and nonzero exit");
+            payload = SampleCards;
+            Click(refresh);
+            Require(!ext.Choices.Single().Visible && store.Read().HiddenExtensionCards.Contains(card.Id), "choice survives retry");
+            ext.Choices[0].Visible = true;
+            Require(board.Sections[1].Cards.Any(c => c.Id == card.Id), "retry restored moved card");
+            var pending = new TaskCompletionSource<HubCard[]>();
+            CancellationToken token = default;
+            ext.ReadCards = (_, cancellation) => { token = cancellation; return pending.Task; };
+            Click(refresh);
+            Require(!refresh.IsEnabled && stop.IsEnabled && ext.Busy, "stop available during read");
+            Click(stop);
+            string stopped = status.Text;
+            pending.SetException(new IOException("private-fixture"));
+            Pump();
+            Require(token.IsCancellationRequested && !ext.Enabled && !ext.Busy && !refresh.IsEnabled &&
+                !stop.IsEnabled && status.Text == stopped && stopped.Contains("已停止"), "late failure ignored");
+            Console.WriteLine("PASS #109 WPF extension errors, safe hints, retry, visibility, slots and late failure");
+        }
+        finally
+        {
+            hub.Close();
+            SqliteConnection.ClearAllPools();
+            folder.Delete(true);
+        }
+    }
+}
