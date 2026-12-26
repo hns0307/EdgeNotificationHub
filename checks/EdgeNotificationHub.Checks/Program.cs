@@ -46,6 +46,14 @@ internal static partial class Program
             CheckNotifications().GetAwaiter().GetResult();
             return;
         }
+        if (args is ["--sections"])
+        {
+            var app = new App { ResourcesOnly = true };
+            app.InitializeComponent();
+            HubTheme.Apply(app.Resources, new());
+            CheckSectionEntry();
+            return;
+        }
         if (args is ["--extension-smoke", var sample])
         {
             CheckExtensionProcess(sample).GetAwaiter().GetResult();
@@ -155,6 +163,7 @@ internal static partial class Program
             CheckTodoAddEntry();
             CheckCardInteraction(window, board);
             CheckCardSizing(window, board);
+            CheckSectionEntry();
             CheckSettings(window, board);
             CheckLoginEntry();
             CheckUpdateEntry();

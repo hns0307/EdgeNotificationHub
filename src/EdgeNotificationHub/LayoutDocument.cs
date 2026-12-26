@@ -7,6 +7,7 @@ internal sealed class SectionLayout
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Name { get; set; } = "新分区";
+    public bool IsExpanded { get; set; } = true;
     public List<string> Horizontal { get; set; } = [];
     public List<string> Vertical { get; set; } = [];
 

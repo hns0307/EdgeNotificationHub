@@ -723,16 +723,39 @@
                                                     </MultiDataTrigger.Conditions>
                                                     <Setter Property="Width" Value="300" />
                                                 </MultiDataTrigger>
+                                                <MultiDataTrigger>
+                                                    <MultiDataTrigger.Conditions>
+                                                        <Condition Binding="{Binding Board.IsBar}" Value="True" />
+                                                        <Condition Binding="{Binding IsExpanded}" Value="False" />
+                                                    </MultiDataTrigger.Conditions>
+                                                    <Setter Property="Width" Value="186" />
+                                                </MultiDataTrigger>
                                             </Style.Triggers>
                                         </Style>
                                     </StackPanel.Style>
-                                    <DockPanel x:Name="SectionHeading" Margin="1,0,8,8">
-                                        <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold"
-                                                   TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" VerticalAlignment="Center" />
-                                        <TextBlock Text="{Binding Cards.Count, StringFormat=({0})}" Style="{StaticResource TileNote}"
-                                                   Margin="7,0,0,0" VerticalAlignment="Center" />
-                                    </DockPanel>
-                                    <Grid>
+                                    <Button x:Name="SectionHeading" Style="{StaticResource QuietButton}" Command="{Binding ToggleExpandedCommand}"
+                                            Margin="1,0,8,4" Padding="5,2" HorizontalContentAlignment="Stretch"
+                                            Foreground="{DynamicResource Ink}" AutomationProperties.ItemStatus="已展开" ToolTip="折叠分区">
+                                        <AutomationProperties.Name>
+                                            <MultiBinding StringFormat="{}{0}，{1} 张卡片，{2} 条未读">
+                                                <Binding Path="Name" />
+                                                <Binding Path="Cards.Count" />
+                                                <Binding Path="UnreadCount" />
+                                            </MultiBinding>
+                                        </AutomationProperties.Name>
+                                        <DockPanel>
+                                            <Path x:Name="SectionChevron" Style="{StaticResource Icon}" Width="10" Height="10"
+                                                  Data="M1,3 L5,7 L9,3" Stroke="{DynamicResource Muted}" Margin="0,0,8,0" />
+                                            <Border x:Name="SectionUnread" DockPanel.Dock="Right" Style="{StaticResource CountBadge}"
+                                                    Margin="7,0,0,0" VerticalAlignment="Center">
+                                                <TextBlock Style="{StaticResource BadgeText}" />
+                                            </Border>
+                                            <TextBlock DockPanel.Dock="Right" Text="{Binding Cards.Count, StringFormat=({0})}"
+                                                       Style="{StaticResource TileNote}" Margin="7,0,0,0" VerticalAlignment="Center" />
+                                            <TextBlock Text="{Binding Name}" Style="{StaticResource TileTitle}" ToolTip="{Binding Name}" />
+                                        </DockPanel>
+                                    </Button>
+                                    <Grid Visibility="{Binding IsExpanded, Converter={StaticResource VisibleIf}}">
                                         <Border x:Name="Empty" Background="{DynamicResource Surface}" CornerRadius="10"
                                                 Margin="0,0,9,8" IsHitTestVisible="False" Visibility="Collapsed">
                                             <TextBlock Text="拖动卡片到这里" Style="{StaticResource StatusText}"
@@ -741,7 +764,7 @@
                                         <ListBox Style="{StaticResource CardList}" ItemsSource="{Binding Cards}"
                                                  ItemTemplateSelector="{StaticResource TileSelector}" ItemContainerStyle="{StaticResource CardItem}"
                                                  MinHeight="52" AutomationProperties.Name="{Binding Name}"
-                                                 dnd:DragDrop.IsDragSource="True" dnd:DragDrop.IsDropTarget="True"
+                                                 dnd:DragDrop.IsDragSource="{Binding IsExpanded}" dnd:DragDrop.IsDropTarget="{Binding IsExpanded}"
                                                  dnd:DragDrop.UseDefaultDragAdorner="True"
                                                  dnd:DragDrop.DropTargetScrollViewer="{Binding RelativeSource={RelativeSource AncestorType=ScrollViewer}}"
                                                  dnd:DragDrop.DropHandler="{StaticResource CardDrop}" />
@@ -750,6 +773,14 @@
                                 <DataTemplate.Triggers>
                                     <DataTrigger Binding="{Binding Board.IsBar}" Value="True">
                                         <Setter TargetName="SectionHeading" Property="Margin" Value="1,0,10,4" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsExpanded}" Value="True">
+                                        <Setter TargetName="SectionUnread" Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsExpanded}" Value="False">
+                                        <Setter TargetName="SectionChevron" Property="Data" Value="M3,1 L7,5 L3,9" />
+                                        <Setter TargetName="SectionHeading" Property="AutomationProperties.ItemStatus" Value="已折叠" />
+                                        <Setter TargetName="SectionHeading" Property="ToolTip" Value="展开分区后可拖入卡片" />
                                     </DataTrigger>
                                     <DataTrigger Binding="{Binding Cards.Count}" Value="0">
                                         <Setter TargetName="Empty" Property="Visibility" Value="Visible" />

@@ -106,8 +106,12 @@ internal sealed partial class BoardViewModel : ObservableObject
 
     internal SectionViewModel? SourceOf(HubCard card) => Sections.FirstOrDefault(section => section.Cards.Contains(card));
 
-    internal void ReplaceNotifications(IEnumerable<HubCard> snapshot)
+    internal int GitHubUnreadCount { get; private set; }
+
+    internal void ReplaceNotifications(IEnumerable<HubCard> snapshot, int gitHubUnreadCount)
     {
+        // Count the same unique threads that were excluded from the Windows cards.
+        GitHubUnreadCount = gitHubUnreadCount;
         foreach (var id in cards.Values.Where(c => c.Kind == CardKind.Notifications).Select(c => c.Id).ToArray())
             cards.Remove(id);
 
@@ -237,6 +241,17 @@ internal sealed partial class SectionViewModel(SectionLayout model, BoardViewMod
     public BoardViewModel Board { get; } = board;
     public ObservableCollection<HubCard> Cards { get; } = [];
     public bool HasMeters => Cards.Any(card => card.Kind is CardKind.Usage or CardKind.System);
+    [ObservableProperty] private int unreadCount;
+    public bool IsExpanded => Model.IsExpanded;
+
+    [RelayCommand]
+    private void ToggleExpanded()
+    {
+        Model.IsExpanded = !Model.IsExpanded;
+        OnPropertyChanged(nameof(IsExpanded));
+        Board.Save();
+    }
+
     public string Name
     {
         get => Model.Name;
@@ -264,6 +279,7 @@ internal sealed partial class SectionViewModel(SectionLayout model, BoardViewMod
         }
         while (Cards.Count > index)
             Cards.RemoveAt(Cards.Count - 1);
+        UnreadCount = Cards.Sum(card => card.Kind == CardKind.GitHub ? Board.GitHubUnreadCount : card.UnreadCount);
         if (HasMeters != hadMeters) OnPropertyChanged(nameof(HasMeters));
     }
 }
