@@ -87,13 +87,15 @@ internal static class HubTheme
         }
     }
 
-    internal static void Apply(ResourceDictionary resources, ThemePreferences preferences)
+    internal static void Apply(ResourceDictionary resources, ThemePreferences preferences) =>
+        Apply(resources, preferences, ReadSystemLight(), SystemParameters.HighContrast);
+
+    internal static void Apply(ResourceDictionary resources, ThemePreferences preferences, bool systemLight, bool highContrast)
     {
-        bool systemLight = ReadSystemLight();
         // Load WPF's Fluent controls without changing the chrome of our borderless docked windows.
         const string root = "pack://application:,,,/PresentationFramework.Fluent;component/Themes/Fluent.";
         bool light = preferences.Mode == HubThemeMode.Light || preferences.Mode == HubThemeMode.System && systemLight;
-        string variant = SystemParameters.HighContrast ? "HC" : light ? "Light" : "Dark";
+        string variant = highContrast ? "HC" : light ? "Light" : "Dark";
         var source = new Uri($"{root}{variant}.xaml");
         var merged = resources.MergedDictionaries;
         if (merged.Count == 0 || merged[0].Source?.OriginalString.StartsWith(root, StringComparison.Ordinal) != true)
@@ -101,7 +103,7 @@ internal static class HubTheme
         else if (merged[0].Source != source)
             merged[0] = new ResourceDictionary { Source = source };
 
-        IReadOnlyDictionary<string, Color> colors = SystemParameters.HighContrast
+        IReadOnlyDictionary<string, Color> colors = highContrast
             ? new Dictionary<string, Color>
             {
                 ["Ink"] = SystemColors.WindowTextColor, ["Muted"] = SystemColors.WindowTextColor,

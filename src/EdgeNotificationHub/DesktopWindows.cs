@@ -32,6 +32,25 @@ internal sealed partial class TaskbarViewModel : ObservableObject
     [ObservableProperty] private DeskApp? selected;
     [ObservableProperty] private string status = "暂无可切换窗口";
     private DeskWindow[] last = [];
+    internal Func<DeskWindow[]> ReadWindows { get; set; } = () => DesktopWindows.Read();
+    internal Func<DeskWindow, bool> ActivateWindow { get; set; } = DesktopWindows.TryActivate;
+    [ObservableProperty] private string query = "";
+    [ObservableProperty] private DeskWindow[] matches = [];
+    [ObservableProperty] private bool searching;
+
+    partial void OnQueryChanged(string value) => FilterWindows();
+
+    private void FilterWindows()
+    {
+        string[] terms = Query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        Searching = Open && terms.Length > 0;
+        if (Searching) Selected = null;
+        Matches = Searching ? Apps.SelectMany(app => app.Windows).Where(w => terms.All(term =>
+            w.Application.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+            w.Title.Contains(term, StringComparison.OrdinalIgnoreCase))).ToArray() : [];
+        Status = Searching ? Matches.Length == 0 ? "没有匹配的窗口" : $"匹配 {Matches.Length} 个窗口" :
+            Apps.Length == 0 ? "暂无可切换窗口" : $"{Apps.Length} 个应用 · {last.Length} 个窗口";
+    }
 
     partial void OnOpenChanged(bool value)
     {
@@ -39,12 +58,14 @@ internal sealed partial class TaskbarViewModel : ObservableObject
         Selected = null;
         Apps = [];
         last = [];
+        Query = "";
+        FilterWindows();
     }
 
     internal void Refresh()
     {
         if (!Open) return;
-        ApplySnapshot(DesktopWindows.Read());
+        ApplySnapshot(ReadWindows());
     }
 
     internal void ApplySnapshot(DeskWindow[] next)
@@ -54,7 +75,7 @@ internal sealed partial class TaskbarViewModel : ObservableObject
         string? key = Selected?.Key;
         Apps = Group(next);
         Selected = key is null ? null : Apps.FirstOrDefault(a => a.Key.Equals(key, StringComparison.OrdinalIgnoreCase));
-        Status = Apps.Length == 0 ? "暂无可切换窗口" : $"{Apps.Length} 个应用 · {next.Length} 个窗口";
+        FilterWindows();
     }
 
     internal static DeskApp[] Group(IEnumerable<DeskWindow> windows) =>
@@ -67,13 +88,20 @@ internal sealed partial class TaskbarViewModel : ObservableObject
 
     internal void Choose(DeskApp app)
     {
-        if (app.Windows.Length == 1) SwitchTo(app.Windows[0]);
+        if (!Open || Searching || !Apps.Contains(app)) return;
+        if (app.Windows.Length == 1) Activate(app.Windows[0]);
         else Selected = app;
     }
 
     internal void SwitchTo(DeskWindow window)
     {
-        if (!DesktopWindows.TryActivate(window)) Status = "窗口已关闭，或 Windows 未允许切换。";
+        if (!Open || !(Searching ? Matches.Contains(window) : Selected?.Windows.Contains(window) == true)) return;
+        Activate(window);
+    }
+
+    private void Activate(DeskWindow window)
+    {
+        if (!ActivateWindow(window)) Status = "窗口已关闭，或 Windows 未允许切换。";
     }
 }
 
