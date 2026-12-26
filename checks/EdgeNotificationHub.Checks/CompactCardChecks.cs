@@ -165,10 +165,10 @@ internal static partial class Program
                 grip.RaiseEvent(new DragStartedEventArgs(0, 0) { RoutedEvent = Thumb.DragStartedEvent });
                 Delta();
                 Pump();
-                Require(item.ActualHeight > compact, "visible resize before locking");
+                Require(WorkHeight() > compact, "visible resize before locking");
                 board.CardsLocked = true;
                 Pump();
-                bool reverted = item.ActualHeight == compact;
+                bool reverted = WorkHeight() == compact;
                 board.CardsLocked = false;
                 Pump();
                 Delta();
