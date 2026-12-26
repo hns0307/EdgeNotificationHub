@@ -87,7 +87,7 @@ internal static partial class Program
                 Search("扩展");
                 Click(Result("扩展卡片"));
                 At("ExtensionEntry");
-                Search("自启");
+                Search("开机自启");
                 Click(Result("登录 Windows 时启动"));
                 At("LoginToggle");
                 Search("GiThUb   通知");
@@ -97,6 +97,13 @@ internal static partial class Program
                 Require(query.IsKeyboardFocused, "find field has keyboard focus");
                 Press(Key.Enter);
                 At("CompactCardsToggle");
+                Search("锁定布局");
+                Click(Result("锁定卡片位置和尺寸"));
+                At("LockCardsToggle");
+                Search("通知权限");
+                Click(Result("Windows 通知"));
+                Require(Control<Expander>("NotificationOptions").IsExpanded &&
+                    !board.Notifications.Enabled && reader.Requests == 0, "notification options without permission request");
                 Search("同步");
                 Click(Result("Todoist 待办"));
                 At("TodoEntry");
@@ -110,7 +117,7 @@ internal static partial class Program
                 Click(Control<Button>("CancelFindSettings"));
                 Require(page.IsVisible && results.Children.Count == 0, "cancel clears results");
             }
-            Require(!board.CompactCards && !board.Extensions.Enabled && !board.Todo.Enabled && !board.GitHub.Open &&
+            Require(!board.CardsLocked && !board.CompactCards && !board.Extensions.Enabled && !board.Todo.Enabled && !board.GitHub.Open &&
                 !board.Notifications.Enabled && reader.Requests == 0 && reader.Reads == 0 && startupWrites == 0 &&
                 !doc.Updates.Automatic, "find never invokes the setting or integration");
             Console.WriteLine("PASS #90 WPF settings search, narrow and short windows, keyboard, scroll restoration, aliases and privacy");

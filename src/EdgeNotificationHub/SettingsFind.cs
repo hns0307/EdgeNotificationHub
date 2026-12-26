@@ -15,19 +15,19 @@ public partial class HubWindow
     [
         ("主题与强调色", "外观 颜色 配色 明暗 theme color", ThemeEntry),
         ("固定、置顶与透明度", "窗口 显示 pin opacity", DisplayEntry),
-        ("登录 Windows 时启动", "开机 自启 自动启动 登录启动 startup login", LoginToggle),
-        ("贴边与窗口尺寸", "位置 大小 恢复 重置 解除贴边 dock size", SizeEntry),
+        ("登录 Windows 时启动", "开机启动 开机自启 自启动 自动启动 登录启动 startup login", LoginToggle),
+        ("贴边与窗口尺寸", "位置 大小 恢复默认 重置窗口 解除贴边 dock size", SizeEntry),
         ("卡片排列", "横排 竖排 自动 布局 layout", LayoutEntry),
         ("快捷键录入与触发", "热键 按下 松开 快捷键录制 hotkey shortcut", HotkeyInput),
-        ("竖排卡片紧凑显示", "布局 密度 单行 compact", CompactCardsToggle),
-        ("锁定卡片位置和尺寸", "布局锁定 拖动 缩放 lock", LockCardsToggle),
+        ("竖排卡片紧凑显示", "布局 密度 紧凑模式 单行 compact", CompactCardsToggle),
+        ("锁定卡片位置和尺寸", "布局锁定 锁定布局 拖动 缩放 lock", LockCardsToggle),
         ("新增与管理分区", "卡片 删除 改名 重命名 section", AddSectionEntry),
-        ("Windows 通知", "权限 监听 已读 移除 诊断 测试 notification", NotificationOptions),
+        ("Windows 通知", "通知权限 系统通知 监听 已读移除 诊断 测试 notification", NotificationOptions),
         ("通知与静音规则", "消息 关闭 静音 恢复 mute", MuteEntry),
         ("GitHub 通知", "仓库 未读 收件箱 issue pull request", GitHubEntry),
-        ("Todoist 待办", "项目 任务 同步 todo", TodoEntry),
+        ("Todoist 待办", "项目 任务同步 待办事项 todo", TodoEntry),
         ("额度", "用量 Codex Dot quota usage", UsageEntry),
-        ("版本与更新", "下载 检查更新 预发布 自动更新 update version", UpdateEntry),
+        ("版本与更新", "下载 检查更新 检查新版本 预发布 自动更新 update version", UpdateEntry),
         ("扩展卡片", "插件 选择可信扩展 刷新 停止 extension plugin", ExtensionEntry)
     ];
 
