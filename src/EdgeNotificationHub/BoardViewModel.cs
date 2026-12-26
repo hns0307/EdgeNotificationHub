@@ -147,6 +147,29 @@ internal sealed partial class BoardViewModel : ObservableObject
         Save();
     }
 
+    internal bool ReorderVisible(SectionViewModel section, bool horizontal, HubCard[] snapshot, int from, int to)
+    {
+        if (CardsLocked || Horizontal != horizontal || !Sections.Contains(section) || !section.IsExpanded ||
+            (uint)from >= snapshot.Length || (uint)to >= snapshot.Length || from == to ||
+            !section.Cards.SequenceEqual(snapshot, ReferenceEqualityComparer.Instance)) return false;
+
+        // Rotate only visible slots. The notification insertion point and temporarily
+        // absent sources must keep their exact positions when they return.
+        var order = section.Model.Order(horizontal);
+        var slots = new int[snapshot.Length];
+        int next = 0;
+        for (int i = 0; i < order.Count && next < snapshot.Length; i++)
+            if (order[i] == snapshot[next].Id) slots[next++] = i;
+        if (next != snapshot.Length) return false;
+        int step = Math.Sign(to - from);
+        for (int i = from; i != to; i += step)
+            order[slots[i]] = snapshot[i + step].Id;
+        order[slots[to]] = snapshot[from].Id;
+        section.Refresh(cards, horizontal);
+        Save();
+        return true;
+    }
+
     internal SectionViewModel? SourceOf(HubCard card) => Sections.FirstOrDefault(section => section.Cards.Contains(card));
 
     internal int GitHubUnreadCount { get; private set; }

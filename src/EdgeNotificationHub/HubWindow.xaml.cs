@@ -996,7 +996,43 @@ public partial class HubWindow : Window
             actions.Add((NotificationCenter.DisableLabel, () => board.Notifications.SetRule(sourceRow, null)));
         }
         if (!board.CardsLocked) actions.Add(("恢复卡片默认尺寸", () => ResetCard(item, card)));
-        ShowActionMenu(item, actions, MoveMenu(card));
+        ShowActionMenu(item, actions, OrderMenu(card), MoveMenu(card));
+    }
+
+    private MenuItem? OrderMenu(HubCard card)
+    {
+        if (board.CardsLocked || board.SourceOf(card) is not { IsExpanded: true } source ||
+            source.Cards.Count < 2) return null;
+        bool horizontal = board.Horizontal;
+        var snapshot = source.Cards.ToArray();
+        int from = Array.FindIndex(snapshot, c => ReferenceEquals(c, card));
+        if (from < 0) return null;
+        var menu = new MenuItem { Header = "区内排序" };
+        menu.SetResourceReference(ForegroundProperty, "Ink");
+        void Add(string label, int to)
+        {
+            var option = new MenuItem { Header = label };
+            option.SetResourceReference(ForegroundProperty, "Ink");
+            option.Click += (_, _) =>
+            {
+                if (!board.ReorderVisible(source, horizontal, snapshot, from, to)) return;
+                Dispatcher.BeginInvoke(() =>
+                {
+                    if (closing || CurrentPage != PanelPage.Board || !source.IsExpanded) return;
+                    var item = FindInVisualTree<ListBoxItem>(BoardScroll, i => ReferenceEquals(i.Content, card));
+                    if (item is null) return;
+                    item.IsSelected = true;
+                    item.BringIntoView();
+                    item.Focus();
+                }, DispatcherPriority.Loaded);
+            };
+            menu.Items.Add(option);
+        }
+        if (from > 1) Add("移到首位", 0);
+        if (from > 0) Add("前移一位", from - 1);
+        if (from < snapshot.Length - 1) Add("后移一位", from + 1);
+        if (from < snapshot.Length - 2) Add("移到末位", snapshot.Length - 1);
+        return menu;
     }
 
     private MenuItem? MoveMenu(HubCard card)
@@ -1044,7 +1080,7 @@ public partial class HubWindow : Window
         e.Handled = true;
     }
 
-    private void ShowActionMenu(FrameworkElement target, IEnumerable<(string Label, Action Run)> actions, MenuItem? extra = null)
+    private void ShowActionMenu(FrameworkElement target, IEnumerable<(string Label, Action Run)> actions, params MenuItem?[] extras)
     {
         if (actionMenu is not null) actionMenu.IsOpen = false;
         var menu = new ContextMenu { PlacementTarget = target, Placement = PlacementMode.Bottom };
@@ -1058,7 +1094,8 @@ public partial class HubWindow : Window
             item.Click += (_, _) => run();
             menu.Items.Add(item);
         }
-        if (extra is not null) menu.Items.Add(extra);
+        foreach (var extra in extras)
+            if (extra is not null) menu.Items.Add(extra);
         restoringCardFocus = true;
         try { target.Focus(); }
         finally { restoringCardFocus = false; }
