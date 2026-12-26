@@ -22,10 +22,11 @@ internal static partial class Program
         doc.Updates.Automatic = false;
         var board = new BoardViewModel(doc, store, DemoCards.All);
         const string title = "扩展长标题 · 模拟项目跟踪与审核队列的当前状态还有其他信息";
+        const string clockTitle = "世界时钟与跨时区日程 · 标题较长的扩展卡片";
         HubCard[] Snapshot(string source) => ExtensionProtocol.Parse(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(
             new { protocolVersion = 1, cards = new[] {
                 new { id = "queue", title, summary = "synthetic-private-value" },
-                new { id = "clock", title = "时钟", summary = "午后" }
+                new { id = "clock", title = clockTitle, summary = "" }
             }})), source);
         var cards = Snapshot("fixture");
         var first = cards[0];
@@ -60,6 +61,21 @@ internal static partial class Program
         {
             hub.Show();
             Pump();
+            var scroll = (ScrollViewer)hub.FindName("BoardScroll");
+            ListBoxItem Clock() => Find<ListBoxItem>(scroll, i => i.Content is HubCard c && c.Id == cards[1].Id)!;
+            TextBlock Field(string name) => Find<TextBlock>(Clock(), t => t.Name == name)!;
+            Require(Clock().ActualHeight == CompactWorkCard.Height && Field("WorkTitle").ActualWidth > 92 &&
+                !Field("Caption").IsVisible && scroll.ScrollableWidth < 1, "title-only extension uses the full compact row");
+            board.ReplaceExtensionCards([first, cards[1] with { Summary = "午后" }]);
+            Pump();
+            Require(Clock().ActualHeight == CompactWorkCard.Height && Field("WorkTitle").ActualWidth <= 92 &&
+                Field("Caption") is { Text: "午后", IsVisible: true, ActualWidth: > 0 },
+                "an arriving summary restores the compact split");
+            board.ReplaceExtensionCards(cards);
+            Pump();
+            Require(Field("WorkTitle").ActualWidth > 92 && !Field("Caption").IsVisible,
+                "a refresh can return to a title-only extension");
+            Console.WriteLine("PASS #57 320 DIP compact extension title and summary transitions");
             ((Button)hub.FindName("SettingsButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Pump();
             Require(choices.Items.Count == 2 && Choice(title).IsChecked == true &&
@@ -67,9 +83,9 @@ internal static partial class Program
             Toggle(title);
             Require(board.SourceOf(first) is null && board.SourceOf(cards[1]) is not null &&
                 store.Read().HiddenExtensionCards.SetEquals([first.Id]) && Layout() == before, "hide one while locked");
-            Toggle("时钟");
+            Toggle(clockTitle);
             Require(board.SourceOf(cards[1]) is null && choices.Items.Count == 2, "all hidden remains reversible");
-            Toggle("时钟");
+            Toggle(clockTitle);
             board.ReplaceExtensionCards([]);
             Pump();
             Require(!choices.IsVisible, "no stale extension titles after stop");

@@ -196,6 +196,17 @@
                     <Setter TargetName="Caption" Property="Margin" Value="8,0,0,0" />
                     <Setter TargetName="Caption" Property="VerticalAlignment" Value="Center" />
                 </DataTrigger>
+                <!-- A title-only extension should not reserve an empty summary column. -->
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding Kind}" Value="Extension" />
+                        <Condition Binding="{Binding Summary}" Value="" />
+                        <Condition Binding="{Binding Height, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="{x:Static local:CompactWorkCard.Height}" />
+                    </MultiDataTrigger.Conditions>
+                    <Setter TargetName="WorkTitle" Property="DockPanel.Dock" Value="Top" />
+                    <Setter TargetName="WorkTitle" Property="MaxWidth" Value="Infinity" />
+                    <Setter TargetName="Caption" Property="Visibility" Value="Collapsed" />
+                </MultiDataTrigger>
             </DataTemplate.Triggers>
         </DataTemplate>
         <Style x:Key="MeterLabel" TargetType="TextBlock" BasedOn="{StaticResource TileNote}">
