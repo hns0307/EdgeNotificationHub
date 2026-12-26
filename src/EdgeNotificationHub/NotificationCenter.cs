@@ -12,7 +12,10 @@ internal sealed record MutePreset(int Minutes, string Display)
 }
 
 internal sealed record AppRow(string Key, string Name, string Status, bool Visible, bool HasUnread,
-    IReadOnlyList<ToastRow> Messages);
+    IReadOnlyList<ToastRow> Messages)
+{
+    public bool ShowSourceActions { get; init; } = Visible;
+}
 internal readonly record struct ToastKey(string App, uint Id, DateTimeOffset Created);
 internal sealed record ToastRow(ToastItem Item, bool Unread)
 {
@@ -70,6 +73,33 @@ internal sealed partial class NotificationCenter : ObservableObject
             OnPropertyChanged();
             board.Save();
         }
+    }
+
+    public bool HidePreviews
+    {
+        get => board.Document.HideToastPreviews;
+        set
+        {
+            if (value == HidePreviews) return;
+            board.Document.HideToastPreviews = value;
+            OnPropertyChanged();
+            // Reproject only the home cards. Do not read, expire rules or
+            // change the current notification list, filter or detail.
+            board.ReplaceNotifications(Rows.Where(r => r.Visible).Select(HomeCard), board.GitHubUnreadCount);
+            board.Save();
+        }
+    }
+
+    private HubCard HomeCard(AppRow row)
+    {
+        var latest = row.Messages[0];
+        // Both the compact tile and its tooltip consume the same card data.
+        string summary = HidePreviews
+            ? $"{latest.Item.Created.ToLocalTime():MM-dd HH:mm} · {row.Messages.Count} 条"
+            : latest.Value;
+        return new(row.Key, CardKind.Notifications, $"通知 · {row.Status}", row.Name, summary,
+            HidePreviews ? [] : row.Messages.Take(4).Select(m => new CardLine(m.Label, m.Value)).ToArray(), Demo)
+            { UnreadCount = row.Messages.Count(m => m.Unread) };
     }
 
     public const string DisableLabel = "Hub 内持续关闭";
@@ -348,6 +378,7 @@ internal sealed partial class NotificationCenter : ObservableObject
 
     internal void Stop(string reason = "监听已关闭")
     {
+        ClearFilter();
         Enabled = false;
         AllowRemoval = false;
         RemovalStatus = "";
@@ -377,12 +408,20 @@ internal sealed partial class NotificationCenter : ObservableObject
 
     internal void MarkRead(AppRow row)
     {
+        // A card menu can stay open across refreshes. Intersect the captured
+        // messages with the currently visible source, including the full payload:
+        // a replacement can reuse the ID and timestamp but change its text.
+        if (!row.Visible || !row.ShowSourceActions ||
+            Rows.FirstOrDefault(r => r.Visible && r.Key == row.Key) is not { } current) return;
+        var captured = row.Messages.Where(m => m.Unread).Select(m => m.Item).ToHashSet();
         // A transient gap in a snapshot must not turn an already read item into
         // a candidate for automatic removal. Prune old markers on bulk actions only.
         if (groupRead.Count >= 4096) groupRead.IntersectWith(items.Select(Marker));
-        foreach (var item in items.Where(t => !IsDuplicate(t) && Key(t.AppId) == row.Key))
-            groupRead.Add(Marker(item));
-        Render();
+        bool changed = false;
+        foreach (var message in current.Messages)
+            if (message.Unread && captured.Contains(message.Item))
+                changed |= groupRead.Add(Marker(message.Item));
+        if (changed) Render();
     }
 
     private ToastKey? selected;
@@ -447,8 +486,7 @@ internal sealed partial class NotificationCenter : ObservableObject
             string name = group.First().Name;
             string state = count > 0 ? $"{count} 未读" : "已读";
             sources.Add(new(key, name, state, true, count > 0, messages));
-            cards.Add(new(key, CardKind.Notifications, $"通知 · {state}", name,
-                group.First().Preview, messages.Take(4).Select(m => new CardLine(m.Label, m.Value)).ToArray(), Demo) { UnreadCount = count });
+            cards.Add(HomeCard(sources[^1]));
         }
         foreach (var (key, rule) in CurrentRules)
         {
@@ -460,7 +498,7 @@ internal sealed partial class NotificationCenter : ObservableObject
         if (InMessage) RefreshMessage();
         if (Demo || Enabled)
             Status = items.Length == 0 ? "已连接 · 暂无通知"
-                : merged == items.Length ? "相关消息已合并至 GitHub 卡片"
+                : merged == items.Length ? "相关消息已合并，点「GitHub」查看"
                 : cards.Count == 0 ? "暂无活动通知" : $"{cards.Count} 个应用 · {unread} 条未读";
         if (merged > 0 && merged < items.Length) Status += $" · 已合并 {merged} 条 GitHub 通知";
         string label = Demo ? "通知演示" : "通知";

@@ -54,6 +54,8 @@ internal sealed class LayoutDocument
     public int Version { get; set; } = 1;
     public LayoutMode Mode { get; set; }
     public bool CompactCards { get; set; }
+    internal static bool IsBuiltInCard(string id) => id is "tasks" or "github" or "quota" or "system";
+    public HashSet<string> HiddenBuiltInCards { get; set; } = [];
     public HashSet<string> HiddenExtensionCards { get; set; } = [];
     public bool CardsLocked { get; set; }
     public List<SectionLayout> Sections { get; set; } = [];
@@ -67,6 +69,7 @@ internal sealed class LayoutDocument
     public UpdatePreferences Updates { get; set; } = new();
     public TodoCache Todo { get; set; } = new();
     public int QuickMuteMinutes { get; set; } = 60;
+    public bool HideToastPreviews { get; set; }
     public bool NotificationGuideDismissed { get; set; }
     public bool? ResumeNotifications { get; set; }
     // Null is off until the user has confirmed the consequences at least once.

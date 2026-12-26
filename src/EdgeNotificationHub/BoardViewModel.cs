@@ -17,6 +17,7 @@ internal sealed partial class BoardViewModel : ObservableObject
     public UpdateViewModel Updates { get; }
     public SystemMonitorViewModel Monitor { get; } = new();
     public TaskbarViewModel Taskbar { get; } = new();
+    public IReadOnlyList<BuiltInCardChoice> BuiltInChoices { get; }
     public ExtensionBoard Extensions { get; }
     public TodoBoard Todo { get; }
     public UsageViewModel Usage { get; } = new(new CodexUsageSource(), TimeProvider.System);
@@ -62,6 +63,8 @@ internal sealed partial class BoardViewModel : ObservableObject
         this.cards["quota"] = new("quota", CardKind.Usage, "额度", "Codex 额度", "", []);
         this.cards["github"] = new("github", CardKind.GitHub, "协作", "GitHub", "", []);
         Document = document;
+        BuiltInChoices = this.cards.Values.Where(card => LayoutDocument.IsBuiltInCard(card.Id))
+            .Select(card => new BuiltInCardChoice(this, card.Id, card.Title)).ToArray();
         Updates = new(document.Updates, clock ?? TimeProvider.System, () => Save());
         layoutIndex = (int)document.Mode;
         compactCards = document.CompactCards;
@@ -70,7 +73,11 @@ internal sealed partial class BoardViewModel : ObservableObject
         hotkeyText = document.Hotkey.ToString();
         hotkeyOnRelease = document.HotkeyTrigger == HotkeyTrigger.Release;
         Sections = new(document.Sections.Select(section => new SectionViewModel(section, this)));
-        Sections.CollectionChanged += (_, _) => previousExpansion = null;
+        Sections.CollectionChanged += (_, _) =>
+        {
+            previousExpansion = null;
+            RefreshSectionMoves();
+        };
         Notifications = new NotificationCenter(this, reader, clock);
         GitHub = new GitHubViewModel(new GitHubSource(), Notifications, clock ?? TimeProvider.System);
         RefreshSections();
@@ -116,6 +123,26 @@ internal sealed partial class BoardViewModel : ObservableObject
         Save();
     }
 
+    private void RefreshSectionMoves()
+    {
+        foreach (var section in Sections) section.RefreshMoveOptions();
+    }
+
+    internal bool MoveSection(SectionViewModel section, int delta)
+    {
+        if (CardsLocked || delta is not (-1 or 1)) return false;
+        int from = Sections.IndexOf(section), to = from + delta;
+        if (from < 0 || to < 0 || to >= Sections.Count ||
+            Document.Sections.Count != Sections.Count || Document.Sections[from] != section.Model) return false;
+
+        // The same section owns both orders, including slots for currently hidden cards.
+        Document.Sections.RemoveAt(from);
+        Document.Sections.Insert(to, section.Model);
+        Sections.Move(from, to);
+        Save();
+        return true;
+    }
+
     // Deletion transfers both saved orders, including slots hidden by mute rules.
     private bool CanDeleteSection(SectionViewModel? section) =>
         section is not null && Sections.Contains(section) &&
@@ -145,6 +172,29 @@ internal sealed partial class BoardViewModel : ObservableObject
         if (source != target)
             target.Refresh(cards, Horizontal);
         Save();
+    }
+
+    internal bool ReorderVisible(SectionViewModel section, bool horizontal, HubCard[] snapshot, int from, int to)
+    {
+        if (CardsLocked || Horizontal != horizontal || !Sections.Contains(section) || !section.IsExpanded ||
+            (uint)from >= snapshot.Length || (uint)to >= snapshot.Length || from == to ||
+            !section.Cards.SequenceEqual(snapshot, ReferenceEqualityComparer.Instance)) return false;
+
+        // Rotate only visible slots. The notification insertion point and temporarily
+        // absent sources must keep their exact positions when they return.
+        var order = section.Model.Order(horizontal);
+        var slots = new int[snapshot.Length];
+        int next = 0;
+        for (int i = 0; i < order.Count && next < snapshot.Length; i++)
+            if (order[i] == snapshot[next].Id) slots[next++] = i;
+        if (next != snapshot.Length) return false;
+        int step = Math.Sign(to - from);
+        for (int i = from; i != to; i += step)
+            order[slots[i]] = snapshot[i + step].Id;
+        order[slots[to]] = snapshot[from].Id;
+        section.Refresh(cards, horizontal);
+        Save();
+        return true;
     }
 
     internal SectionViewModel? SourceOf(HubCard card) => Sections.FirstOrDefault(section => section.Cards.Contains(card));
@@ -202,6 +252,15 @@ internal sealed partial class BoardViewModel : ObservableObject
         RefreshSourceCards(added);
     }
 
+    internal void SetBuiltInVisible(string id, bool visible)
+    {
+        if (!LayoutDocument.IsBuiltInCard(id)) return;
+        var hidden = Document.HiddenBuiltInCards;
+        if (!(visible ? hidden.Remove(id) : hidden.Add(id))) return;
+        RefreshSections();
+        Save();
+    }
+
     internal void SetExtensionVisible(HubCard card, bool visible)
     {
         if (card.Kind != CardKind.Extension || !ReferenceEquals(cards.GetValueOrDefault(card.Id), card)) return;
@@ -242,6 +301,7 @@ internal sealed partial class BoardViewModel : ObservableObject
     partial void OnCardsLockedChanged(bool value)
     {
         Document.CardsLocked = value;
+        RefreshSectionMoves();
         Save();
     }
 
@@ -322,6 +382,14 @@ internal sealed partial class SectionViewModel(SectionLayout model, BoardViewMod
     public bool HasMeters => Cards.Any(card => card.Kind is CardKind.Usage or CardKind.System);
     [ObservableProperty] private int unreadCount;
     public bool IsExpanded => Model.IsExpanded;
+    public bool CanMoveUp => !Board.CardsLocked && Board.Sections.FirstOrDefault() != this;
+    public bool CanMoveDown => !Board.CardsLocked && Board.Sections.LastOrDefault() != this;
+
+    internal void RefreshMoveOptions()
+    {
+        OnPropertyChanged(nameof(CanMoveUp));
+        OnPropertyChanged(nameof(CanMoveDown));
+    }
 
     [RelayCommand]
     private void ToggleExpanded() => Board.ToggleSection(this);
@@ -350,7 +418,7 @@ internal sealed partial class SectionViewModel(SectionLayout model, BoardViewMod
         int index = 0;
         foreach (string id in Model.Order(horizontal))
         {
-            if (!available.TryGetValue(id, out var card) ||
+            if (!available.TryGetValue(id, out var card) || Board.Document.HiddenBuiltInCards.Contains(id) ||
                 (card.Kind == CardKind.Extension && Board.Document.HiddenExtensionCards.Contains(id)))
                 continue;
             if (index == Cards.Count)
@@ -363,5 +431,21 @@ internal sealed partial class SectionViewModel(SectionLayout model, BoardViewMod
             Cards.RemoveAt(Cards.Count - 1);
         UnreadCount = Cards.Sum(card => card.Kind == CardKind.GitHub ? Board.GitHubUnreadCount : card.UnreadCount);
         if (HasMeters != hadMeters) OnPropertyChanged(nameof(HasMeters));
+    }
+}
+
+internal sealed class BuiltInCardChoice(BoardViewModel board, string id, string title) : ObservableObject
+{
+    internal string Id => id;
+    public string Title => title;
+    public bool ShowOnBoard
+    {
+        get => !board.Document.HiddenBuiltInCards.Contains(id);
+        set
+        {
+            if (value == ShowOnBoard) return;
+            board.SetBuiltInVisible(id, value);
+            OnPropertyChanged();
+        }
     }
 }

@@ -64,6 +64,78 @@ internal static partial class Program
         {
             hub.Show();
             Pump();
+            MenuItem? Order() => hub.ActiveActionMenu!.Items.OfType<MenuItem>()
+                .SingleOrDefault(m => m.Header as string == "区内排序");
+            MenuItem ActionNamed(string label)
+            {
+                Open(true);
+                var menu = Order()!;
+                menu.IsSubmenuOpen = true;
+                Pump();
+                var action = menu.Items.OfType<MenuItem>().Single(m => m.Header as string == label);
+                CloseMenu();
+                return action;
+            }
+
+            var vertical = home.Model.Vertical.ToArray();
+            var horizontal = home.Model.Horizontal.ToArray();
+            var tasks = board.BuiltInChoices.Single(c => c.Id == "tasks");
+            var staleOrder = ActionNamed("前移一位");
+            tasks.ShowOnBoard = false;
+            Pump();
+            Choose(staleOrder);
+            Require(home.Model.Vertical.SequenceEqual(vertical), "visibility change invalidates a menu snapshot");
+            Choose(ActionNamed("后移一位"));
+            var hiddenOrder = store.Read().Sections[0];
+            Require(hiddenOrder.Vertical.SequenceEqual(new[] { "tasks", "github", "notifications", card.Id }) &&
+                hiddenOrder.Horizontal.SequenceEqual(horizontal), "hidden built-in and notification positions survive visible rotation");
+            var blocked = ActionNamed("前移一位");
+            board.CardsLocked = true;
+            Choose(blocked);
+            Require(home.Model.Vertical.SequenceEqual(hiddenOrder.Vertical) && !board.MoveSection(home, 1),
+                "lock protects section and visible order");
+            board.CardsLocked = false;
+            Choose(ActionNamed("前移一位"));
+            tasks.ShowOnBoard = true;
+            Pump();
+            Require(home.Model.Vertical.SequenceEqual(vertical) && home.Cards[0].Id == "tasks" &&
+                reader.RemovalAttempts == 0, "restore hidden card in original slot");
+            Console.WriteLine("PASS integration #98+#100+#102 hidden slots, lock and order restoration");
+            var oldNext = ActionNamed("后移一位");
+            Choose(ActionNamed("前移一位"));
+            Require(home.Cards[0] == card && Find<ListBoxItem>(hub, i => ReferenceEquals(i.Content, card))!.IsSelected,
+                "move selection with the same card");
+            var toEnd = ActionNamed("移到末位");
+            Choose(toEnd);
+            var moved = store.Read().Sections[0];
+            Require(moved.Vertical.SequenceEqual(new[] { "tasks", "github", "notifications", card.Id }) &&
+                horizontal.SequenceEqual(moved.Horizontal), "visible rotation preserves the hidden anchor and other layout");
+            var toStart = ActionNamed("移到首位");
+            board.CardsLocked = true;
+            Choose(toStart);
+            Open(false);
+            Require(Order() is null && home.Cards.Last() == card, "locked order menu and stale action");
+            CloseMenu();
+            board.CardsLocked = false;
+            board.LayoutIndex = (int)LayoutMode.Horizontal;
+            Pump();
+            Choose(toStart);
+            Require(home.Model.Horizontal.SequenceEqual(horizontal), "vertical menu cannot reorder horizontal cards");
+            Choose(ActionNamed("后移一位"));
+            Require(home.Cards.Last() == card && home.Model.Vertical.SequenceEqual(moved.Vertical),
+                "horizontal reorder affects only that layout");
+            Choose(ActionNamed("前移一位"));
+            board.LayoutIndex = (int)LayoutMode.Vertical;
+            Pump();
+            Choose(ActionNamed("移到首位"));
+            Choose(oldNext);
+            Require(home.Cards[0] == card, "old order snapshot cannot be replayed after a different move");
+            Choose(ActionNamed("后移一位"));
+            Require(home.Model.Vertical.SequenceEqual(vertical) && home.Model.Horizontal.SequenceEqual(horizontal) &&
+                board.Notifications.UnreadCount == 1 && reader.Reads == reads && reader.RemovalAttempts == 0,
+                "round trip restores both orders without opening or reading a message");
+            Console.WriteLine("PASS #101 WPF in-section ordering, hidden slots, keyboard, selection and stale commands");
+
             var move = Open(false)!;
             move.IsSubmenuOpen = true;
             Pump();
@@ -100,7 +172,7 @@ internal static partial class Program
                 reader.Reads == reads && reader.RemovalAttempts == 0, "deleted destination leaves message and source intact");
             board.DeleteSectionCommand.Execute(home);
             Pump();
-            Require(board.Sections.Count == 1 && Open(true) is null, "no move submenu on a single section");
+            Require(board.Sections.Count == 1 && Open(true) is null && Order() is not null, "no move submenu on a single section");
             CloseMenu();
             Console.WriteLine("PASS #88 WPF card move menu, keyboard, folded destination, SQLite, lock and stale menu actions");
         }
