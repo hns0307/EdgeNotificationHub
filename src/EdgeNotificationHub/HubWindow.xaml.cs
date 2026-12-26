@@ -934,7 +934,8 @@ public partial class HubWindow : Window
 
     private void SectionKeyboard(object sender, KeyEventArgs e)
     {
-        if (e.Key != Key.Apps && !(e.Key == Key.F10 && Keyboard.Modifiers == ModifierKeys.Shift)) return;
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (key != Key.Apps && !(key == Key.F10 && Keyboard.Modifiers == ModifierKeys.Shift)) return;
         if (sender is not Button { DataContext: SectionViewModel section } button) return;
         e.Handled = true;
         if (!e.IsRepeat) ShowSectionMenu(button, section);
@@ -952,7 +953,16 @@ public partial class HubWindow : Window
             ("全部展开", () => board.SetSectionsExpanded(_ => true))
         };
         if (board.CanUndoExpansion) actions.Add(("撤销上次批量调整", board.UndoExpansion));
-        ShowActionMenu(button, actions);
+        // Expanding earlier sections can push the invoking heading off screen.
+        Action KeepInView(Action change) => () =>
+        {
+            change();
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (button.IsVisible && button.DataContext == section) button.BringIntoView();
+            }, DispatcherPriority.Loaded);
+        };
+        ShowActionMenu(button, actions.Select(action => (action.Label, KeepInView(action.Run))));
     }
 
     private void CardKeyboard(object sender, KeyEventArgs e)

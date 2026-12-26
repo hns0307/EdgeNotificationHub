@@ -83,9 +83,9 @@ internal static partial class Program
                     Environment.TickCount, key) { RoutedEvent = ev });
             Pump();
         }
-        void SectionAction(string label, bool mouse = false)
+        void SectionAction(string label, bool mouse = false, SectionViewModel? target = null)
         {
-            var button = Header(section);
+            var button = Header(target ?? section);
             if (mouse)
                 button.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Right)
                     { RoutedEvent = UIElement.MouseRightButtonUpEvent });
@@ -139,7 +139,18 @@ internal static partial class Program
             CheckFolded(4, 2);
             Require(store.Read().Sections.All(s => !s.IsExpanded) &&
                 board.Sections.All(s => !Drag.GetIsDropTarget(List(s))), "collapsed sections persist without drop targets");
-            SectionAction("全部展开");
+            var viewport = (ScrollViewer)hub.FindName("BoardScroll");
+            var bottom = Header(empty);
+            bottom.BringIntoView();
+            Pump();
+            Require(AutomationProperties.GetAcceleratorKey(bottom) == "Shift+F10" &&
+                AutomationProperties.GetHelpText(bottom).Contains("批量"), "announce the keyboard menu");
+            SectionAction("全部展开", target: empty);
+            double y = Header(empty).TranslatePoint(new Point(), viewport).Y;
+            Require(y >= -1 && y + Header(empty).ActualHeight <= viewport.ActualHeight + 1,
+                "expanding earlier rows must keep the invoking header in view");
+            viewport.ScrollToTop();
+            Pump();
             Require(Orders() == before && win.Reads == reads && win.RemovalAttempts == 0 &&
                 center.UnreadCount == 2 && board.CanUndoExpansion, "batch actions are layout-only");
             Click(section);
