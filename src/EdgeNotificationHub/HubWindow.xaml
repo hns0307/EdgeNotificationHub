@@ -647,7 +647,7 @@
                         </Border>
                     </StackPanel>
                 </Button>
-                <Button DockPanel.Dock="Right" Content="窗口" Click="TaskbarClick" ToolTip="打开正在运行的应用与窗口"
+                <Button DockPanel.Dock="Right" x:Name="WindowListEntry" Content="窗口" Click="TaskbarClick" ToolTip="打开正在运行的应用与窗口"
                         Style="{StaticResource ToolbarButton}" AutomationProperties.Name="窗口" Margin="0,0,4,0"
                         Tag="M2,0 H12 Q14,0 14,2 V11 Q14,13 12,13 H2 Q0,13 0,11 V2 Q0,0 2,0 Z M0,4 H14 M5,17 H16 Q18,17 18,15 V5" />
                 <Border x:Name="Grip" Background="Transparent" Cursor="SizeAll" Padding="0,0,4,0"
@@ -1223,6 +1223,7 @@
                   Visibility="{Binding Open, Converter={StaticResource VisibleIf}}">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
                 <DockPanel LastChildFill="True" Margin="0,1,0,8">
@@ -1232,8 +1233,46 @@
                         <TextBlock Text="{Binding Status}" Style="{StaticResource StatusText}" />
                     </StackPanel>
                 </DockPanel>
-                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <DockPanel Grid.Row="1" Margin="0,0,0,6">
+                    <Button DockPanel.Dock="Right" Style="{StaticResource QuietButton}" Content="清除" Click="ClearWindowSearch"
+                            IsEnabled="{Binding Searching}" Padding="6,2" Margin="4,0,0,0" />
                     <Grid>
+                        <TextBox x:Name="WindowSearch" Text="{Binding Query, UpdateSourceTrigger=PropertyChanged}"
+                                 PreviewKeyDown="WindowSearchKey" TextChanged="WindowSearchChanged" IsUndoEnabled="False"
+                                 MaxLength="120" Padding="6,2" AutomationProperties.Name="查找应用或窗口标题" />
+                        <TextBlock Text="应用或窗口标题 (Ctrl+F)" IsHitTestVisible="False" VerticalAlignment="Center" Margin="8,0"
+                                   Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Text, ElementName=WindowSearch}" Value="">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </Grid>
+                </DockPanel>
+                <ScrollViewer x:Name="WindowScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <Grid>
+                        <ItemsControl x:Name="WindowMatches" ItemsSource="{Binding Matches}" Visibility="{Binding Searching, Converter={StaticResource VisibleIf}}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Click="TaskbarWindowClick" PreviewMouseRightButtonUp="ActionRowContext" HorizontalContentAlignment="Stretch"
+                                            Margin="0,0,0,5" Padding="8,5" ToolTip="{Binding Title}" AutomationProperties.Name="{Binding Title}">
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                                            <DockPanel>
+                                                <TextBlock DockPanel.Dock="Right" Text="{Binding State}" Style="{StaticResource StatusText}" Margin="6,0,0,0" />
+                                                <TextBlock Text="{Binding Application}" Style="{StaticResource StatusText}" TextTrimming="CharacterEllipsis" />
+                                            </DockPanel>
+                                        </StackPanel>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
                         <ItemsControl x:Name="TaskbarApps" ItemsSource="{Binding Apps}">
                             <ItemsControl.Style>
                                 <Style TargetType="ItemsControl">
@@ -1241,6 +1280,9 @@
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding Selected}" Value="{x:Null}">
                                             <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Searching}" Value="True">
+                                            <Setter Property="Visibility" Value="Collapsed" />
                                         </DataTrigger>
                                     </Style.Triggers>
                                 </Style>
