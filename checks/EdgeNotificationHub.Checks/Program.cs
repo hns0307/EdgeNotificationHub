@@ -44,6 +44,14 @@ internal static partial class Program
             Require(data.Codex.Length > 0, "No Codex window returned");
             return;
         }
+        if (args is ["--login"])
+        {
+            var app = new App { ResourcesOnly = true };
+            app.InitializeComponent();
+            HubTheme.Apply(app.Resources, new());
+            CheckLoginEntry();
+            return;
+        }
         VerifyReleases().GetAwaiter().GetResult();
         CheckUpdatePolicy().GetAwaiter().GetResult();
         if (args is ["--updates"])
@@ -130,6 +138,7 @@ internal static partial class Program
             CheckCardInteraction(window, board);
             CheckCardSizing(window, board);
             CheckSettings(window, board);
+            CheckLoginEntry();
             CheckUpdateEntry();
             CheckNotificationNavigation(window, board);
             CheckWindowLook(window, board);

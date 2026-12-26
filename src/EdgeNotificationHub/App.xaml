@@ -84,6 +84,9 @@
                             <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="True" />
                         </DockPanel>
                         <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="{x:Null}">
+                                <Setter TargetName="Dot" Property="HorizontalAlignment" Value="Center" />
+                            </Trigger>
                             <Trigger Property="IsChecked" Value="True">
                                 <Setter TargetName="Switch" Property="Background" Value="{DynamicResource Accent}" />
                                 <Setter TargetName="Switch" Property="BorderBrush" Value="{DynamicResource Accent}" />
