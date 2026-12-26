@@ -24,6 +24,15 @@ internal static partial class Program
             CheckGitHub().GetAwaiter().GetResult();
             return;
         }
+        if (args is ["--todo"])
+        {
+            CheckTodo().GetAwaiter().GetResult();
+            var app = new App { ResourcesOnly = true };
+            app.InitializeComponent();
+            HubTheme.Apply(app.Resources, new());
+            CheckTodoAddEntry();
+            return;
+        }
         if (args is ["--notifications"])
         {
             CheckNotifications().GetAwaiter().GetResult();
@@ -135,6 +144,7 @@ internal static partial class Program
             }
             CheckThemePreview(app, window);
             CheckTaskbar(window, board);
+            CheckTodoAddEntry();
             CheckCardInteraction(window, board);
             CheckCardSizing(window, board);
             CheckSettings(window, board);
