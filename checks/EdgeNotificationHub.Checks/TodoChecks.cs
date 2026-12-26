@@ -66,6 +66,7 @@ internal static partial class Program
         internal string? Cursor;
         internal JsonElement Sent;
         internal bool LoseReply, IncompleteSnapshot, DelayedIssue;
+        internal string? ReadPayload;
         internal (Guid Uuid, Guid TempId) LastAdd;
         internal Action? AddReceived;
         internal TaskCompletionSource? ReadGate, WriteGate;
@@ -99,7 +100,8 @@ internal static partial class Program
                 var id = (++Reads).ToString();
                 Cursor = form["sync_token"];
                 if (ReadGate != null) await ReadGate.Task; // Simulate cancellation observed late.
-                if (IncompleteSnapshot) body = """{"full_sync":true,"sync_token":"broken"}""";
+                if (ReadPayload is not null) body = ReadPayload;
+                else if (IncompleteSnapshot) body = """{"full_sync":true,"sync_token":"broken"}""";
                 else if (DelayedIssue && Cursor == "snapshot")
                     body = """{"full_sync":false,"sync_token":"fresh","items":[{"id":"t","project_id":"p","content":"linked","description":"https://github.com/example/hub/issues/8"}]}""";
                 else body = JsonSerializer.Serialize(new { full_sync = true, sync_token = DelayedIssue ? "snapshot" : id,
@@ -153,6 +155,39 @@ internal static partial class Program
         await vm.Sync(force: true, add: true);
         Require(handler.Writes == 3 && vm.Status.Contains("不重复") && store.Read().Todo.Cursor == "fresh",
             "incremental catch-up after a delayed full snapshot prevents duplicate Issue tasks");
+
+        handler.DelayedIssue = false;
+        cached = store.Read().Todo;
+        foreach (var malformed in new[]
+        {
+            """{"id":"t","content":"incomplete"}""",
+            """{"id":"t","project_id":null,"content":"incomplete"}""",
+            """{"id":"t","project_id":"  ","content":"incomplete"}""",
+            """{"id":"t","project_id":{},"content":"incomplete"}"""
+        })
+        {
+            handler.ReadPayload = """{"full_sync":false,"sync_token":"bad","items":[""" + malformed + "]}";
+            await vm.Sync(force: true, add: true);
+            var retained = store.Read().Todo;
+            Require(handler.Writes == 3 && retained.Cursor == "fresh" && retained.Updated == cached.Updated &&
+                retained.Rows["t"] == cached.Rows["t"] && vm.Rows.Single() == cached.Rows["t"] &&
+                vm.Title == "skip write" && vm.Issue == "8" && vm.Status.Contains("本地缓存"),
+                "missing or invalid project_id must not evict an Issue task, advance the cursor or allow a duplicate add");
+        }
+        vm.Stop();
+        vm = Start();
+        handler.ReadPayload = """{"full_sync":false,"sync_token":"recovered","items":[]}""";
+        await vm.Toggle();
+        Require(handler.Cursor == "fresh" && vm.Rows.Single().Issue == "example/hub#8",
+            "restart resumes from the last valid delta with the linked task intact");
+        vm.Title = "skip write";
+        vm.Issue = "8";
+        await vm.Sync(force: true, add: true);
+        Require(handler.Writes == 3 && vm.Status.Contains("不重复"), "recovered task still blocks duplicate adds");
+        handler.ReadPayload = """{"full_sync":false,"sync_token":"moved","items":[{"id":"t","project_id":"other"}]}""";
+        await vm.Sync(force: true);
+        Require(handler.Writes == 3 && vm.Rows.Length == 0 && store.Read().Todo.Cursor == "moved",
+            "an explicit move to another project still removes the task");
         vm.Stop();
     }
 
