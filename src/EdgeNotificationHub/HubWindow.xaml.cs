@@ -30,7 +30,9 @@ public partial class HubWindow : Window
     private readonly DispatcherTimer notificationTimer = new() { Interval = TimeSpan.FromSeconds(5) };
     private readonly DispatcherTimer systemTimer = new() { Interval = TimeSpan.FromSeconds(2) };
     private readonly DispatcherTimer updateTimer = new() { Interval = TimeSpan.FromMinutes(1) };
-    private readonly SystemSampler sampler = new();
+    private Func<ISystemSampler>? createSampler;
+    private ISystemSampler? sampler;
+    private long sampleGeneration;
     private readonly CancellationTokenSource windowLifetime = new();
     private bool sampling;
     private HwndSource? source;
@@ -127,7 +129,11 @@ public partial class HubWindow : Window
                 systemTimer.Start();
                 RefreshVisibleCards();
             }
-            else systemTimer.Stop();
+            else
+            {
+                systemTimer.Stop();
+                RetireSampling();
+            }
         };
     }
 
@@ -169,6 +175,7 @@ public partial class HubWindow : Window
 
     internal void Start(bool login = false)
     {
+        StartMonitoring(() => new SystemSampler());
         nint handle = new WindowInteropHelper(this).EnsureHandle();
         source = HwndSource.FromHwnd(handle);
         source.AddHook(WindowMessage);
@@ -1298,6 +1305,8 @@ public partial class HubWindow : Window
 
     private void ShowPage(PanelPage page, FrameworkElement? anchor, PageVisit? returning = null)
     {
+        if (page != CurrentPage && (sampling || page is not (PanelPage.Board or PanelPage.System)))
+            RetireSampling();
         if (page == PanelPage.Board) visits.Clear();
         else if (returning is null && CurrentPage != PanelPage.Board && CurrentPage != page)
         {
@@ -1383,7 +1392,9 @@ public partial class HubWindow : Window
 
     private void RefreshVisibleCards()
     {
-        if (closing || source is null || !IsVisible) return;
+        if (closing || !IsVisible) return;
+        RefreshSystem();
+        if (source is null) return;
         if (board.Todo.Enabled)
             _ = board.Todo.Sync();
         if (board.Taskbar.Open)
@@ -1395,8 +1406,6 @@ public partial class HubWindow : Window
         if (board.Notifications.Open || board.GitHub.Open || CardDetails) return;
         if (!board.Monitor.Open)
             _ = board.Usage.RefreshAsync(false, windowLifetime.Token);
-        if (!board.Usage.Open)
-            RefreshSystem();
     }
 
     private void GitHubClick(object sender, RoutedEventArgs e) => TogglePage(PanelPage.GitHub, sender);
@@ -1439,28 +1448,57 @@ public partial class HubWindow : Window
     private async void RefreshUsageClick(object sender, RoutedEventArgs e) =>
         await board.Usage.RefreshAsync(true, windowLifetime.Token);
 
+    internal void StartMonitoring(Func<ISystemSampler> factory)
+    {
+        createSampler = factory;
+        if (IsVisible) RefreshSystem();
+    }
+
+    private bool NeedsSample() =>
+        !closing && IsVisible && !board.Monitor.Paused &&
+        (CurrentPage == PanelPage.System || (CurrentPage == PanelPage.Board &&
+            board.Sections.Any(s => s.IsExpanded && s.Cards.Any(c => c.Id == "system"))));
+
+    private void RetireSampling()
+    {
+        sampleGeneration++;
+        // The native counter query belongs to the in-flight reader until it exits.
+        if (sampling) return;
+        sampler?.Dispose();
+        sampler = null;
+    }
+
     private async void RefreshSystem()
     {
-        if (closing || sampling || !IsVisible || board.Monitor.Paused || board.Notifications.Open || CardDetails)
+        if (createSampler is null || sampling) return;
+        if (!NeedsSample())
+        {
+            if (sampler is not null) RetireSampling();
             return;
-        sampling = true;
+        }
+        long generation = sampleGeneration;
         bool details = board.Monitor.Open;
+        bool Current() => generation == sampleGeneration && NeedsSample() && board.Monitor.Open == details;
+        sampling = true;
         try
         {
-            var sample = await Task.Run(() => sampler.Read(details));
-            if (!closing && IsVisible && board.Monitor.Open == details)
-                board.Monitor.Apply(sample);
+            sampler ??= createSampler();
+            var sample = await sampler.ReadAsync(details);
+            if (Current()) board.Monitor.Apply(sample);
         }
         catch (Exception)
         {
-            if (!closing)
+            if (Current())
                 board.Monitor.Apply(new(null, null, null, "系统状态暂不可用", null, null, false, DateTime.Now));
         }
         finally
         {
             sampling = false;
-            if (closing) sampler.Dispose();
-            else if (details != board.Monitor.Open) RefreshSystem();
+            if (!Current())
+            {
+                RetireSampling();
+                if (NeedsSample()) RefreshSystem();
+            }
         }
     }
 
@@ -1506,7 +1544,8 @@ public partial class HubWindow : Window
     private void PauseClick(object sender, RoutedEventArgs e)
     {
         board.Monitor.Paused = !board.Monitor.Paused;
-        if (!board.Monitor.Paused) RefreshSystem();
+        if (board.Monitor.Paused) RetireSampling();
+        else RefreshSystem();
     }
 
     private void DismissNotificationGuide(object sender, RoutedEventArgs e) => board.Notifications.DismissGuide();
@@ -1624,7 +1663,7 @@ public partial class HubWindow : Window
         notificationTimer.Stop();
         systemTimer.Stop();
         updateTimer.Stop();
-        if (!sampling) sampler.Dispose();
+        RetireSampling();
         if (board.Notifications.Enabled)
             board.Notifications.Stop();
         strip?.Close();

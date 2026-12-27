@@ -9,6 +9,14 @@ internal static partial class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        if (args is ["--monitor-lifetime"])
+        {
+            var app = new App { ResourcesOnly = true, ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown };
+            app.InitializeComponent();
+            HubTheme.Apply(app.Resources, new());
+            CheckMonitorLifetime();
+            return;
+        }
         if (args is ["--release-hotkey"])
         {
             var app = new App { ResourcesOnly = true, ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown };
@@ -186,6 +194,7 @@ internal static partial class Program
                 Require(HitAt(width / 2, height / 2) is null, "Panel content isn't covered by resize grips");
             }
             CheckProcessSubtotal();
+            CheckMonitorLifetime();
             CheckThemePreview(app, window);
             CheckGitHubEntry();
             CheckCardMoveMenu();

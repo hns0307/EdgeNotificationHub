@@ -22,8 +22,15 @@ internal sealed record ProcessRow(int Pid, string Name, double? Cpu, long? Bytes
 internal sealed record SystemSample(double? Cpu, double? Memory, double? Gpu, string RamInfo,
     int? Count, ProcessRow[]? Processes, bool Warming, DateTime Time);
 
-internal sealed class SystemSampler : IDisposable
+internal interface ISystemSampler : IDisposable
 {
+    Task<SystemSample> ReadAsync(bool includeProcesses);
+}
+
+internal sealed class SystemSampler : ISystemSampler
+{
+    public Task<SystemSample> ReadAsync(bool includeProcesses) => Task.Run(() => Read(includeProcesses));
+
     private readonly CounterSeries gpu = new(@"\GPU Engine(*)\Utilization Percentage");
     private readonly CounterSeries cpuCounters = new(@"\Process V2(*)\% Processor Time");
     private (long Idle, long Total)? previous;
