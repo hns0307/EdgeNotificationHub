@@ -131,19 +131,26 @@ internal sealed partial class NotificationCenter : ObservableObject
     [ObservableProperty] private bool open;
     [ObservableProperty] private bool canProbe;
     [ObservableProperty] private string probeStatus = "";
-    private string? pendingProbe;
-    private DateTimeOffset probeDeadline;
+    private (string AppId, string Marker, DateTimeOffset Deadline)? pendingProbe;
 
-    internal void SendProbe(Action<string> send)
+    internal void SendProbe(Func<string, string> sendAndGetAppId)
     {
         if (!CanProbe || !Enabled || Busy) return;
         try
         {
             if (!CheckAccess()) return;
+        }
+        catch (Exception error)
+        {
+            // A failed listener preflight has the same privacy implications as a failed poll.
+            Fail(error);
+            return;
+        }
+        try
+        {
             var marker = "Hub-" + Guid.NewGuid().ToString("N")[..12];
-            send(marker);
-            pendingProbe = marker;
-            probeDeadline = clock.GetUtcNow().AddSeconds(25);
+            string appId = sendAndGetAppId(marker);
+            pendingProbe = (appId, marker, clock.GetUtcNow().AddSeconds(25));
             ProbeStatus = $"等待通知中心回传 {marker}…";
             CanProbe = false;
         }
@@ -339,10 +346,10 @@ internal sealed partial class NotificationCenter : ObservableObject
         if (initial) CanProbe = true;
         if (pendingProbe is { } probe)
         {
-            bool received = next.Any(t => t.Preview.Contains(probe, StringComparison.Ordinal));
-            if (received || clock.GetUtcNow() >= probeDeadline)
+            bool received = next.Any(t => t.AppId == probe.AppId && t.Preview.Contains(probe.Marker, StringComparison.Ordinal));
+            if (received || clock.GetUtcNow() >= probe.Deadline)
             {
-                ProbeStatus = received ? $"已从通知中心读回 {probe}" : "未收到测试通知，请检查系统通知设置。";
+                ProbeStatus = received ? $"已从通知中心读回 {probe.Marker}" : "未收到测试通知，请检查系统通知设置。";
                 pendingProbe = null;
                 CanProbe = true;
             }
