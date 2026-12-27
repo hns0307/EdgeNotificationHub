@@ -26,6 +26,8 @@ internal static partial class Program
         {
             var app = new App { ResourcesOnly = true };
             app.InitializeComponent();
+            // Quick-mute, snapshot-read and mute-entry checks each close their own window.
+            app.ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown;
             HubTheme.Apply(app.Resources, new());
             CheckMuteEntry();
             return;

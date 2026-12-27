@@ -51,7 +51,7 @@ internal sealed partial class NotificationCenter : ObservableObject
     }
 
     private bool IsDuplicate(ToastItem item) => githubKeys.Count > 0 &&
-        (item.GitHubKey ?? (item.Preview.Length <= 320
+        (item.GitHubKey ?? (item.Preview.Length <= ToastItem.PreviewLimit
             ? GitHubMatch.ForToast(item.AppId, item.Name, item.Preview) : null)) is { } key && githubKeys.Contains(key);
     private string Prefix => Demo ? "demo:" : "toast:";
     private string Key(string app) => Prefix + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(app)));

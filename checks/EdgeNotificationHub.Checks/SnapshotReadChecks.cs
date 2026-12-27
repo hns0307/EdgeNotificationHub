@@ -33,7 +33,8 @@ internal static partial class Program
         }
         MenuItem ReadAction()
         {
-            var tile = Find<ListBoxItem>(hub, i => i.Content is HubCard c && c.Id == key)!;
+            var tile = Find<ListBoxItem>(hub, i => i.Content is HubCard c && c.Id == key)
+                ?? throw new InvalidOperationException("missing notification card for the bulk-read menu");
             hub.ShowCardMenu((HubCard)tile.Content, tile);
             Pump();
             return hub.ActiveActionMenu!.Items.OfType<MenuItem>().Single(i => i.Header as string == NotificationCenter.ReadAllLabel);
@@ -64,6 +65,54 @@ internal static partial class Program
             Click(ReadAction());
             Require(center.UnreadCount == 1 && center.Rows.Single(r => r.Key != key).HasUnread &&
                 reader.Requests == 0 && reader.RemovalAttempts == 0, "fresh bulk action remains local");
+            string prefix = new('x', 320);
+            ToastItem Long(string tail) => ToastItem.FromText("one", "同名", 4, clock.Now, prefix + tail);
+            var before = Long("before");
+            var after = Long("after");
+            Require(before.Preview == prefix + "…" && before.Preview == after.Preview,
+                "the preview intentionally omits the changed text");
+            reader.Items = [before, other];
+            center.TickAsync().GetAwaiter().GetResult();
+            Pump();
+            var longMenu = ReadAction();
+            reader.Items = [after, other];
+            center.TickAsync().GetAwaiter().GetResult();
+            Pump();
+            Click(longMenu);
+            Require(center.UnreadCount == 2 && center.Rows.Single(r => r.Key == key).HasUnread,
+                "edits beyond the preview must invalidate a pending bulk read");
+            Click(ReadAction());
+            Require(center.UnreadCount == 1 && reader.RemovalAttempts == 0,
+                "an up-to-date menu still marks only the chosen group locally");
+            Console.WriteLine("PASS #116 WPF stale menu ignores edits beyond the 320-character preview");
+
+            var merged = original with { Id = 5, GitHubKey = "team/main#7" };
+            var gone = original with { Id = 6 };
+            var visible = original with { Id = 7 };
+            reader.Items = [merged, gone, visible, other];
+            center.TickAsync().GetAwaiter().GetResult();
+            Pump();
+            var partial = ReadAction();
+            center.SetGitHubThreads([new("issue", "team/main", 7, false, "sample", clock.Now)]);
+            reader.Items = [merged, visible, other];
+            center.TickAsync().GetAwaiter().GetResult();
+            Pump();
+            Click(partial);
+            Require(center.UnreadCount == 1 && center.Rows.Single(r => r.Key == key).Messages.Single().Item == visible,
+                "only the remaining visible message is read");
+            center.SetGitHubThreads([]);
+            reader.Items = [merged, gone, visible, other];
+            center.TickAsync().GetAwaiter().GetResult();
+            Pump();
+            var muted = ReadAction();
+            var source = center.Rows.Single(r => r.Key == key);
+            center.SetRule(source, TimeSpan.FromMinutes(15));
+            Click(muted);
+            center.Restore(source);
+            remaining = center.Rows.SelectMany(r => r.Messages).Where(m => m.Unread).Select(m => m.Item).ToHashSet();
+            Require(remaining.SetEquals([merged, gone, other]) && center.UnreadCount == 3 &&
+                reader.Requests == 0 && reader.RemovalAttempts == 0,
+                "merged, absent and muted messages keep their unread state after becoming visible again");
             Console.WriteLine("PASS #116 WPF snapshot-scoped bulk read, replacements, same-name sources and zero removals");
         }
         finally
