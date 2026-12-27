@@ -78,18 +78,29 @@ internal static partial class Program
             Press(Key.Enter);
             Require(activated.SequenceEqual(new uint[] { 1 }) && taskbar.Status.Contains("Windows"), "exact activation and rejection");
             var stale = Find<Button>(matches, b => b.DataContext is DeskWindow)!;
+            var closed = (DeskWindow)stale.DataContext;
             snapshot = [snapshot[1], snapshot[2]];
             taskbar.Refresh();
             Pump();
             Click(stale);
             Require(activated.Count == 1 && matches.Items.Count == 0 && taskbar.Status.Contains("没有"),
                 "no activation on refresh, no stale action");
+            // A replacement can reuse a handle in the same process and have
+            // exactly the same title. A delayed command still belongs to the old row.
+            snapshot = [closed with { }, .. snapshot];
+            taskbar.Refresh();
+            Pump();
+            taskbar.SwitchTo(closed);
+            Require(activated.Count == 1 && matches.Items.Count == 1,
+                "an equal replacement window cannot be activated by a stale command");
+            Press(Key.Enter);
+            Require(activated.SequenceEqual(new uint[] { 1, 1 }), "the current replacement remains selectable");
             Press(Key.Escape);
             Require(taskbar.Open && query.Text.Length == 0 && apps.IsVisible && !matches.IsVisible, "escape restores groups");
             query.Text = "Beta";
             Pump();
             Click(Find<Button>(matches, b => b.DataContext is DeskWindow)!);
-            Require(activated.SequenceEqual(new uint[] { 1, 2 }), "click precise result");
+            Require(activated.SequenceEqual(new uint[] { 1, 1, 2 }), "click precise result");
             taskbar.Open = false;
             Pump();
             Require(query.Text.Length == 0 && !query.CanUndo && matches.Items.Count == 0 &&

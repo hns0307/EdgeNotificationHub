@@ -1458,7 +1458,7 @@ public partial class HubWindow : Window
         var rows = board.Taskbar.Matches;
         if (rows.Length == 0) return;
         if (e.Key == Key.Enter && rows.Length == 1) board.Taskbar.SwitchTo(rows[0]);
-        else FindInVisualTree<Button>(WindowMatches, b => b.DataContext == rows[0])?.Focus();
+        else FindInVisualTree<Button>(WindowMatches, b => ReferenceEquals(b.DataContext, rows[0]))?.Focus();
     }
 
     private void TaskbarClick(object sender, RoutedEventArgs e) => TogglePage(PanelPage.Taskbar, sender);
