@@ -29,8 +29,9 @@ internal sealed partial class SystemMonitorViewModel : ObservableObject
     [ObservableProperty] private string empty = "正在读取进程…";
 
     [ObservableProperty] private string subtotal = "";
-    private bool listUnavailable;
-    private ProcessRow[] all = [];
+    // Only a completed sample can have zero matches. While waiting or after a
+    // failed read, changing the search or sort must preserve the current hint.
+    private ProcessRow[]? all;
     private string sort = "cpu";
     private bool descending = true;
 
@@ -53,8 +54,12 @@ internal sealed partial class SystemMonitorViewModel : ObservableObject
             Status = data.Count.HasValue ? $"{data.Count} 个进程" : "进程";
             return;
         }
-        listUnavailable = data.Processes is null;
-        all = data.Processes ?? [];
+        if (data.Processes is null)
+        {
+            ClearProcesses("进程不可用", "暂时无法读取进程列表");
+            return;
+        }
+        all = data.Processes;
         Refresh();
     }
 
@@ -66,12 +71,18 @@ internal sealed partial class SystemMonitorViewModel : ObservableObject
         if (!value)
         {
             Paused = false;
-            all = Rows = [];
-            listUnavailable = false;
-            Subtotal = "";
-            Empty = "正在读取进程…";
+            ClearProcesses("正在采样", "正在读取进程…");
             Search = "";
         }
+    }
+
+    private void ClearProcesses(string status, string hint)
+    {
+        all = null;
+        Rows = [];
+        Subtotal = "";
+        Status = status;
+        Empty = hint;
     }
 
     partial void OnPausedChanged(bool value) => PauseLabel = value ? "继续" : "暂停";
@@ -92,7 +103,7 @@ internal sealed partial class SystemMonitorViewModel : ObservableObject
 
     private void Refresh()
     {
-        if (!Open) return;
+        if (!Open || all is null) return;
         string query = Search.Trim();
         bool exact = query.StartsWith("pid:", StringComparison.OrdinalIgnoreCase);
         int pid = -1;
@@ -108,9 +119,8 @@ internal sealed partial class SystemMonitorViewModel : ObservableObject
             : matches.OrderBy(p => Value(p) is null).ThenBy(p => descending ? -Value(p) : Value(p));
         Rows = ordered.ThenBy(p => p.Pid).ToArray();
         Status = query.Length == 0 ? $"{all.Length} 个进程" : $"{Rows.Length} / {all.Length}";
-        Empty = listUnavailable ? "暂时无法读取进程列表" : exact && pid < 0 ? "请输入 pid: 加数字" :
+        Empty = exact && pid < 0 ? "请输入 pid: 加数字" :
             Rows.Length == 0 ? "没有匹配的进程" : "";
-        if (listUnavailable) Status = "进程不可用";
         Subtotal = query.Length > 0 && Rows.Length > 0 ? Summarize(Rows) : "";
     }
 
