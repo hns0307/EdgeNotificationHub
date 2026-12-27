@@ -4,8 +4,62 @@ using Microsoft.Data.Sqlite;
 
 internal static partial class Program
 {
+    private static async Task CheckReadHistoryBoundary()
+    {
+        var folder = Directory.CreateTempSubdirectory("HubReadBoundary-");
+        try
+        {
+            var store = new LayoutStore(Path.Combine(folder.FullName, "layout.db"));
+            var doc = store.Read();
+            doc.ResumeNotifications = doc.RemoveOnRead = true;
+            var clock = new TestClock();
+            var batch = Enumerable.Range(1, 4096).Select(i =>
+                new ToastItem("mail", "Test", (uint)i, clock.Now, $"fixture {i}")).ToArray();
+            var reader = new TestReader { Items = batch };
+            var center = new BoardViewModel(doc, store, DemoCards.All, reader, clock).Notifications;
+            await center.ResumeAsync();
+            center.MarkRead(center.Rows.Single());
+            Require(center.UnreadCount == 0 && reader.RemovalAttempts == 0, "bulk read stays local at 4096");
+
+            // The last read is absent just as the next action crosses the old
+            // pruning threshold. The oldest entry remains live throughout.
+            var omitted = batch[^1];
+            var extra = omitted with { AppId = "other" };
+            reader.Items = [.. batch[..^1], extra];
+            await center.TickAsync();
+            center.MarkRead(center.Rows.Single(r => r.HasUnread));
+            reader.Items = [.. batch, extra];
+            await center.TickAsync();
+            Require(center.UnreadCount == 0, "a transient gap cannot turn a bulk read back into an unread action");
+            await center.ReadOneAsync(omitted);
+            await center.ReadOneAsync(batch[0]);
+            Require(reader.RemovalAttempts == 0, "neither the returned message nor the oldest live row authorizes removal");
+
+            // Churn through more than one window of identities, with repeated
+            // short enumeration gaps and same-ID, new-occurrence replacements.
+            for (int i = 1; i <= 64; i++)
+            {
+                var next = batch.Skip(1).Take(96).Select(t => t with { Created = clock.Now.AddMinutes(i) }).ToArray();
+                reader.Items = [batch[0], .. next];
+                await center.TickAsync();
+                Require(center.UnreadCount == next.Length, "only new occurrences count as unread");
+                center.MarkRead(center.Rows.Single());
+                reader.Items = [batch[0]];
+                await center.TickAsync();
+                reader.Items = [batch[0], .. next];
+                await center.TickAsync();
+                await center.ReadOneAsync(next[^1]);
+                Require(center.UnreadCount == 0 && reader.RemovalAttempts == 0, "no replay across repeated snapshot gaps");
+            }
+            Require(reader.Requests == 0, "synthetic resume uses no permission request");
+            Console.WriteLine("PASS #41 10241 synthetic occurrences, bulk read boundary, 64 snapshot gaps and zero removals");
+        }
+        finally { SqliteConnection.ClearAllPools(); folder.Delete(true); }
+    }
+
     private static async Task CheckSourceBatches()
     {
+        await CheckReadHistoryBoundary();
         var folder = Directory.CreateTempSubdirectory("SourceBatch-");
         try
         {

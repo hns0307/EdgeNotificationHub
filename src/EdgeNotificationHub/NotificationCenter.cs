@@ -30,12 +30,46 @@ internal sealed partial class NotificationCenter : ObservableObject
     private readonly IToastReader? reader;
     private readonly TimeProvider clock;
     private readonly Dictionary<string, NotificationRule> rules;
+    // Keep a bounded recent history in addition to identities still in the
+    // current snapshot. An incomplete enumeration must not wipe every absent
+    // marker at once when a long-running session crosses the retention limit.
+    private sealed class ReadHistory
+    {
+        private const int Limit = 4096;
+        private readonly HashSet<string> known = [];
+        private readonly Queue<string> recent = new();
+        internal int Count => known.Count;
+        internal bool Contains(string marker) => known.Contains(marker);
+
+        internal bool Add(string marker)
+        {
+            if (!known.Add(marker)) return false;
+            recent.Enqueue(marker);
+            if (recent.Count > Limit) recent.Dequeue();
+            return true;
+        }
+
+        internal void Trim(ToastItem[] snapshot)
+        {
+            if (known.Count <= Limit) return;
+            var keep = recent.ToHashSet(StringComparer.Ordinal);
+            foreach (var item in snapshot) keep.Add(Marker(item));
+            known.IntersectWith(keep);
+        }
+
+        internal void Clear()
+        {
+            recent.Clear();
+            known.Clear();
+        }
+    }
+
     // Retain only opaque identities for bulk reads until listening stops.
-    private readonly HashSet<string> groupRead = [];
+    private readonly ReadHistory groupRead = new();
     private bool IsGroupRead(ToastItem item) => groupRead.Count != 0 && groupRead.Contains(Marker(item));
     // Keep only opaque local markers across a failed read or loss of access.
     // Never persist a notification or enqueue a system action for a later refresh.
-    private readonly HashSet<string> dismissed = [];
+    private readonly ReadHistory dismissed = new();
     private ToastRow? removedDetail;
     private static string Marker(ToastItem item) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
         FormattableString.Invariant($"{item.Id}:{item.Created.UtcTicks}:{item.AppId}"))));
@@ -191,9 +225,6 @@ internal sealed partial class NotificationCenter : ObservableObject
 
     internal Task ReadOneAsync(ToastItem item)
     {
-        // A snapshot can transiently omit a notification. Keep recent markers across
-        // such gaps, pruning old ones periodically for long-running sessions.
-        if (dismissed.Count >= 4096) dismissed.IntersectWith(items.Select(Marker));
         if (!Visible(item) || IsGroupRead(item) || !dismissed.Add(Marker(item)))
             return Task.CompletedTask;
         RemovalStatus = "";
@@ -363,6 +394,8 @@ internal sealed partial class NotificationCenter : ObservableObject
         if (!initial && items.SequenceEqual(next) && CurrentRules.All(p => p.Value.Until is null || p.Value.Until > clock.GetUtcNow()))
             return;
         items = next;
+        groupRead.Trim(items);
+        dismissed.Trim(items);
         Render();
     }
 
@@ -428,9 +461,6 @@ internal sealed partial class NotificationCenter : ObservableObject
         if (!row.Visible || !row.ShowSourceActions ||
             Rows.FirstOrDefault(r => r.Visible && r.Key == row.Key) is not { } current) return;
         var captured = row.Messages.Where(m => m.Unread).Select(m => m.Item).ToHashSet();
-        // A transient gap in a snapshot must not turn an already read item into
-        // a candidate for automatic removal. Prune old markers on bulk actions only.
-        if (groupRead.Count >= 4096) groupRead.IntersectWith(items.Select(Marker));
         bool changed = false;
         foreach (var message in current.Messages)
             if (message.Unread && captured.Contains(message.Item))
