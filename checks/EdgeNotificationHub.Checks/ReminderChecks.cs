@@ -1,4 +1,6 @@
 using EdgeNotificationHub.Reminders;
+using Microsoft.Data.Sqlite;
+using System.IO;
 using System.Text.Json;
 
 internal static partial class Program
@@ -32,6 +34,63 @@ internal static partial class Program
         var utc = task with { DueInstant = due.ToUniversalTime() };
         Require(await Attempt(task, utc, due) && !await Attempt(utc, task, due) &&
             await Attempt(moved, moved, due.AddHours(1)) && seen.Count == 2, "UTC instant dedup and rescheduling");
+        await CheckReminderRetries(task, due).ConfigureAwait(false);
         Console.WriteLine("PASS simulated reminder policy only (no Dot delivery)");
+    }
+
+    // Model an idempotent receiver, not a local timer. Open a new connection for
+    // each request so correctness cannot depend on any worker's in-memory cache.
+    private static async Task CheckReminderRetries(ReminderTask task, DateTimeOffset due)
+    {
+        var directory = Directory.CreateTempSubdirectory("HubReminder-");
+        string connection = new SqliteConnectionStringBuilder
+        {
+            DataSource = Path.Combine(directory.FullName, "receipts.db"), Pooling = false
+        }.ToString();
+        int Execute(string sql, string? key = null)
+        {
+            using var db = new SqliteConnection(connection);
+            db.Open();
+            using var command = db.CreateCommand();
+            command.CommandText = sql;
+            if (key is not null) command.Parameters.AddWithValue("$key", key);
+            return command.ExecuteNonQuery();
+        }
+        Task<bool> Receive(string key, ReminderTask _) => Task.FromResult(Execute(
+            "INSERT INTO receipts VALUES ($key) ON CONFLICT(id) DO NOTHING", key) == 1);
+        Task<bool> Retry(ReminderTask scheduled, ReminderTask current) =>
+            DotReminderPolicy.TryDeliver(scheduled, due.AddDays(1), _ => Task.FromResult<ReminderTask?>(current), Receive);
+        try
+        {
+            Execute("CREATE TABLE receipts(id TEXT PRIMARY KEY)");
+            try
+            {
+                await DotReminderPolicy.TryDeliver(task, due,
+                    _ => Task.FromException<ReminderTask?>(new IOException("offline")), Receive);
+                throw new InvalidOperationException("an unavailable source must not be treated as a successful refresh");
+            }
+            catch (IOException) { }
+            var changed = task with { DueInstant = due.AddHours(1) };
+            Require(!await Retry(task, changed), "a reschedule during an outage invalidates the old occurrence");
+            try
+            {
+                await DotReminderPolicy.TryDeliver(task, due, _ => Task.FromResult<ReminderTask?>(task), async (key, item) =>
+                {
+                    Require(await Receive(key, item), "no send when the task could not be rechecked");
+                    throw new IOException("response lost after acceptance");
+                });
+                throw new InvalidOperationException("an unacknowledged delivery must not be reported as successful");
+            }
+            catch (IOException) { }
+            var utc = task with { DueInstant = due.ToUniversalTime() };
+            Require(!await Retry(utc, task), "a lost receipt and a different zone still identify the same delivery");
+            var results = await Task.WhenAll(Task.Run(() => Retry(changed, changed)),
+                Task.Run(() => Retry(changed, changed))).ConfigureAwait(false);
+            var other = changed with { Id = "another" };
+            Require(results.Count(delivered => delivered) == 1 && await Retry(other, other),
+                "concurrent retries share an occurrence, not a different task with the same due time");
+            Console.WriteLine("PASS #11 simulated receiver, offline recheck, lost acknowledgement and concurrent retries");
+        }
+        finally { directory.Delete(true); }
     }
 }
