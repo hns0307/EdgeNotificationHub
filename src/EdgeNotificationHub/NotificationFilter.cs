@@ -12,6 +12,8 @@ internal sealed partial class NotificationCenter
 
     internal const int PageSize = 32;
     private int pageIndex;
+    internal int ReturnPage => Filtering ? 0 : pageIndex;
+    internal void RestorePage(int page) => ShowPage(page);
     private bool clearing;
     [ObservableProperty] private IReadOnlyList<AppRow> pageRows = [];
     [ObservableProperty] private bool hasPages;

@@ -867,7 +867,9 @@
                                 <TextBox x:Name="ToastQuery" MaxLength="100" IsUndoEnabled="False" Padding="6,2"
                                          Text="{Binding FilterText, UpdateSourceTrigger=PropertyChanged}"
                                          TextChanged="ToastQueryChanged" AutomationProperties.Name="筛选应用或消息"
-                                         ToolTip="应用或消息关键词 · Ctrl+F" />
+                                         PreviewKeyDown="ToastQueryKey" AutomationProperties.AcceleratorKey="Ctrl+F"
+                                         AutomationProperties.HelpText="PageUp 或 PageDown 翻页，向下键定位结果，不会标为已读"
+                                         ToolTip="Ctrl+F 搜索 · PageUp / PageDown 翻页 · ↓ 定位结果" />
                                 <TextBlock Text="应用或消息" IsHitTestVisible="False" Foreground="{DynamicResource Muted}"
                                            Margin="8,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
                                     <TextBlock.Style>

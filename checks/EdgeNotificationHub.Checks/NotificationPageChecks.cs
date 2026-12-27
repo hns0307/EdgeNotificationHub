@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Media;
+using System.Windows.Input;
 using System.Windows.Threading;
 using EdgeNotificationHub;
 using Microsoft.Data.Sqlite;
@@ -37,6 +38,12 @@ internal static partial class Program
             hub.UpdateLayout();
         }
         void Click(Button b) { b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump(); }
+        void KeyFrom(FrameworkElement sender, Key key)
+        {
+            sender.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(hub)!,
+                Environment.TickCount, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+            Pump();
+        }
         void Search(string value) { query.Text = value; Pump(); }
         static int Rendered(DependencyObject node)
         {
@@ -57,6 +64,10 @@ internal static partial class Program
             Require(center.PageLabel == "6 / 6" && Rendered(results) == 1 && !next.IsEnabled &&
                 Find<Button>(results, b => b.Tag is ToastKey id && id == tail.Key) is not null,
                 "opening a board source jumps directly to its page");
+            Click((Button)hub.FindName("SettingsButton"));
+            KeyFrom(hub, Key.Escape);
+            Require(center.Open && center.PageLabel == "6 / 6" && Rendered(results) == 1,
+                "Back from settings restores unfiltered page");
             Search("report");
             Require(center.PageLabel == "1 / 5" && center.FilterSummary.Contains("160") &&
                 Rendered(results) == NotificationCenter.PageSize && !prev.IsEnabled && next.IsEnabled,
@@ -73,6 +84,17 @@ internal static partial class Program
             int bounded = Rendered(results);
             Require(baseline == 160 && bounded == 32, "bounded WPF realization versus prior binding");
 
+            query.Focus();
+            KeyFrom(query, Key.PageDown);
+            Require(center.PageLabel == "2 / 5", "PageDown from query");
+            KeyFrom(query, Key.Down);
+            Require(FocusManager.GetFocusedElement(hub) is Button { Tag: ToastKey focused } &&
+                focused == batch[32].Key && center.InList && center.UnreadCount == 161 && reader.RemovalAttempts == 0,
+                "Down only focuses the first result on this page without opening it");
+            query.Focus();
+            KeyFrom(query, Key.PageUp);
+            Require(center.PageLabel == "1 / 5", "PageUp from query");
+            Console.WriteLine("PASS WPF toast keyboard paging, focused result, no implicit read, settings return");
             var stale = Find<Button>(results, b => b.Tag is ToastKey)!;
             Click(next);
             Click(stale);

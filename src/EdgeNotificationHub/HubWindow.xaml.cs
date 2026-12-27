@@ -55,7 +55,7 @@ public partial class HubWindow : Window
     private ContextMenu? actionMenu;
     internal ContextMenu? ActiveActionMenu => actionMenu;
     private BoardReturn? boardReturn;
-    private sealed record PageVisit(PanelPage Page, FrameworkElement? Anchor, double Offset, string? CardId, ToastKey? Message);
+    private sealed record PageVisit(PanelPage Page, FrameworkElement? Anchor, double Offset, string? CardId, ToastKey? Message, int NotificationPage);
     private readonly List<PageVisit> visits = [];
     private bool backCandidate;
     private bool restoringCardFocus;
@@ -1279,7 +1279,7 @@ public partial class HubWindow : Window
         messageOffset = 0;
         for (int i = 0; i < visits.Count; i++)
             if (visits[i].Page == PanelPage.Notifications)
-                visits[i] = visits[i] with { Message = null, Anchor = null, Offset = 0 };
+                visits[i] = visits[i] with { Message = null, Anchor = null, Offset = 0, NotificationPage = 0 };
         if (boardReturn?.Focus is ListBoxItem { Content: HubCard { Kind: CardKind.Notifications } })
             boardReturn = boardReturn with { Focus = null, Row = null };
     }
@@ -1323,7 +1323,8 @@ public partial class HubWindow : Window
             if (visits.Count >= 32) visits.RemoveAt(0);
             double offset = board.SettingsOpen ? SettingsScroll.VerticalOffset :
                 board.Notifications.InMessage ? messageOffset : NotificationScroll.VerticalOffset;
-            visits.Add(new(CurrentPage, anchor, offset, DetailCard?.Id, board.Notifications.Selected));
+            visits.Add(new(CurrentPage, anchor, offset, DetailCard?.Id, board.Notifications.Selected,
+                board.Notifications.ReturnPage));
         }
         board.Notifications.Selected = returning?.Message;
         if (returning?.Message is not null) messageOffset = returning.Offset;
@@ -1343,6 +1344,8 @@ public partial class HubWindow : Window
         }
         pointerLeftAt = null;
         board.Notifications.Open = page == PanelPage.Notifications;
+        if (board.Notifications.Open && returning is not null)
+            board.Notifications.RestorePage(returning.NotificationPage);
         board.GitHub.Open = page == PanelPage.GitHub;
         if (!board.GitHub.Open) GitHubSecret.Clear();
         board.Usage.Open = page == PanelPage.Usage;
@@ -1588,6 +1591,26 @@ public partial class HubWindow : Window
         center.ChangeReadRemoval(toggle.IsChecked == true, () => MessageBox.Show(this,
             "查看单条未读消息或点击「标为已读」时，该条通知也会从 Windows 通知中心消失，无法撤销。不会修改来源应用的收件箱。可随时在这里关闭。是否开启？",
             "同时移除系统通知", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes);
+    }
+
+    private void ToastQueryKey(object sender, KeyEventArgs e)
+    {
+        var center = board.Notifications;
+        if (!center.Open || !center.InList || Keyboard.Modifiers != ModifierKeys.None) return;
+        if (e.Key is Key.PageDown or Key.PageUp && center.HasPages)
+        {
+            center.TurnPage(e.Key == Key.PageDown ? 1 : -1);
+            NotificationScroll.ScrollToTop();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Down && FindInVisualTree<Button>(FilteredSources,
+            b => b.IsVisible && b.IsEnabled && b.Tag is ToastKey) is { } first)
+        {
+            // Focus only. Opening an unread message may also dismiss its Windows copy.
+            first.Focus();
+            first.BringIntoView();
+            e.Handled = true;
+        }
     }
 
     private void ToastScopeChanged(object sender, SelectionChangedEventArgs e) =>
