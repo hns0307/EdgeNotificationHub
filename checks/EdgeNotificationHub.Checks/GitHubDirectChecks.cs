@@ -48,11 +48,13 @@ internal static partial class Program
         var calendar = Mail(3, "[Calendar] Review · " + link);
         var quote = Mail(4, "Alice · Please contact notifications@github.com about team/main#3");
         var sender = Mail(5, "GitHub <notifications@github.com> · " + link);
-        win.Items = [original, original, other, calendar, quote, sender];
+        var nested = Mail(6, "notifications@github.com · https://example.org/?next=" + link);
+        var redirected = ToastItem.FromText("github", "GitHub", 7, clock.Now, link + "/../4");
+        win.Items = [original, original, other, calendar, quote, sender, nested, redirected];
         await alerts.TickAsync();
         bool Visible(params uint[] ids) => alerts.UnreadCount == ids.Length &&
             alerts.Rows.SelectMany(r => r.Messages).Select(m => m.Item.Id).Order().SequenceEqual(ids);
-        Require(Visible(1, 2, 3, 4, 5), "collapse identical Windows redelivery");
+        Require(Visible(1, 2, 3, 4, 5, 6, 7), "collapse identical Windows redelivery");
 
         string a = "ghp_" + Guid.NewGuid().ToString("N"), b = "ghp_" + Guid.NewGuid().ToString("N");
         string issue = Issue("team/main");
@@ -62,14 +64,14 @@ internal static partial class Program
         using var clientB = new HttpClient(second);
         await gh.ConnectAsync(a, default, clientA);
         var thread = gh.Groups.Single().Items.Single();
-        Require(thread.Key == "team/main#3" && Visible(2, 3, 4),
-            $"merge only matching GitHub mail, keep calendar and quoted address (Windows unread {alerts.UnreadCount}, expected 3)");
+        Require(thread.Key == "team/main#3" && Visible(2, 3, 4, 6, 7),
+            $"merge only matching GitHub mail, keep calendar and quoted address (Windows unread {alerts.UnreadCount}, expected 5)");
         await alerts.TickAsync();
-        Require(Visible(2, 3, 4) && board.Save(), "repeated snapshot and save with active GitHub data");
+        Require(Visible(2, 3, 4, 6, 7) && board.Save(), "repeated snapshot and save with active GitHub data");
         first.Offline = true;
         clock.Now = clock.Now.AddSeconds(131);
         await gh.RefreshAsync(false, default);
-        Require(gh.CanStop && gh.Groups.Length == 0 && !gh.Status.Contains(a) && Visible(1, 2, 3, 4, 5),
+        Require(gh.CanStop && gh.Groups.Length == 0 && !gh.Status.Contains(a) && Visible(1, 2, 3, 4, 5, 6, 7),
             "offline clears GitHub data, hides exception details and restores Windows");
         await alerts.ReadOneAsync(original);
         int calls = first.Calls;
@@ -77,39 +79,39 @@ internal static partial class Program
         first.Offline = false;
         clock.Now = clock.Now.AddSeconds(119);
         await gh.RefreshAsync(false, default);
-        Require(first.Calls == calls && Visible(2, 3, 4, 5), "local read survives retry delay");
+        Require(first.Calls == calls && Visible(2, 3, 4, 5, 6, 7), "local read survives retry delay");
         clock.Now = clock.Now.AddSeconds(1);
         await gh.RefreshAsync(false, default);
-        Require(first.Calls == calls + 2 && gh.Groups.Single().Items.Single() == thread && Visible(2, 3, 4),
+        Require(first.Calls == calls + 2 && gh.Groups.Single().Items.Single() == thread && Visible(2, 3, 4, 6, 7),
             "automatic retry completes both pages without duplicate rows");
         first.Page = $"[{Issue("team/main", unread: false)}]";
         clock.Now = clock.Now.AddSeconds(131);
         await gh.RefreshAsync(false, default);
-        Require(gh.CanStop && gh.Groups.Length == 0 && gh.Status.Contains("没有未读") && Visible(2, 3, 4, 5),
+        Require(gh.CanStop && gh.Groups.Length == 0 && gh.Status.Contains("没有未读") && Visible(2, 3, 4, 5, 6, 7),
             "GitHub read restores only the Windows copy not locally read");
 
         first.Page = $"[{issue}]";
         clock.Now = clock.Now.AddSeconds(131);
         await gh.RefreshAsync(false, default);
-        Require(Visible(2, 3, 4), "new GitHub activity deduplicates the same thread again");
+        Require(Visible(2, 3, 4, 6, 7), "new GitHub activity deduplicates the same thread again");
         gh.Forget();
-        Require(gh.Groups.Length == 0 && Visible(2, 3, 4, 5), "forget clears account A before reconnect");
+        Require(gh.Groups.Length == 0 && Visible(2, 3, 4, 5, 6, 7), "forget clears account A before reconnect");
         await gh.ConnectAsync(b, default, clientB);
         bool launched = false;
         gh.OpenOriginal(thread, _ => launched = true);
-        Require(!launched && second.Calls == 2 && gh.Groups.Single().Items.Single().Key == "team/other#3" && Visible(3, 4, 5),
+        Require(!launched && second.Calls == 2 && gh.Groups.Single().Items.Single().Key == "team/other#3" && Visible(3, 4, 5, 6, 7),
             "new account, same thread ID and number, different repository, no stale link");
         Require(board.Save(), "save isolated layout with account B active");
         gh.Forget();
         var disk = Encoding.UTF8.GetString(File.ReadAllBytes(path));
-        Require(Visible(2, 3, 4, 5) && win.Removes == 0 && !disk.Contains(a) && !disk.Contains(b) &&
+        Require(Visible(2, 3, 4, 5, 6, 7) && win.Removes == 0 && !disk.Contains(a) && !disk.Contains(b) &&
             !disk.Contains(title) && !disk.Contains(link), "local read persists in memory only, no removal or inbox data in layout");
         var reopened = new LayoutStore(path);
         var fresh = new BoardViewModel(reopened.Read(), reopened, DemoCards.All, win, clock);
         await fresh.Notifications.ResumeAsync();
-        Require(fresh.GitHub.Groups.Length == 0 && !fresh.GitHub.CanStop && fresh.Notifications.UnreadCount == 5,
+        Require(fresh.GitHub.Groups.Length == 0 && !fresh.GitHub.CanStop && fresh.Notifications.UnreadCount == 7,
             "fresh layout has neither inbox data nor local read markers");
-        Console.WriteLine("PASS GitHub mail provenance, repeat delivery, offline retry, read state and account switch");
+        Console.WriteLine("PASS #13 direct and mail URL boundaries, GitHub mail provenance, repeat delivery, offline retry, read state and account switch");
     }
 
     private static async Task VerifyDirectGitHub(NotificationCenter alerts, TestClock clock, string path)

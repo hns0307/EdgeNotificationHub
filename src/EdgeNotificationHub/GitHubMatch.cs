@@ -93,6 +93,18 @@ internal static class GitHubMatch
         try
         {
             if (requireMailHeader && !IsGitHubMailHeader(text)) return null;
+            // Direct GitHub and mail senders can also quote a search result,
+            // nested URL or path resolving to a different thread. Never extract
+            // a shorter thread prefix from such a token as dedup evidence.
+            if (text.Contains("://", StringComparison.Ordinal))
+            {
+                foreach (string token in text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if (!token.Contains("://", StringComparison.Ordinal) || !Explicit.IsMatch(token)) continue;
+                    var url = token.Length >= 2 && token[0] == '<' && token[^1] == '>' ? token[1..^1] : token;
+                    if (!IsThreadUrl(url)) return null;
+                }
+            }
             var keys = Explicit.Matches(text).Concat(Mail.Matches(text))
                 .Select(m => m.Groups["repo"].Value + "#" + m.Groups["number"].Value)
                 .Distinct(StringComparer.OrdinalIgnoreCase).Take(2).ToArray();
