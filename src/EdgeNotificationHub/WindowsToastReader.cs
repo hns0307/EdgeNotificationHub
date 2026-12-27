@@ -21,6 +21,30 @@ internal sealed record ToastItem(string AppId, string Name, uint Id, DateTimeOff
 
     internal bool MatchesForRemoval(ToastItem? current) => State != TextState.Unavailable && this == current;
 
+    // Display formatting loses element boundaries, whitespace and line endings.
+    // Match the original elements, not just the label shown to the user.
+    internal static ToastItem FromElements(string appId, string name, uint id, DateTimeOffset created,
+        string[]? elements)
+    {
+        if (elements is null) return FromText(appId, name, id, created, null);
+        string text = string.Join(" · ", elements.Where(t => !string.IsNullOrWhiteSpace(t))).ReplaceLineEndings(" ");
+        var item = FromText(appId, name, id, created, text);
+        if (elements.Length == 0 || (elements.Length == 1 && elements[0] == text && text.Length > 0))
+            return item;
+
+        // Length-prefix the original UTF-16 spans so separators inside a title
+        // cannot be confused with separators between the title and the body.
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        Span<byte> length = stackalloc byte[sizeof(int)];
+        foreach (var element in elements)
+        {
+            BitConverter.TryWriteBytes(length, element?.Length ?? -1);
+            hash.AppendData(length);
+            hash.AppendData(MemoryMarshal.AsBytes(element.AsSpan()));
+        }
+        return item with { FullTextHash = "elements:" + Convert.ToHexString(hash.GetHashAndReset()) };
+    }
+
     internal static ToastItem FromText(string appId, string name, uint id, DateTimeOffset created, string? text)
     {
         // A genuine textless toast and a metadata failure share a display label,
@@ -124,7 +148,7 @@ internal sealed class WindowsToastReader : IToastReader
             return null;
 
         string name = id;
-        string? text = null;
+        string[]? elements = null;
         try
         {
             if (app!.DisplayInfo?.DisplayName is { Length: > 0 } display)
@@ -132,14 +156,13 @@ internal sealed class WindowsToastReader : IToastReader
             if (item.Notification?.Visual is { } visual)
             {
                 var binding = visual.GetBinding(KnownNotificationBindings.ToastGeneric);
-                text = binding is null ? "" : string.Join(" · ", binding.GetTextElements().Select(t => t.Text)
-                    .Where(t => !string.IsNullOrWhiteSpace(t))).ReplaceLineEndings(" ");
+                elements = binding?.GetTextElements().Select(t => t.Text).ToArray();
             }
         }
         catch (Exception e) when (e is COMException or ArgumentException or InvalidOperationException)
         {
             // Keep the count but flag unreadable metadata for the final removal check.
         }
-        return ToastItem.FromText(id, name, item.Id, item.CreationTime, text);
+        return ToastItem.FromElements(id, name, item.Id, item.CreationTime, elements);
     }
 }

@@ -288,6 +288,51 @@ internal static partial class Program
         finally { SqliteConnection.ClearAllPools(); folder.Delete(true); }
     }
 
+    private static async Task CheckFormattedToastIdentity()
+    {
+        var folder = Directory.CreateTempSubdirectory("HubToastElements-");
+        try
+        {
+            var clock = new TestClock();
+            var store = new LayoutStore(Path.Combine(folder.FullName, "layout.db"));
+            ToastItem Make(uint id, params string[] parts) => ToastItem.FromElements("app", "Test", id, clock.Now, parts);
+            var original = Make(7, "A · B", "C");
+            var edited = Make(7, "A", "B · C");
+            var reader = new TestReader { Items = [original] };
+            var center = new BoardViewModel(store.Read(), store, DemoCards.All, reader, clock).Notifications;
+            await center.EnableAsync();
+            center.AllowRemoval = true;
+            var menu = center.Rows.Single();
+            reader.Items = [edited];
+            await center.RemoveOneAsync(original);
+            center.MarkRead(menu);
+            Require(original.Preview == edited.Preview && reader.Removes == 0 && center.UnreadCount == 1 &&
+                center.RemovalStatus.Contains("未同步"), "equal formatted text cannot authorize a stale removal or bulk read");
+            reader.Items = [Make(7, "A", "B · C")];
+            await center.RemoveOneAsync(edited);
+            Require(reader.Removes == 1 && reader.Items.Length == 0, "fresh identical elements remain removable");
+
+            var line = Make(8, "one\r\ntwo");
+            var space = Make(8, "one two");
+            reader.Items = [line];
+            await center.TickAsync();
+            center.ChangeReadRemoval(true, () => true);
+            reader.Items = [space];
+            await center.ReadOneAsync(line);
+            int attempts = reader.RemovalAttempts;
+            await center.TickAsync();
+            await center.ReadOneAsync(space);
+            Require(line.Preview == space.Preview && reader.Removes == 1 && reader.Items.Single() == space &&
+                center.UnreadCount == 0 && reader.RemovalAttempts == attempts && center.RemovalStatus.Contains("未同步"),
+                "an edited line break blocks removal while preserving the local read without replay");
+            var missing = ToastItem.FromElements("app", "Test", 9, clock.Now, null);
+            Require(!missing.MatchesForRemoval(missing) && Make(9).MatchesForRemoval(Make(9)) &&
+                !Make(9, " ").MatchesForRemoval(Make(9)), "missing binding, empty binding and whitespace stay distinct");
+            Console.WriteLine("PASS #39/#41 original toast elements, line breaks, stale menu, missing binding and no replay");
+        }
+        finally { SqliteConnection.ClearAllPools(); folder.Delete(true); }
+    }
+
     private static async Task CheckToastMetadata()
     {
         var folder = Directory.CreateTempSubdirectory("HubToastMetadata-");
@@ -565,6 +610,7 @@ internal static partial class Program
         await CheckSourceBatches();
         await CheckSingleToast();
         await CheckToastMetadata();
+        await CheckFormattedToastIdentity();
         await CheckReadRemoval();
         await CheckReadRemovalIsolation();
         var path = Path.Combine(AppContext.BaseDirectory, $"notify-{Guid.NewGuid():N}.db");
