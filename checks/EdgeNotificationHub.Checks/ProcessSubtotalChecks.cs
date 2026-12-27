@@ -88,6 +88,20 @@ internal static partial class Program
             monitor.Open = false;
             Pump();
             Require(monitor.Subtotal == "" && search.Text == "" && !search.CanUndo, "exit clears search and undo");
+            monitor.Open = true;
+            monitor.Paused = true;
+            Pump();
+            Require(monitor.Status == "正在采样" && monitor.Rows.Length == 0 && total.Text == "",
+                "reopening paused before the next sample does not leak the old match count");
+            Query("pid:123");
+            monitor.SortByCommand.Execute("cpu");
+            Require(monitor.Empty.Contains("正在读取") && monitor.Status == "正在采样",
+                "waiting for the first snapshot is not an empty result");
+            monitor.Paused = false;
+            monitor.Apply(sample);
+            Pump();
+            Require(monitor.Rows.Single().Pid == 123 && total.Text.Contains("1 项"),
+                "the new search applies to the first snapshot after resume");
             Console.WriteLine("PASS #107 WPF process subtotals, PID, partial counters, pause, recovery and cleanup");
         }
         finally
