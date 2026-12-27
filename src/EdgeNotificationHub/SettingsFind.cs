@@ -16,9 +16,10 @@ public partial class HubWindow
         ("主题与强调色", "外观 颜色 配色 明暗 theme color", ThemeEntry),
         ("固定、置顶与透明度", "窗口 显示 pin opacity", DisplayEntry),
         ("登录 Windows 时启动", "开机启动 开机自启 自启动 自动启动 登录启动 startup login", LoginToggle),
-        ("贴边与窗口尺寸", "位置 大小 恢复默认 重置窗口 解除贴边 dock size", SizeEntry),
+        ("贴边与窗口尺寸", "位置 大小 恢复默认 恢复当前窗口尺寸 重置窗口 解除贴边 dock size", SizeEntry),
         ("卡片排列", "横排 竖排 自动 布局 layout", LayoutEntry),
         ("快捷键录入与触发", "热键 按下 松开 快捷键录制 hotkey shortcut", HotkeyInput),
+        ("恢复默认快捷键", "热键 重置 默认组合 hotkey reset", DefaultHotkeyEntry),
         ("首页内置卡片", "选择卡片 显示卡片 隐藏卡片 项目待办 GitHub Codex 额度 系统状态 widgets", BuiltInOptions),
         ("竖排卡片紧凑显示", "布局 密度 紧凑模式 单行 compact", CompactCardsToggle),
         ("锁定卡片位置和尺寸", "布局锁定 锁定布局 拖动 缩放 lock", LockCardsToggle),
@@ -30,7 +31,7 @@ public partial class HubWindow
         ("Todoist 待办", "项目 任务同步 待办事项 todo", TodoEntry),
         ("额度", "用量 Codex Dot quota usage", UsageEntry),
         ("版本与更新", "下载 检查更新 检查新版本 预发布 自动更新 update version", UpdateEntry),
-        ("扩展卡片", "插件 选择可信扩展 刷新 停止 extension plugin", ExtensionEntry)
+        ("扩展卡片", "插件 选择可信扩展 刷新 停止 超时 重试 extension plugin", ExtensionEntry)
     ];
 
     private void FindSettingsClick(object sender, RoutedEventArgs e) => BeginSettingsFind();

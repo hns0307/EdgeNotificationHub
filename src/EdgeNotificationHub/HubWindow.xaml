@@ -858,7 +858,7 @@
                                     Content="清除" Margin="4,0,0,0" Padding="5,2" FontSize="12"
                                     Visibility="{Binding Filtering, Converter={StaticResource VisibleIf}}" />
                             <ComboBox x:Name="ToastScope" DockPanel.Dock="Right" Width="88" Margin="5,0,0,0"
-                                      AutomationProperties.Name="通知范围" SelectedIndex="{Binding FilterMode, Mode=TwoWay}">
+                                      AutomationProperties.Name="通知范围" SelectedIndex="{Binding FilterMode, Mode=TwoWay}" SelectionChanged="ToastScopeChanged">
                                 <ComboBoxItem Content="全部" />
                                 <ComboBoxItem Content="未读" />
                                 <ComboBoxItem Content="已隐藏" />
@@ -867,7 +867,9 @@
                                 <TextBox x:Name="ToastQuery" MaxLength="100" IsUndoEnabled="False" Padding="6,2"
                                          Text="{Binding FilterText, UpdateSourceTrigger=PropertyChanged}"
                                          TextChanged="ToastQueryChanged" AutomationProperties.Name="筛选应用或消息"
-                                         ToolTip="应用或消息关键词 · Ctrl+F" />
+                                         PreviewKeyDown="ToastQueryKey" AutomationProperties.AcceleratorKey="Ctrl+F"
+                                         AutomationProperties.HelpText="PageUp 或 PageDown 翻页，向下键定位结果，不会标为已读"
+                                         ToolTip="Ctrl+F 搜索 · PageUp / PageDown 翻页 · ↓ 定位结果" />
                                 <TextBlock Text="应用或消息" IsHitTestVisible="False" Foreground="{DynamicResource Muted}"
                                            Margin="8,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
                                     <TextBlock.Style>
@@ -882,6 +884,14 @@
                                     </TextBlock.Style>
                                 </TextBlock>
                             </Grid>
+                        </DockPanel>
+                        <DockPanel Margin="0,0,0,4" Visibility="{Binding HasPages, Converter={StaticResource VisibleIf}}">
+                            <Button x:Name="PreviousToasts" DockPanel.Dock="Left" Content="上一页" Padding="6,2" FontSize="12"
+                                    AutomationProperties.Name="上一页通知" IsEnabled="{Binding CanPageBack}" Click="TurnToastPage" />
+                            <Button x:Name="NextToasts" DockPanel.Dock="Right" Content="下一页" Padding="6,2" FontSize="12"
+                                    AutomationProperties.Name="下一页通知" IsEnabled="{Binding CanPageForward}" Click="TurnToastPage" />
+                            <TextBlock Text="{Binding PageLabel}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       AutomationProperties.LiveSetting="Polite" />
                         </DockPanel>
                         <TextBlock x:Name="ToastFilterSummary" Text="{Binding FilterSummary}" Style="{StaticResource StatusText}"
                                    Visibility="{Binding Filtering, Converter={StaticResource VisibleIf}}" />
@@ -917,7 +927,7 @@
                             </TextBlock>
                             <TextBlock Text="查看单条未读消息或标为已读时，将同时移除该条系统通知。" TextWrapping="Wrap"
                                        Visibility="{Binding RemoveOnRead, Converter={StaticResource VisibleIf}}" Style="{StaticResource StatusText}" />
-                            <ItemsControl x:Name="FilteredSources" ItemsSource="{Binding ListedRows}">
+                            <ItemsControl x:Name="FilteredSources" ItemsSource="{Binding PageRows}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
                                         <Border Tag="{Binding}" Style="{StaticResource Pane}">
@@ -926,7 +936,7 @@
                                                     <TextBlock DockPanel.Dock="Right" Text="{Binding Status}" Style="{StaticResource StatusText}" Foreground="{DynamicResource Accent}" />
                                                     <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="14" Margin="0,0,8,0" />
                                                 </DockPanel>
-                                                <ItemsControl ItemsSource="{Binding Messages}"
+                                                <ItemsControl ItemsSource="{Binding PageMessages}"
                                                               IsEnabled="{Binding DataContext.Notifications.CanSelectToast, RelativeSource={RelativeSource AncestorType=Window}}">
                                                     <ItemsControl.ItemTemplate>
                                                         <DataTemplate>
@@ -1051,14 +1061,14 @@
                        Visibility="{Binding Open, Converter={StaticResource VisibleIf}}">
                 <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
                     <Button DockPanel.Dock="Right" Content="返回" Click="UsageClick" Style="{StaticResource BackButton}" />
-                    <Button DockPanel.Dock="Right" Content="刷新" Click="RefreshUsageClick" Padding="8,3"
+                    <Button DockPanel.Dock="Right" x:Name="RefreshUsageButton" Content="刷新" Click="RefreshUsageClick" Padding="8,3"
                             IsEnabled="{Binding CanRefresh}" Margin="4,0,6,0" AutomationProperties.Name="刷新额度" />
                     <TextBlock Text="额度详情" Style="{StaticResource PageTitle}" />
                 </DockPanel>
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="0,0,4,0">
                         <TextBlock Text="{Binding Status}" Foreground="{DynamicResource Accent}" Margin="0,0,0,6" />
-                        <ItemsControl ItemsSource="{Binding Windows}">
+                        <ItemsControl x:Name="UsagePeriods" ItemsSource="{Binding Windows}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <Border Style="{StaticResource Pane}">
@@ -1080,7 +1090,7 @@
                             <StackPanel>
                                 <DockPanel>
                                     <TextBlock Text="Dot 日额度" FontWeight="SemiBold" />
-                                    <TextBlock Text="{Binding DotValue}" HorizontalAlignment="Right" />
+                                    <TextBlock x:Name="DotRemaining" Text="{Binding DotValue}" HorizontalAlignment="Right" />
                                 </DockPanel>
                                 <TextBlock Text="{Binding DotReset}">
                                     <TextBlock.Style>
@@ -1095,6 +1105,8 @@
                                 </TextBlock>
                             </StackPanel>
                         </Border>
+                        <TextBlock Text="缺少有效的独立日额度时，Dot 显示暂不可用。切换账号后请刷新。" TextWrapping="Wrap"
+                                   Style="{StaticResource StatusText}" Margin="0,5,0,0" />
                         <TextBlock Text="{Binding Updated}" Style="{StaticResource StatusText}" Margin="0,8,0,2" />
                         <TextBlock Text="本机 Codex App Server · 本地时间" Style="{StaticResource StatusText}" />
                     </StackPanel>
@@ -1319,8 +1331,8 @@
                     <Grid>
                         <TextBox x:Name="WindowSearch" Text="{Binding Query, UpdateSourceTrigger=PropertyChanged}"
                                  PreviewKeyDown="WindowSearchKey" TextChanged="WindowSearchChanged" IsUndoEnabled="False"
-                                 MaxLength="120" Padding="6,2" AutomationProperties.Name="查找应用或窗口标题" />
-                        <TextBlock Text="应用或窗口标题 (Ctrl+F)" IsHitTestVisible="False" VerticalAlignment="Center" Margin="8,0"
+                                 ToolTip="Ctrl+F 查找应用或标题，也可输入 PID:123 后加标题关键词" MaxLength="120" Padding="6,2" AutomationProperties.Name="查找应用、窗口标题或 PID:进程号" />
+                        <TextBlock Text="应用、标题或 PID:123" IsHitTestVisible="False" VerticalAlignment="Center" Margin="8,0"
                                    Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis">
                             <TextBlock.Style>
                                 <Style TargetType="TextBlock">
@@ -1341,11 +1353,11 @@
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <Button Click="TaskbarWindowClick" PreviewMouseRightButtonUp="ActionRowContext" HorizontalContentAlignment="Stretch"
-                                            Margin="0,0,0,5" Padding="8,5" ToolTip="{Binding Title}" AutomationProperties.Name="{Binding Title}">
+                                            Margin="0,0,0,5" Padding="8,5" ToolTip="{Binding AccessibleName}" AutomationProperties.Name="{Binding AccessibleName}">
                                         <StackPanel>
                                             <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
                                             <DockPanel>
-                                                <TextBlock DockPanel.Dock="Right" Text="{Binding State}" Style="{StaticResource StatusText}" Margin="6,0,0,0" />
+                                                <TextBlock DockPanel.Dock="Right" Text="{Binding ProcessState}" Style="{StaticResource StatusText}" Margin="6,0,0,0" />
                                                 <TextBlock Text="{Binding Application}" Style="{StaticResource StatusText}" TextTrimming="CharacterEllipsis" />
                                             </DockPanel>
                                         </StackPanel>
@@ -1430,10 +1442,10 @@
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
                                         <Button Click="TaskbarWindowClick" PreviewMouseRightButtonUp="ActionRowContext" Margin="0,0,0,5" Padding="8,5"
-                                                ToolTip="{Binding Title}" AutomationProperties.Name="{Binding Title}">
+                                                ToolTip="{Binding AccessibleName}" AutomationProperties.Name="{Binding AccessibleName}">
                                             <StackPanel>
                                                 <TextBlock Text="{Binding Title}" TextWrapping="Wrap" MaxHeight="38" TextTrimming="CharacterEllipsis" />
-                                                <TextBlock Text="{Binding State}" Style="{StaticResource StatusText}" FontSize="11" />
+                                                <TextBlock Text="{Binding ProcessState}" Style="{StaticResource StatusText}" FontSize="11" />
                                             </StackPanel>
                                         </Button>
                                     </DataTemplate>
@@ -1630,7 +1642,7 @@
                                 <WrapPanel Margin="0,0,0,4">
                                     <Button Content="录入快捷键" Click="RecordHotkeyClick" Margin="0,0,6,5" />
                                     <Button Content="取消" Click="CancelHotkeyClick" Margin="0,0,6,5" />
-                                    <Button Content="恢复默认" Click="DefaultHotkeyClick" Margin="0,0,6,5" />
+                                    <Button x:Name="DefaultHotkeyEntry" Content="恢复默认" Click="DefaultHotkeyClick" Margin="0,0,6,5" />
                                     <CheckBox Content="松开时触发" IsChecked="{Binding HotkeyOnRelease}"
                                               Foreground="{DynamicResource Ink}" VerticalAlignment="Center" />
                                 </WrapPanel>

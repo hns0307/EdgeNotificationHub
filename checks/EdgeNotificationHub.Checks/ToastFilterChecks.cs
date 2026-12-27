@@ -30,7 +30,7 @@ internal static partial class Program
         center.SetRule(center.Rows.Single(r => r.Name == "Quiet"), null);
         center.MarkRead(center.Rows.Single(r => r.Messages.Any(m => m.Key == same.Key)));
         center.Open = true;
-        var hub = new HubWindow(board) { Left = -30000, Top = -30000, ShowInTaskbar = false, Height = 360 };
+        var hub = new HubWindow(board, _ => Task.FromResult(new LoginState(false, false, "Test"))) { Left = -30000, Top = -30000, ShowInTaskbar = false, Height = 360 };
         var text = (TextBox)hub.FindName("ToastQuery");
         var scope = (ComboBox)hub.FindName("ToastScope");
         var results = (ItemsControl)hub.FindName("FilteredSources");
@@ -128,9 +128,35 @@ internal static partial class Program
                 "close clears query, including undo history");
             center.Open = true;
             Query("sprint");
-            center.Stop();
+            Click(Message(later.Key));
+            Require(center.CurrentMessage?.Item == later, "detail before access loss");
+            Click((Button)hub.FindName("SettingsButton"));
+            Require(board.SettingsOpen, "settings over notification detail");
+            reader.Access = ListenerAccess.Denied;
+            center.TickAsync().GetAwaiter().GetResult();
+            Require(!center.Enabled && center.Rows.Count == 0, "permission loss clears the snapshot");
+            reader.Items = [later with { Preview = "edited behind settings" }, other];
+            reader.Access = ListenerAccess.Allowed;
+            center.EnableAsync().GetAwaiter().GetResult();
             Pump();
-            Require(!center.Filtering && text.Text == "", "stop clears filter");
+            Escape();
+            Require(center.Open && center.InList && center.CurrentMessage is null &&
+                center.ListedRows.Single().Messages.Single().Key == other.Key && reader.RemovalAttempts == 0,
+                "Back after reauthorization cannot reopen an edited, locally dismissed notification");
+
+            Query("Other");
+            Click(Message(other.Key));
+            Require(center.InMessage && center.Filtering, "active filtered detail before stop");
+            center.StopByUser();
+            Pump();
+            Require(!center.Filtering && text.Text == "" && center.InList && center.CurrentMessage is null,
+                "stop clears filter and current detail");
+            reader.Items = [other with { Preview = "edited while stopped" }];
+            center.EnableAsync().GetAwaiter().GetResult();
+            Pump();
+            Require(center.InList && center.CurrentMessage is null && center.Rows.Count == 0 &&
+                reader.RemovalAttempts == 0, "reconnect does not restore a dismissed detail or replay removal");
+            Console.WriteLine("PASS #39/#41 WPF revoke behind Settings, Back after reconnect, stop in detail and no replay");
             Console.WriteLine("PASS #95 WPF notification filter, unread, hidden sources, dedup, stale actions, refresh and detail return");
         }
         finally

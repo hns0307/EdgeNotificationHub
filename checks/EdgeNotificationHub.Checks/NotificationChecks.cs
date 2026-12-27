@@ -288,6 +288,51 @@ internal static partial class Program
         finally { SqliteConnection.ClearAllPools(); folder.Delete(true); }
     }
 
+    private static async Task CheckFormattedToastIdentity()
+    {
+        var folder = Directory.CreateTempSubdirectory("HubToastElements-");
+        try
+        {
+            var clock = new TestClock();
+            var store = new LayoutStore(Path.Combine(folder.FullName, "layout.db"));
+            ToastItem Make(uint id, params string[] parts) => ToastItem.FromElements("app", "Test", id, clock.Now, parts);
+            var original = Make(7, "A · B", "C");
+            var edited = Make(7, "A", "B · C");
+            var reader = new TestReader { Items = [original] };
+            var center = new BoardViewModel(store.Read(), store, DemoCards.All, reader, clock).Notifications;
+            await center.EnableAsync();
+            center.AllowRemoval = true;
+            var menu = center.Rows.Single();
+            reader.Items = [edited];
+            await center.RemoveOneAsync(original);
+            center.MarkRead(menu);
+            Require(original.Preview == edited.Preview && reader.Removes == 0 && center.UnreadCount == 1 &&
+                center.RemovalStatus.Contains("未同步"), "equal formatted text cannot authorize a stale removal or bulk read");
+            reader.Items = [Make(7, "A", "B · C")];
+            await center.RemoveOneAsync(edited);
+            Require(reader.Removes == 1 && reader.Items.Length == 0, "fresh identical elements remain removable");
+
+            var line = Make(8, "one\r\ntwo");
+            var space = Make(8, "one two");
+            reader.Items = [line];
+            await center.TickAsync();
+            center.ChangeReadRemoval(true, () => true);
+            reader.Items = [space];
+            await center.ReadOneAsync(line);
+            int attempts = reader.RemovalAttempts;
+            await center.TickAsync();
+            await center.ReadOneAsync(space);
+            Require(line.Preview == space.Preview && reader.Removes == 1 && reader.Items.Single() == space &&
+                center.UnreadCount == 0 && reader.RemovalAttempts == attempts && center.RemovalStatus.Contains("未同步"),
+                "an edited line break blocks removal while preserving the local read without replay");
+            var missing = ToastItem.FromElements("app", "Test", 9, clock.Now, null);
+            Require(!missing.MatchesForRemoval(missing) && Make(9).MatchesForRemoval(Make(9)) &&
+                !Make(9, " ").MatchesForRemoval(Make(9)), "missing binding, empty binding and whitespace stay distinct");
+            Console.WriteLine("PASS #39/#41 original toast elements, line breaks, stale menu, missing binding and no replay");
+        }
+        finally { SqliteConnection.ClearAllPools(); folder.Delete(true); }
+    }
+
     private static async Task CheckToastMetadata()
     {
         var folder = Directory.CreateTempSubdirectory("HubToastMetadata-");
@@ -459,6 +504,10 @@ internal static partial class Program
             using (var writeLock = other.BeginTransaction())
             {
                 board.Notifications.StopByUser();
+                // Simulate another process briefly holding the first marker while
+                // the user makes additional choices before exiting with SQLite busy.
+                using var held = File.Open(path + ".edgehub-stop.pending", FileMode.Open, FileAccess.Read, FileShare.None);
+                board.Notifications.HidePreviews = true;
                 board.Notifications.ChangeReadRemoval(false, () => throw new InvalidOperationException());
                 handler.Code = HttpStatusCode.Forbidden;
                 await todo.Sync(force: true);
@@ -466,7 +515,9 @@ internal static partial class Program
                     board.StorageError.Contains("停止监听") && board.StorageError.Contains("清除待办") &&
                     board.StorageError.Contains("关闭已读移除"), "all pending changes visible");
                 board.RetryPendingSave();
-                Require(board.StorageError.Length > 0, "locked retry keeps warning");
+                Require(board.StorageError.Contains("重启可能失效") && held.Length == 0 &&
+                    folder.EnumerateFiles("*.pending").Count() == 4,
+                    "one locked marker must leave the warning and still write every other opt-out");
                 writeLock.Rollback();
             }
 
@@ -475,12 +526,17 @@ internal static partial class Program
             var restarted = new BoardViewModel(fresh.Read(), fresh, DemoCards.All, reader);
             await restarted.Notifications.ResumeAsync();
             Require(!restarted.Notifications.Enabled && !restarted.Notifications.RemoveOnRead && restarted.Document.Todo.Rows.Count == 0 &&
-                restarted.Document.Todo.Cursor == "*" && fresh.Pending != PrivacyChange.None, "privacy survives locked shutdown");
+                restarted.Document.Todo.Cursor == "*" && restarted.Notifications.HidePreviews &&
+                fresh.Pending == (PrivacyChange.StopListener | PrivacyChange.ClearTodo | PrivacyChange.DisableReadRemoval |
+                    PrivacyChange.HideToastPreviews), "all independent choices survive a locked marker and shutdown");
             restarted.RetryPendingSave();
             var saved = new LayoutStore(path).Read();
             Require(fresh.Pending == PrivacyChange.None && saved.ResumeNotifications == false && saved.RemoveOnRead == false &&
                 saved.Todo.Rows.Count == 0 && saved.Todo.Cursor == "*" &&
                 !folder.EnumerateFiles("*.pending").Any(), "retry commits privacy changes and removes markers");
+            Require(saved.HideToastPreviews, "recovered redaction persisted before marker cleanup");
+            restarted.Notifications.HidePreviews = false;
+            Console.WriteLine("PASS locked first marker preserves three later privacy choices across restart");
             await restarted.Notifications.EnableAsync();
             Require(fresh.Read().ResumeNotifications == true, "explicit consent can re-enable after recovery");
             Console.WriteLine("PASS locked SQLite stop and purge, restart, recovery and re-enable");
@@ -562,8 +618,10 @@ internal static partial class Program
     {
         CheckLayoutRecovery();
         await CheckPrivacyWrites();
+        await CheckSourceBatches();
         await CheckSingleToast();
         await CheckToastMetadata();
+        await CheckFormattedToastIdentity();
         await CheckReadRemoval();
         await CheckReadRemovalIsolation();
         var path = Path.Combine(AppContext.BaseDirectory, $"notify-{Guid.NewGuid():N}.db");

@@ -96,7 +96,7 @@ internal sealed class LayoutDocument
         if (!GestureStillValid(origin, displays)) return false;
         var target = displays.FirstOrDefault(candidate => candidate.Bounds.Contains(cursor));
         if (target is null) return false;
-        Placement = DockGeometry.FromDrag(target, panel, cursor, Placement.Pinned, Sizes);
+        Placement = DockGeometry.FromDrag(target, panel, cursor, Placement.Pinned, Sizes, Placement);
         return true;
     }
 

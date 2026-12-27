@@ -9,6 +9,19 @@ internal static partial class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        if (args is ["--check-extension-pipe", var pipeMode, var pipeName])
+        {
+            RunPipeFixture(pipeMode, pipeName);
+            return;
+        }
+        if (args is ["--monitor-lifetime"])
+        {
+            var app = new App { ResourcesOnly = true, ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown };
+            app.InitializeComponent();
+            HubTheme.Apply(app.Resources, new());
+            CheckMonitorLifetime();
+            return;
+        }
         if (args is ["--release-hotkey"])
         {
             var app = new App { ResourcesOnly = true, ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown };
@@ -186,6 +199,7 @@ internal static partial class Program
                 Require(HitAt(width / 2, height / 2) is null, "Panel content isn't covered by resize grips");
             }
             CheckProcessSubtotal();
+            CheckMonitorLifetime();
             CheckThemePreview(app, window);
             CheckGitHubEntry();
             CheckCardMoveMenu();
@@ -206,8 +220,10 @@ internal static partial class Program
             CheckLoginEntry();
             CheckUpdateEntry();
             CheckSettingsFind();
+            CheckUsageEntry();
             CheckNotificationNavigation(window, board);
             CheckToastFilters();
+            CheckNotificationPages();
             CheckWindowLook(window, board);
             CheckMuteEntry();
             CheckToastPreviewPrivacy();
@@ -604,6 +620,27 @@ internal static partial class Program
             var legacy = new LayoutStore(path).Read();
             Require(legacy.HorizontalCards.Count == 0 && legacy.VerticalCards.Count == 0 && legacy.Sizes.For(DockEdge.Right) is null && legacy.Sizes.For(DockEdge.Top) is null &&
                 legacy.Sections[2].Name == "验收分区", "legacy layout keeps its data and uses default dimensions");
+            original.Remove("Placement");
+            foreach (string fragment in new[]
+            {
+                """{"Placement":{"Y":1e400}}""",
+                """{"Sizes":{"Bar":{"Height":-1e400,"Width":640}}}""",
+                """{"HorizontalCards":{"tasks":{"Width":1e400,"Height":280}}}"""
+            })
+            {
+                var damaged = fragment[..^1] + "," + original.ToJsonString()[1..];
+                command.Parameters["$json"].Value = damaged;
+                command.ExecuteNonQuery();
+                var broken = new LayoutStore(path);
+                Require(broken.ReadForStartup(() => false) is null, "overflowing geometry requires recovery choice");
+                var temporary = broken.ReadForStartup(() => true);
+                Require(broken.Temporary && temporary is { ResumeNotifications: false } && !temporary.Updates.Automatic,
+                    "temporary recovery disables automatic integrations");
+                using var verify = connection.CreateCommand();
+                verify.CommandText = "SELECT json FROM layout WHERE id = 1;";
+                Require((string)verify.ExecuteScalar()! == damaged, "original layout preserved");
+            }
+            Console.WriteLine("PASS #16 malformed geometry startup guard and original database preservation");
         }
         finally
         {
@@ -616,6 +653,22 @@ internal static partial class Program
 
     private static void CheckTheme()
     {
+        int reads = 0;
+        bool ReadAppearance() => ++reads == 1 ? throw new IOException("synthetic registry failure") : true;
+        var fixedTheme = new ThemePreferences(HubThemeMode.Light, "#FFDB00");
+        Require(HubTheme.ResolveLight(fixedTheme, ReadAppearance) &&
+            !HubTheme.ResolveLight(new(HubThemeMode.Dark), ReadAppearance) && reads == 0,
+            "fixed themes never need the system light setting");
+        Require(!HubTheme.ResolveLight(new(), ReadAppearance) && HubTheme.ResolveLight(new(), ReadAppearance) && reads == 2,
+            "failed appearance read falls back safely and is retried");
+        var cached = HubTheme.Palette(fixedTheme, false);
+        for (int i = 0; i < 100; i++)
+            Require(ReferenceEquals(cached, HubTheme.Palette(fixedTheme, i % 2 == 0)), "reuse stable palette");
+        var changed = HubTheme.Palette(fixedTheme with { Accent = "#333399" }, true);
+        Require(changed["Accent"] != cached["Accent"] &&
+            HubTheme.Palette(new(HubThemeMode.System, "#333399"), false)["Panel"] != changed["Panel"],
+            "custom accent and effective appearance each invalidate the palette");
+        Console.WriteLine("PASS fixed theme skips registry, simulated read recovery, palette reuse and invalidation");
         Require(HubTheme.Palette(new(), true)["Panel"] == HubTheme.Palette(new(HubThemeMode.Light), false)["Panel"], "system light uses light palette");
         Require(HubTheme.Palette(new(), false)["Panel"] != HubTheme.Palette(new(), true)["Panel"], "system mode selects distinct palettes");
         Require(!HubTheme.TryAccent("#123", out _) && !HubTheme.TryAccent("#X00000", out _) && HubTheme.TryAccent("#FF7700", out _), "validates custom HEX color");

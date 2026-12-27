@@ -20,7 +20,7 @@ internal sealed partial class BoardViewModel : ObservableObject
     public IReadOnlyList<BuiltInCardChoice> BuiltInChoices { get; }
     public ExtensionBoard Extensions { get; }
     public TodoBoard Todo { get; }
-    public UsageViewModel Usage { get; } = new(new CodexUsageSource(), TimeProvider.System);
+    public UsageViewModel Usage { get; }
 
     public ObservableCollection<SectionViewModel> Sections { get; }
     public string[] LayoutLabels { get; } = ["自动", "横排", "竖排"];
@@ -35,7 +35,7 @@ internal sealed partial class BoardViewModel : ObservableObject
     [ObservableProperty] private bool isDocked;
     [ObservableProperty] private string hotkeyText = "";
     [ObservableProperty] private string hotkeyStatus = "";
-    public string[] ShortcutKeys => Document.Hotkey.ToString().Split('+');
+    public string[] ShortcutKeys => Document.Hotkey.EditorText.Split('+');
     public string ShortcutAction => Document.HotkeyTrigger == HotkeyTrigger.Release ? "松开呼出" : "按下呼出";
 
     internal void ShowSavedShortcut()
@@ -51,10 +51,11 @@ internal sealed partial class BoardViewModel : ObservableObject
 
     internal BoardViewModel(LayoutDocument document, LayoutStore store, IEnumerable<HubCard> cards,
         IToastReader? reader = null, TimeProvider? clock = null,
-        Func<BoardViewModel, TodoBoard>? createTodo = null)
+        Func<BoardViewModel, TodoBoard>? createTodo = null, IUsageSource? usageSource = null)
     {
         this.store = store;
         if (store.Temporary) StorageError = "临时布局，退出后不保存更改。";
+        Usage = new(usageSource ?? new CodexUsageSource(), clock ?? TimeProvider.System);
         Extensions = new(this);
         Todo = createTodo?.Invoke(this) ?? new(this);
         this.cards = cards.ToDictionary(card => card.Id, StringComparer.Ordinal);
@@ -70,7 +71,7 @@ internal sealed partial class BoardViewModel : ObservableObject
         compactCards = document.CompactCards;
         cardsLocked = document.CardsLocked;
         horizontal = document.Mode != LayoutMode.Vertical;
-        hotkeyText = document.Hotkey.ToString();
+        hotkeyText = document.Hotkey.EditorText;
         hotkeyOnRelease = document.HotkeyTrigger == HotkeyTrigger.Release;
         Sections = new(document.Sections.Select(section => new SectionViewModel(section, this)));
         Sections.CollectionChanged += (_, _) =>
@@ -213,9 +214,10 @@ internal sealed partial class BoardViewModel : ObservableObject
         foreach (var id in previous.Keys)
             cards.Remove(id);
 
-        // The stage-one notification tile becomes an insertion point in both saved orders.
-        var home = Document.Sections.FirstOrDefault(s => s.Horizontal.Contains("notifications")) ?? Document.Sections[0];
-        bool added = false;
+        // Existing live sources already have a slot. Build an index only when
+        // an incoming source could be new or returning from a hidden state.
+        HashSet<string>? slots = null;
+        List<string> added = [];
         foreach (var card in snapshot)
         {
             // Replacing a ListBox item can detach its active resize grip. Each snapshot
@@ -223,16 +225,20 @@ internal sealed partial class BoardViewModel : ObservableObject
             bool unchanged = previous.TryGetValue(card.Id, out var prior) &&
                 prior.Lines.SequenceEqual(card.Lines) && (prior with { Lines = card.Lines }) == card;
             cards.Add(card.Id, unchanged ? prior! : card);
-            if (Document.Sections.Any(s => s.Horizontal.Contains(card.Id)))
-                continue;
+            if (prior is not null) continue;
+            slots ??= Document.Sections.SelectMany(s => s.Horizontal).ToHashSet(StringComparer.Ordinal);
+            if (slots.Add(card.Id)) added.Add(card.Id);
+        }
+        if (added.Count > 0)
+        {
+            var home = Document.Sections.FirstOrDefault(s => s.Horizontal.Contains("notifications")) ?? Document.Sections[0];
             foreach (var order in new[] { home.Horizontal, home.Vertical })
             {
                 int anchor = order.IndexOf("notifications");
-                order.Insert(anchor < 0 ? order.Count : anchor, card.Id);
+                order.InsertRange(anchor < 0 ? order.Count : anchor, added);
             }
-            added = true;
         }
-        RefreshSourceCards(added);
+        RefreshSourceCards(added.Count > 0);
     }
 
     internal void ReplaceExtensionCards(IEnumerable<HubCard> snapshot)
@@ -355,7 +361,7 @@ internal sealed partial class BoardViewModel : ObservableObject
                 }
                 catch (Exception markerError) when (markerError is IOException or UnauthorizedAccessException)
                 {
-                    StorageError = $"{action}未保存，重启可能失效。请检查磁盘权限，将自动重试。";
+                    StorageError = $"{action}未能全部确认保存，重启可能失效。请检查磁盘权限，将自动重试。";
                 }
             }
             return false;

@@ -103,9 +103,11 @@ internal sealed class ThemeDialog : Window
         feedback.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
         Selection = new(light.IsChecked == true ? HubThemeMode.Light : dark.IsChecked == true ? HubThemeMode.Dark : HubThemeMode.System,
             text.Length == 0 ? null : text.ToUpperInvariant());
-        RefreshPreview(HubTheme.ReadSystemLight(), SystemParameters.HighContrast);
+        RefreshPreview();
         return true;
     }
+
+    internal void RefreshPreview() => RefreshPreview(HubTheme.ResolveLight(Selection), SystemParameters.HighContrast);
 
     internal void RefreshPreview(bool systemLight, bool highContrast)
     {

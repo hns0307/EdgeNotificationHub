@@ -131,6 +131,18 @@ internal static partial class Program
             "preserve chat forwards and ambiguous subjects, merge explicit GitHub origin");
 
         string? MailKey(string text) => GitHubMatch.ForToast("mail", "Outlook", text);
+        foreach (var invalid in new[] { link + "-notes", link + "/../9", link + "/%2e%2e/89",
+            "https://example.org/?next=" + link, "https://github.com/search?q=team/main#8",
+            "https://github.com/search?q=" + link })
+        {
+            Require(GitHubMatch.ForToast("github", "GitHub", invalid) is null &&
+                MailKey("notifications@github.com · " + invalid) is null &&
+                MailKey("[team/main] Review (#8) · " + invalid) is null,
+                "a trusted sender or matching subject cannot validate a nested or redirected destination");
+        }
+        Require(MailKey("notifications@github.com · <" + link + "#discussion_r1>") == "team/main#8" &&
+            GitHubMatch.ForToast("github", "GitHub", "Review · " + link + "/files?diff=split") == "team/main#8",
+            "keep standalone thread links in mail and direct GitHub notifications");
         Require(MailKey("NOTIFICATIONS@github.com · " + link) == "team/main#8" &&
             MailKey("<notifications@github.com> · team/main#8") == "team/main#8" &&
             MailKey("Re: [team/main] Update (#8) · " + link) == "team/main#8" &&

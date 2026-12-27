@@ -30,7 +30,9 @@ public partial class HubWindow : Window
     private readonly DispatcherTimer notificationTimer = new() { Interval = TimeSpan.FromSeconds(5) };
     private readonly DispatcherTimer systemTimer = new() { Interval = TimeSpan.FromSeconds(2) };
     private readonly DispatcherTimer updateTimer = new() { Interval = TimeSpan.FromMinutes(1) };
-    private readonly SystemSampler sampler = new();
+    private Func<ISystemSampler>? createSampler;
+    private ISystemSampler? sampler;
+    private long sampleGeneration;
     private readonly CancellationTokenSource windowLifetime = new();
     private bool sampling;
     private HwndSource? source;
@@ -53,7 +55,7 @@ public partial class HubWindow : Window
     private ContextMenu? actionMenu;
     internal ContextMenu? ActiveActionMenu => actionMenu;
     private BoardReturn? boardReturn;
-    private sealed record PageVisit(PanelPage Page, FrameworkElement? Anchor, double Offset, string? CardId, ToastKey? Message);
+    private sealed record PageVisit(PanelPage Page, FrameworkElement? Anchor, double Offset, string? CardId, ToastKey? Message, int NotificationPage);
     private readonly List<PageVisit> visits = [];
     private bool backCandidate;
     private bool restoringCardFocus;
@@ -100,6 +102,7 @@ public partial class HubWindow : Window
         DockVisual.RenderTransform = slideOffset;
         slideTimer.Tick += (_, _) => AdvanceSlide();
         board.PropertyChanged += BoardLockChanged;
+        board.Notifications.PropertyChanged += NotificationSessionChanged;
         DataContext = board;
         ApplyWindowLook();
         pointerTimer = new DispatcherTimer(DispatcherPriority.Input)
@@ -109,7 +112,7 @@ public partial class HubWindow : Window
         pointerTimer.Tick += PointerTick;
         themeTimer.Tick += (_, _) =>
         {
-            if (activeThemeDialog is { } preview) preview.RefreshPreview(HubTheme.ReadSystemLight(), SystemParameters.HighContrast);
+            if (activeThemeDialog is { } preview) preview.RefreshPreview();
             else HubTheme.Apply(Application.Current.Resources, board.Document.Theme ?? new());
         };
         notificationTimer.Tick += async (_, _) =>
@@ -126,7 +129,11 @@ public partial class HubWindow : Window
                 systemTimer.Start();
                 RefreshVisibleCards();
             }
-            else systemTimer.Stop();
+            else
+            {
+                systemTimer.Stop();
+                RetireSampling();
+            }
         };
     }
 
@@ -168,6 +175,7 @@ public partial class HubWindow : Window
 
     internal void Start(bool login = false)
     {
+        StartMonitoring(() => new SystemSampler());
         nint handle = new WindowInteropHelper(this).EnsureHandle();
         source = HwndSource.FromHwnd(handle);
         source.AddHook(WindowMessage);
@@ -257,6 +265,12 @@ public partial class HubWindow : Window
 
     private bool ConfigureHotkey(HotkeySpec spec, HotkeyTrigger trigger, out string? error)
     {
+        // Validate before registering either raw input or a system-wide key.
+        if (!spec.Supported || !Enum.IsDefined(trigger))
+        {
+            error = "保存的快捷键或触发方式无效，未注册。请重新录入并保存。";
+            return false;
+        }
         bool hadRaw = rawShortcut!.Enabled;
         if (trigger == HotkeyTrigger.Release && !rawShortcut.Enable(out error)) return false;
         if (!hotkey!.TryChange(spec, out error))
@@ -791,7 +805,7 @@ public partial class HubWindow : Window
     private void CancelHotkeyClick(object sender, RoutedEventArgs e)
     {
         FinishRecording(null);
-        board.HotkeyText = board.Document.Hotkey.ToString();
+        board.HotkeyText = board.Document.Hotkey.EditorText;
         board.HotkeyOnRelease = board.Document.HotkeyTrigger == HotkeyTrigger.Release;
         board.HotkeyStatus = hotkey?.Current is not null ? "" : "已取消，当前没有可用绑定。";
     }
@@ -842,7 +856,7 @@ public partial class HubWindow : Window
         uint mask = RecordingModifiers();
         if (UpdateModifierPreview(key, mask)) return;
         var choice = new HotkeySpec(mask, (uint)KeyInterop.VirtualKeyFromKey(key));
-        if (!HotkeySpec.TryParse(choice.ToString(), out var resolved) || resolved != choice)
+        if (!choice.Supported)
         {
             board.HotkeyStatus = "此键不能用作全局快捷键。请换组合，或按 Esc 取消。";
             return;
@@ -1136,7 +1150,7 @@ public partial class HubWindow : Window
         (string Label, Action Run)? action = button.DataContext switch
         {
             GitHubThread item => ("打开原页面", () => board.GitHub.OpenOriginal(item)),
-            DeskApp app => (app.Windows.Length == 1 ? "切换到窗口" : "查看窗口", () => board.Taskbar.Choose(app)),
+            DeskApp app => (app.Windows.Length == 1 ? "切换到窗口" : "查看窗口", () => ChooseTaskbarApp(app)),
             DeskWindow window => ("切换到窗口", () => board.Taskbar.SwitchTo(window)),
             _ => null
         };
@@ -1189,11 +1203,14 @@ public partial class HubWindow : Window
         if (page == PanelPage.Card) DetailCard = card;
         ShowPage(page, item);
         if (page == PanelPage.Notifications && card.Id != "notifications")
+        {
+            board.Notifications.ShowSourcePage(card.Id);
             Dispatcher.BeginInvoke(() =>
             {
                 if (board.Notifications.Open && FindInVisualTree<Border>(NotificationScroll,
                     x => x.Tag is AppRow row && row.Key == card.Id) is { } section) Highlight(section);
             }, DispatcherPriority.Loaded);
+        }
     }
 
     private static T? FindInVisualTree<T>(DependencyObject parent, Func<T, bool> match) where T : DependencyObject
@@ -1254,11 +1271,24 @@ public partial class HubWindow : Window
 
     private double messageOffset;
 
+    private void NotificationSessionChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(NotificationCenter.Enabled) || board.Notifications.Enabled) return;
+        // Back may still refer to a detail behind Settings. A new session must
+        // require a fresh selection even when Windows returns the same key.
+        messageOffset = 0;
+        for (int i = 0; i < visits.Count; i++)
+            if (visits[i].Page == PanelPage.Notifications)
+                visits[i] = visits[i] with { Message = null, Anchor = null, Offset = 0, NotificationPage = 0 };
+        if (boardReturn?.Focus is ListBoxItem { Content: HubCard { Kind: CardKind.Notifications } })
+            boardReturn = boardReturn with { Focus = null, Row = null };
+    }
+
     private void GoBack()
     {
         if (SettingsFinder.IsVisible) { EndSettingsFind(); return; }
         if (board.Taskbar.Open && board.Taskbar.Query.Length > 0) { ResetWindowSearch(); return; }
-        if (board.Taskbar.Open && board.Taskbar.Selected is not null) { board.Taskbar.Selected = null; return; }
+        if (board.Taskbar.Open && board.Taskbar.Selected is not null) { ReturnToApps(); return; }
         if (board.Notifications.Open && board.Notifications.Selected is { } key)
         {
             board.Notifications.Selected = null;
@@ -1267,6 +1297,7 @@ public partial class HubWindow : Window
                 if (!board.Notifications.Open || board.Notifications.InMessage) return;
                 var row = FindInVisualTree<Button>(NotificationScroll, b => b.Tag is ToastKey id && id == key);
                 if (row is not null) { row.Focus(); Highlight(row); }
+                else ToastQuery.Focus();
                 NotificationScroll.ScrollToVerticalOffset(messageOffset);
             }, DispatcherPriority.Loaded);
             return;
@@ -1284,13 +1315,16 @@ public partial class HubWindow : Window
 
     private void ShowPage(PanelPage page, FrameworkElement? anchor, PageVisit? returning = null)
     {
+        if (page != CurrentPage && (sampling || page is not (PanelPage.Board or PanelPage.System)))
+            RetireSampling();
         if (page == PanelPage.Board) visits.Clear();
         else if (returning is null && CurrentPage != PanelPage.Board && CurrentPage != page)
         {
             if (visits.Count >= 32) visits.RemoveAt(0);
             double offset = board.SettingsOpen ? SettingsScroll.VerticalOffset :
                 board.Notifications.InMessage ? messageOffset : NotificationScroll.VerticalOffset;
-            visits.Add(new(CurrentPage, anchor, offset, DetailCard?.Id, board.Notifications.Selected));
+            visits.Add(new(CurrentPage, anchor, offset, DetailCard?.Id, board.Notifications.Selected,
+                board.Notifications.ReturnPage));
         }
         board.Notifications.Selected = returning?.Message;
         if (returning?.Message is not null) messageOffset = returning.Offset;
@@ -1310,6 +1344,8 @@ public partial class HubWindow : Window
         }
         pointerLeftAt = null;
         board.Notifications.Open = page == PanelPage.Notifications;
+        if (board.Notifications.Open && returning is not null)
+            board.Notifications.RestorePage(returning.NotificationPage);
         board.GitHub.Open = page == PanelPage.GitHub;
         if (!board.GitHub.Open) GitHubSecret.Clear();
         board.Usage.Open = page == PanelPage.Usage;
@@ -1369,7 +1405,9 @@ public partial class HubWindow : Window
 
     private void RefreshVisibleCards()
     {
-        if (closing || source is null || !IsVisible) return;
+        if (closing || !IsVisible) return;
+        RefreshSystem();
+        if (source is null) return;
         if (board.Todo.Enabled)
             _ = board.Todo.Sync();
         if (board.Taskbar.Open)
@@ -1381,8 +1419,6 @@ public partial class HubWindow : Window
         if (board.Notifications.Open || board.GitHub.Open || CardDetails) return;
         if (!board.Monitor.Open)
             _ = board.Usage.RefreshAsync(false, windowLifetime.Token);
-        if (!board.Usage.Open)
-            RefreshSystem();
     }
 
     private void GitHubClick(object sender, RoutedEventArgs e) => TogglePage(PanelPage.GitHub, sender);
@@ -1425,28 +1461,57 @@ public partial class HubWindow : Window
     private async void RefreshUsageClick(object sender, RoutedEventArgs e) =>
         await board.Usage.RefreshAsync(true, windowLifetime.Token);
 
+    internal void StartMonitoring(Func<ISystemSampler> factory)
+    {
+        createSampler = factory;
+        if (IsVisible) RefreshSystem();
+    }
+
+    private bool NeedsSample() =>
+        !closing && IsVisible && !board.Monitor.Paused &&
+        (CurrentPage == PanelPage.System || (CurrentPage == PanelPage.Board &&
+            board.Sections.Any(s => s.IsExpanded && s.Cards.Any(c => c.Id == "system"))));
+
+    private void RetireSampling()
+    {
+        sampleGeneration++;
+        // The native counter query belongs to the in-flight reader until it exits.
+        if (sampling) return;
+        sampler?.Dispose();
+        sampler = null;
+    }
+
     private async void RefreshSystem()
     {
-        if (closing || sampling || !IsVisible || board.Monitor.Paused || board.Notifications.Open || CardDetails)
+        if (createSampler is null || sampling) return;
+        if (!NeedsSample())
+        {
+            if (sampler is not null) RetireSampling();
             return;
-        sampling = true;
+        }
+        long generation = sampleGeneration;
         bool details = board.Monitor.Open;
+        bool Current() => generation == sampleGeneration && NeedsSample() && board.Monitor.Open == details;
+        sampling = true;
         try
         {
-            var sample = await Task.Run(() => sampler.Read(details));
-            if (!closing && IsVisible && board.Monitor.Open == details)
-                board.Monitor.Apply(sample);
+            sampler ??= createSampler();
+            var sample = await sampler.ReadAsync(details);
+            if (Current()) board.Monitor.Apply(sample);
         }
         catch (Exception)
         {
-            if (!closing)
+            if (Current())
                 board.Monitor.Apply(new(null, null, null, "系统状态暂不可用", null, null, false, DateTime.Now));
         }
         finally
         {
             sampling = false;
-            if (closing) sampler.Dispose();
-            else if (details != board.Monitor.Open) RefreshSystem();
+            if (!Current())
+            {
+                RetireSampling();
+                if (NeedsSample()) RefreshSystem();
+            }
         }
     }
 
@@ -1475,11 +1540,30 @@ public partial class HubWindow : Window
 
     private void TaskbarClick(object sender, RoutedEventArgs e) => TogglePage(PanelPage.Taskbar, sender);
 
-    private void TaskbarAppsClick(object sender, RoutedEventArgs e) => board.Taskbar.Selected = null;
+    private void TaskbarAppsClick(object sender, RoutedEventArgs e) => ReturnToApps();
+
+    private void ChooseTaskbarApp(DeskApp app)
+    {
+        board.Taskbar.Choose(app);
+        if (!ReferenceEquals(board.Taskbar.Selected, app)) return;
+        WindowScroll.ScrollToTop();
+        WindowScroll.UpdateLayout();
+        FindInVisualTree<Button>(TaskbarWindows, b => ReferenceEquals(b.DataContext, app.Windows[0]))?.Focus();
+    }
+
+    private void ReturnToApps()
+    {
+        if (board.Taskbar.Selected is not { } app) return;
+        board.Taskbar.Selected = null;
+        WindowScroll.UpdateLayout();
+        var tile = FindInVisualTree<Button>(TaskbarApps, b => ReferenceEquals(b.DataContext, app));
+        if (tile is null) WindowSearch.Focus();
+        else { tile.Focus(); tile.BringIntoView(); }
+    }
 
     private void TaskbarAppClick(object sender, RoutedEventArgs e)
     {
-        if (sender is Button { DataContext: DeskApp app }) board.Taskbar.Choose(app);
+        if (sender is Button { DataContext: DeskApp app }) ChooseTaskbarApp(app);
     }
 
     private void TaskbarWindowClick(object sender, RoutedEventArgs e)
@@ -1492,7 +1576,8 @@ public partial class HubWindow : Window
     private void PauseClick(object sender, RoutedEventArgs e)
     {
         board.Monitor.Paused = !board.Monitor.Paused;
-        if (!board.Monitor.Paused) RefreshSystem();
+        if (board.Monitor.Paused) RetireSampling();
+        else RefreshSystem();
     }
 
     private void DismissNotificationGuide(object sender, RoutedEventArgs e) => board.Notifications.DismissGuide();
@@ -1525,6 +1610,37 @@ public partial class HubWindow : Window
         center.ChangeReadRemoval(toggle.IsChecked == true, () => MessageBox.Show(this,
             "查看单条未读消息或点击「标为已读」时，该条通知也会从 Windows 通知中心消失，无法撤销。不会修改来源应用的收件箱。可随时在这里关闭。是否开启？",
             "同时移除系统通知", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes);
+    }
+
+    private void ToastQueryKey(object sender, KeyEventArgs e)
+    {
+        var center = board.Notifications;
+        if (!center.Open || !center.InList || Keyboard.Modifiers != ModifierKeys.None) return;
+        if (e.Key is Key.PageDown or Key.PageUp && center.HasPages)
+        {
+            center.TurnPage(e.Key == Key.PageDown ? 1 : -1);
+            NotificationScroll.ScrollToTop();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Down && FindInVisualTree<Button>(FilteredSources,
+            b => b.IsVisible && b.IsEnabled && b.Tag is ToastKey) is { } first)
+        {
+            // Focus only. Opening an unread message may also dismiss its Windows copy.
+            first.Focus();
+            first.BringIntoView();
+            e.Handled = true;
+        }
+    }
+
+    private void ToastScopeChanged(object sender, SelectionChangedEventArgs e) =>
+        NotificationScroll?.ScrollToTop();
+
+    private void TurnToastPage(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { IsEnabled: true } button) return;
+        board.Notifications.TurnPage(button == NextToasts ? 1 : -1);
+        NotificationScroll.ScrollToTop();
+        if (!button.IsEnabled) (button == NextToasts ? PreviousToasts : NextToasts).Focus();
     }
 
     private void ToastQueryChanged(object sender, TextChangedEventArgs e) => NotificationScroll?.ScrollToTop();
@@ -1569,7 +1685,7 @@ public partial class HubWindow : Window
     {
         if (sender is not Button { DataContext: AppRow row } button)
             return;
-        if (!board.Notifications.ListedRows.Contains(row) || (!row.ShowSourceActions && button.Tag is not "restore")) return;
+        if (!board.Notifications.PageRows.Contains(row) || (!row.ShowSourceActions && button.Tag is not "restore")) return;
         switch (button.Tag)
         {
             case "read": board.Notifications.MarkRead(row); break;
@@ -1601,6 +1717,7 @@ public partial class HubWindow : Window
         board.GitHub.Stop();
         board.Todo.Stop();
         board.PropertyChanged -= BoardLockChanged;
+        board.Notifications.PropertyChanged -= NotificationSessionChanged;
         windowLifetime.Cancel();
         windowLifetime.Dispose();
         pointerTimer.Stop();
@@ -1609,7 +1726,7 @@ public partial class HubWindow : Window
         notificationTimer.Stop();
         systemTimer.Stop();
         updateTimer.Stop();
-        if (!sampling) sampler.Dispose();
+        RetireSampling();
         if (board.Notifications.Enabled)
             board.Notifications.Stop();
         strip?.Close();

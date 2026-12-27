@@ -58,6 +58,17 @@ internal static partial class Program
                     Require(WindowFromPoint(center) == handle, "visible indicator must be the hit-test control");
                     Require(WindowFromPoint(first) == behind && WindowFromPoint(last) == behind,
                         $"{edge} invisible trigger ends must leave the underlying window clickable");
+                    var restored = FullSpanFixture(edge);
+                    var size = restored.Sizes.For(edge);
+                    var anchored = DockGeometry.Expanded(display, restored.Placement, size);
+                    var indicator = DockGeometry.Strip(display, restored.Placement, size);
+                    strip.Place(indicator);
+                    strip.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+                    Require((DockGeometry.IsSide(edge) ? anchored.Bottom == display.Work.Bottom : anchored.Right == display.Work.Right)
+                        && NativeWindow.TryBounds(handle, out var moved) && moved == indicator &&
+                        WindowFromPoint(new PixelPoint(indicator.Left + indicator.Width / 2, indicator.Top + indicator.Height / 2)) == handle &&
+                        GetForegroundWindow() == foreground, $"{edge}: native strip follows retained anchor without activation");
+                    Console.WriteLine($"PASS #16 {edge} WPF anchored strip after simulated full-span resize");
                     Console.WriteLine($"PASS #30 {edge} native hit testing at both trigger ends and center, foreground retained");
                 }
                 Console.WriteLine($"PASS edge={edge} dpi={display.Dpi} indicator={actual.Width}x{actual.Height} px");

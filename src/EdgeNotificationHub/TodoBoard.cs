@@ -19,6 +19,28 @@ internal sealed record TodoTarget(string ProjectId, string Repository)
         Encoding.UTF8.GetBytes(token), Encoding.UTF8.GetBytes($"EdgeHub/Todoist/v1|{ProjectId}|{Repository.ToLowerInvariant()}")));
     internal string IssuePrefix => $"https://github.com/{Repository}/issues/";
 
+    internal string FindIssue(string description)
+    {
+        string prefix = IssuePrefix;
+        foreach (string raw in description.Split('\n'))
+        {
+            string line = raw.Trim();
+            // Todoist can wrap a pasted permalink in Markdown. Use the target, not the label.
+            int marker = line.LastIndexOf("](", StringComparison.Ordinal);
+            if (line.StartsWith('[') && marker > 0 && line.EndsWith(')'))
+                line = line[(marker + 2)..^1];
+            if (!line.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || line.Any(char.IsWhiteSpace)) continue;
+            var number = line.AsSpan(prefix.Length);
+            int suffix = number.IndexOfAny('?', '#');
+            if (suffix >= 0) number = number[..suffix];
+            if (number.EndsWith("/")) number = number[..^1];
+            if (long.TryParse(number, System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out var id) && id > 0)
+                return Repository + "#" + id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+        return "";
+    }
+
     internal static TodoTarget? Read()
     {
         var explicitPath = Environment.GetEnvironmentVariable("HUB_TODOIST_CONFIG");
@@ -56,6 +78,9 @@ internal sealed class TodoCache
 {
     public string Scope { get; set; } = "";
     public string Cursor { get; set; } = "*";
+    // Older cached rows don't contain descriptions. Refresh once without changing
+    // account scope or discarding unresolved command receipts.
+    public bool PermalinksIndexed { get; set; }
     public Dictionary<string, TodoRow> Rows { get; set; } = new();
     public DateTimeOffset? Updated { get; set; }
     public Dictionary<string, PendingTodoAdd> PendingAdds { get; set; } = new();
@@ -72,6 +97,17 @@ internal sealed class TodoCache
         throw new InvalidDataException();
     }
 
+    private static bool? ReadFlag(JsonElement item, string key)
+    {
+        if (!item.TryGetProperty(key, out var value)) return null;
+        return value.ToString() switch
+        {
+            "True" or "true" or "1" => true,
+            "False" or "false" or "0" => false,
+            _ => throw new InvalidDataException()
+        };
+    }
+
     internal TodoCache Merge(JsonElement delta, TodoTarget target, DateTimeOffset now)
     {
         string cursor = delta.GetProperty("sync_token").GetString() ?? "";
@@ -81,11 +117,21 @@ internal sealed class TodoCache
         var rows = full ? new Dictionary<string, TodoRow>() : new(Rows);
         if (delta.TryGetProperty("items", out var items))
         {
+            // A single snapshot has no ordering contract for conflicting versions.
+            // Never let a second row silently erase an Issue link before a write.
+            var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var item in items.EnumerateArray())
             {
-                bool Flag(string key) => item.TryGetProperty(key, out var value) && value.ToString() is "True" or "true" or "1";
                 string id = ReadId(item, "id");
-                bool removed = Flag("is_deleted") || Flag("checked") || Flag("is_completed");
+                if (!seen.Add(id)) throw new InvalidDataException();
+                bool removed = ReadFlag(item, "is_deleted") == true;
+                if (!removed)
+                {
+                    var done = ReadFlag(item, "checked");
+                    var completed = ReadFlag(item, "is_completed");
+                    if (done.HasValue && completed.HasValue && done != completed) throw new InvalidDataException();
+                    removed = done ?? completed ?? false;
+                }
                 // Tombstones need no project. A move needs a valid destination but no title.
                 if (removed || ReadId(item, "project_id") != target.ProjectId)
                 {
@@ -96,25 +142,17 @@ internal sealed class TodoCache
                 var content = item.GetProperty("content").GetString();
                 if (string.IsNullOrWhiteSpace(content)) throw new InvalidDataException();
                 var description = item.TryGetProperty("description", out var desc) ? desc.GetString() ?? "" : "";
-                var issue = description.Split('\n').Select(s =>
-                {
-                    var line = s.Trim();
-                    // Todoist may expand a pasted URL into a Markdown link.
-                    int marker = line.LastIndexOf("](", StringComparison.Ordinal);
-                    return line.StartsWith('[') && marker > 0 && line.EndsWith(')')
-                        ? line[(marker + 2)..^1] : line;
-                }).FirstOrDefault(s =>
-                    s.StartsWith(target.IssuePrefix, StringComparison.OrdinalIgnoreCase) &&
-                    long.TryParse(s[target.IssuePrefix.Length..], out var n) && n > 0);
+                string issue = target.FindIssue(description);
                 string due = item.TryGetProperty("due", out var d) && d.ValueKind == JsonValueKind.Object &&
                     d.TryGetProperty("date", out var date) ? date.ToString() : "";
-                rows[id] = new(id, content, issue is null ? "" : target.Repository + "#" + issue[target.IssuePrefix.Length..], due);
+                rows[id] = new(id, content, issue, due);
             }
         }
         // Todoist guarantees command UUID deduplication for at least 14 days.
         var pending = (PendingAdds ?? []).Where(pair => pair.Value is { } add &&
             add.Created <= now && now - add.Created < TimeSpan.FromDays(14)).ToDictionary();
-        return new() { Scope = Scope, Cursor = cursor, Rows = rows, Updated = now, PendingAdds = pending };
+        return new() { Scope = Scope, Cursor = cursor, Rows = rows, Updated = now, PendingAdds = pending,
+            PermalinksIndexed = full || PermalinksIndexed || Rows.Count == 0 };
     }
 }
 
@@ -365,9 +403,9 @@ internal sealed partial class TodoBoard(
         async Task<JsonElement> Read(string cursor) =>
             await Post(token, new() { ["resource_types"] = "[\"items\"]", ["sync_token"] = cursor }, ct);
         JsonElement delta;
-        string cursor = cache.Cursor;
+        string cursor = !cache.PermalinksIndexed && cache.Rows.Count != 0 ? "*" : cache.Cursor;
         try { delta = await Read(cursor); }
-        catch (HttpRequestException error) when (cache.Cursor != "*" && error.StatusCode == HttpStatusCode.BadRequest)
+        catch (HttpRequestException error) when (cursor != "*" && error.StatusCode == HttpStatusCode.BadRequest)
         { cursor = "*"; delta = await Read(cursor); }
         bool full = delta.GetProperty("full_sync").GetBoolean();
         if (cursor == "*" && !full) throw new InvalidDataException();

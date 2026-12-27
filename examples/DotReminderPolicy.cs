@@ -14,6 +14,7 @@ internal sealed record ReminderTask(string ProjectId, string Id, DateTimeOffset?
             !item.TryGetProperty("project_id", out var project) || project.ValueKind != JsonValueKind.String ||
             !item.TryGetProperty("id", out var id) || id.ValueKind != JsonValueKind.String ||
             !item.TryGetProperty("checked", out var done) || done.ValueKind != JsonValueKind.False ||
+            (item.TryGetProperty("is_completed", out var completed) && completed.ValueKind != JsonValueKind.False) ||
             !item.TryGetProperty("is_deleted", out var deleted) || deleted.ValueKind != JsonValueKind.False)
             return null;
 
@@ -31,13 +32,15 @@ internal static class DotReminderPolicy
     // A date without a time, or a floating time without a known zone, maps to null.
     internal static async Task<bool> TryDeliver(ReminderTask scheduled, DateTimeOffset now,
         Func<string, Task<ReminderTask?>> readCurrent,
-        Func<string, ReminderTask, Task<bool>> deliverOnce)
+        Func<string, ReminderTask, Task<bool>> deliverOnce, CancellationToken cancellation = default)
     {
-        if (!scheduled.Active || scheduled.DueInstant is not { } due || now < due ||
+        if (cancellation.IsCancellationRequested || !scheduled.Active || scheduled.DueInstant is not { } due || now < due ||
             string.IsNullOrWhiteSpace(scheduled.Id) || string.IsNullOrWhiteSpace(scheduled.ProjectId))
             return false;
         var current = await readCurrent(scheduled.Id);
-        if (current != scheduled) return false;
+        // A scheduler may withdraw the occurrence while the fresh read is in flight.
+        // Once handed off, the receiver still owns atomic delivery and deduplication.
+        if (cancellation.IsCancellationRequested || current != scheduled) return false;
         string key = FormattableString.Invariant($"todoist:{scheduled.Id}:{due.UtcTicks}");
         return await deliverOnce(key, current);
     }

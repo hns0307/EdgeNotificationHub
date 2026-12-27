@@ -56,7 +56,17 @@ internal static partial class Program
             taskbar.Refresh();
             Pump();
             Require(taskbar.Open && apps.IsVisible && apps.Items.Count == 2, "actual grouped taskbar entry");
-            taskbar.Choose(taskbar.Apps[0]);
+            var group = Find<Button>(apps, b => b.DataContext is DeskApp { Key: "edit" })!;
+            Click(group);
+            Require(FocusManager.GetFocusedElement(hub) is Button { DataContext: DeskWindow { Pid: 2, Active: true } } &&
+                activated.Count == 0, "group entry focuses the active row without switching");
+            Press(Key.Escape);
+            Require(taskbar.Selected is null && ReferenceEquals(FocusManager.GetFocusedElement(hub), group),
+                "escape restores the originating application");
+            Click(group);
+            Click(Find<Button>(hub, b => b.Content is "‹ 所有应用")!);
+            Require(ReferenceEquals(FocusManager.GetFocusedElement(hub), group), "back button restores the same tile");
+            Click(group);
             int before = reads;
             query.Text = "aLPha";
             Require(reads == before, "typing only projects the cached snapshot");
@@ -101,6 +111,43 @@ internal static partial class Program
             Pump();
             Click(Find<Button>(matches, b => b.DataContext is DeskWindow)!);
             Require(activated.SequenceEqual(new uint[] { 1, 1, 2 }), "click precise result");
+            snapshot =
+            [
+                new(0, 123, "edit", "Editor", "Design 12", false, false),
+                new(0, 12, "edit", "Editor", "Design 12", true, false),
+                new(0, 12, "edit", "Editor", "Review", false, true)
+            ];
+            taskbar.Refresh();
+            Pump();
+            before = reads;
+            query.Text = "12";
+            Pump();
+            Require(taskbar.Matches.Length == 2 && taskbar.Matches.Any(w => w.Pid == 123),
+                "bare numbers retain title search");
+            query.Text = " PID: 12 ";
+            Pump();
+            Press(Key.Enter);
+            Require(taskbar.Matches.Length == 2 && taskbar.Matches.All(w => w.Pid == 12) &&
+                FocusManager.GetFocusedElement(hub) is Button { DataContext: DeskWindow { Active: true } } &&
+                activated.Count == 3, "ambiguous exact PID only focuses the active result");
+            foreach (string invalid in new[] { "pid:", "pid:0", "PID:-12", "pid:4294967296" })
+            {
+                query.Text = invalid;
+                Pump();
+                Press(Key.Enter);
+                Require(matches.Items.Count == 0 && activated.Count == 3, "invalid selector cannot activate");
+            }
+            hub.Width = 280;
+            query.Text = "pID:12 edi design";
+            Pump();
+            var target = Find<Button>(matches, b => b.DataContext is DeskWindow { Pid: 12 })!;
+            Require(matches.Items.Count == 1 && System.Windows.Automation.AutomationProperties.GetName(target).Contains("PID 12") &&
+                Find<TextBlock>(target, t => t.Text.Contains("PID 12")) is not null &&
+                ((ScrollViewer)hub.FindName("WindowScroll")).ScrollableWidth < 1 && reads == before,
+                "cached exact PID plus keywords disambiguates identical titles visually and for automation");
+            Press(Key.Enter);
+            Require(activated.SequenceEqual(new uint[] { 1, 1, 2, 12 }), "one exact switch request");
+            Console.WriteLine("PASS WPF taskbar group focus, return, identical titles, exact PID and invalid selectors");
             taskbar.Open = false;
             Pump();
             Require(query.Text.Length == 0 && !query.CanUndo && matches.Items.Count == 0 &&

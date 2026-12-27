@@ -112,21 +112,32 @@ internal static class ExtensionRunner
         start.Environment.Clear();
         foreach (string name in new[] { "SystemRoot", "WINDIR", "TEMP", "TMP" })
             if (Environment.GetEnvironmentVariable(name) is { } value) start.Environment[name] = value;
+        return await ReadProcess(start, cancellation, testBudget ?? TimeSpan.FromSeconds(4)).ConfigureAwait(false);
+    }
+
+    internal static async Task<HubCard[]> ReadProcess(ProcessStartInfo start, CancellationToken cancellation, TimeSpan budget)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        if (budget <= TimeSpan.Zero) throw new TimeoutException();
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-        deadline.CancelAfter(testBudget ?? TimeSpan.FromSeconds(4));
+        deadline.CancelAfter(budget);
         using var process = Process.Start(start) ?? throw new InvalidOperationException("扩展无法启动。");
-        process.StandardInput.Close();
         try
         {
+            process.StandardInput.Close();
             var read = ReadBounded(process.StandardOutput.BaseStream, deadline.Token);
+            ObserveFault(read);
             // Consume stderr separately to avoid deadlocks; it is neither interpreted nor logged.
             var drain = process.StandardError.BaseStream.CopyToAsync(Stream.Null, deadline.Token);
-            _ = drain.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously);
-            var payload = await read.ConfigureAwait(false);
+            ObserveFault(drain);
+            // A pipe may ignore cancellation while blocked in a synchronous OS read.
+            // Bound our wait independently so cleanup can terminate a stalled producer.
+            var payload = await read.WaitAsync(deadline.Token).ConfigureAwait(false);
             await process.WaitForExitAsync(deadline.Token).ConfigureAwait(false);
-            await drain.ConfigureAwait(false);
+            await drain.WaitAsync(deadline.Token).ConfigureAwait(false);
+            deadline.Token.ThrowIfCancellationRequested();
             if (process.ExitCode != 0) throw new InvalidDataException(ExtensionFailure.Exit);
-            return ExtensionProtocol.Parse(payload, ExtensionProtocol.SourceId(executable));
+            return ExtensionProtocol.Parse(payload, ExtensionProtocol.SourceId(start.FileName));
         }
         catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
         {
@@ -141,6 +152,10 @@ internal static class ExtensionRunner
             }
         }
     }
+
+    private static void ObserveFault(Task task) =>
+        _ = task.ContinueWith(t => { _ = t.Exception; }, CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
 
     internal static async Task<byte[]> ReadBounded(Stream stream, CancellationToken cancellation)
     {
