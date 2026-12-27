@@ -77,7 +77,8 @@ gh auth login --hostname github.com --web --scopes notifications
 「资源与状态」里的额度卡沿用原卡位。卡面列出 Codex 各周期剩余比例和独立的 Dot 日额度。悬停或点「详情 ›」查看重置时间与最后成功读取时间，均按 Windows 本地时间显示。详情页可以手动刷新。按 Esc 或点「返回卡片」退出。
 
 - 需要本机已有可用的 Codex CLI 和登录状态。Hub 优先查找本机 OpenAI Codex 安装目录，再从 PATH 查找 codex.exe。通过标准输入输出启动本地 App Server，完成握手后仅请求 `account/rateLimits/read`，随后关闭该子进程。Hub 不读取登录 token，不发起登录、不启动对话、不消耗重置次数。App Server 查询最新数据可能需要联网。
-- 剩余比例为 100% 减去 `usedPercent`。周期与重置时间来自各自窗口，不默认固定为 5 小时或 7 天。优先读取 `rateLimitsByLimitId.codex`，兼容旧版单一 `rateLimits`。只接受明确标识为 Dot 的独立日周期，缺少时显示「暂不可用」。
+- 剩余比例为 100% 减去 `usedPercent`。周期与重置时间来自各自窗口，不默认固定为 5 小时或 7 天。优先读取 `rateLimitsByLimitId.codex`，兼容旧版单一 `rateLimits`。
+- [App Server 文档](https://learn.chatgpt.com/docs/app-server)说明了多组额度的读取方式。[Dot 帮助](https://help.openai.com/en/articles/20001530-getting-started-with-your-dot)说明了每日限制，目前尚未验证独立的 Dot 数据源。合成测试只接受独立 `dot` 组中唯一的 1440 分钟窗口，且必须有有效的剩余量和重置时刻。数据缺失、冲突或过期时显示「暂不可用」，不以 Codex 额度推算。
 - 卡片页或额度详情页展开时，首次读取后约每 5 分钟刷新，遇到更早的重置时间会提前重读。收起时不发起新请求。查询失败会隐藏旧数值、注明上次成功时间并约一分钟后重试。不在 SQLite 保存额度或原始响应。
 
 接口说明见 [OpenAI Codex App Server](https://developers.openai.com/codex/app-server/)。
