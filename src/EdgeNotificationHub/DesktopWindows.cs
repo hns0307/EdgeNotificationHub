@@ -7,6 +7,8 @@ namespace EdgeNotificationHub;
 
 internal sealed record DeskWindow(nint Handle, uint Pid, string ApplicationKey, string Application, string Title, bool Active, bool Minimized)
 {
+    public string ProcessState => $"{State} · PID {Pid}";
+    public string AccessibleName => $"{Application} · {Title} · {ProcessState}";
     public string State => Active ? "当前窗口" : Minimized ? "已最小化" : "可切换";
 }
 
@@ -42,10 +44,26 @@ internal sealed partial class TaskbarViewModel : ObservableObject
 
     private void FilterWindows()
     {
-        string[] terms = Query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        Searching = Open && terms.Length > 0;
+        string text = Query.Trim();
+        Searching = Open && text.Length > 0;
+        // Reserve only a leading PID: selector. Plain numbers still search titles.
+        bool byPid = text.StartsWith("pid:", StringComparison.OrdinalIgnoreCase);
+        string[] terms = (byPid ? text[4..] : text).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        uint pid = 0;
+        if (byPid)
+        {
+            if (terms.Length == 0 || !uint.TryParse(terms[0], System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out pid) || pid == 0)
+            {
+                Selected = null;
+                Matches = [];
+                Status = "请输入进程号，例如 PID:123";
+                return;
+            }
+            terms = terms[1..];
+        }
         if (Searching) Selected = null;
-        Matches = Searching ? Apps.SelectMany(app => app.Windows).Where(w => terms.All(term =>
+        Matches = Searching ? Apps.SelectMany(app => app.Windows).Where(w => (!byPid || w.Pid == pid) && terms.All(term =>
             w.Application.Contains(term, StringComparison.OrdinalIgnoreCase) ||
             w.Title.Contains(term, StringComparison.OrdinalIgnoreCase))).ToArray() : [];
         Status = Searching ? Matches.Length == 0 ? "没有匹配的窗口" : $"匹配 {Matches.Length} 个窗口" :

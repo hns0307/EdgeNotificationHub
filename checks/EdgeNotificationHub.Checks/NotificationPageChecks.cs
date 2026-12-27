@@ -76,13 +76,37 @@ internal static partial class Program
             // A/B control: same window, identical filtered data and item templates.
             // Temporarily restore the old unbounded ItemsSource, then the actual binding.
             var binding = BindingOperations.GetBindingBase(results, ItemsControl.ItemsSourceProperty)!;
-            results.SetBinding(ItemsControl.ItemsSourceProperty, new Binding("ListedRows"));
-            Pump();
-            int baseline = Rendered(results);
-            results.SetBinding(ItemsControl.ItemsSourceProperty, binding);
-            Pump();
-            int bounded = Rendered(results);
-            Require(baseline == 160 && bounded == 32, "bounded WPF realization versus prior binding");
+            var full = new Binding("ListedRows");
+            (long Us, long Bytes) Measure(BindingBase source, int expected)
+            {
+                BindingOperations.ClearBinding(results, ItemsControl.ItemsSourceProperty);
+                Pump();
+                Require(Rendered(results) == 0, "empty tree between measurements");
+                var start = System.Diagnostics.Stopwatch.GetTimestamp();
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                results.SetBinding(ItemsControl.ItemsSourceProperty, source);
+                Pump();
+                long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+                long us = (long)System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMicroseconds;
+                Require(Rendered(results) == expected, "bounded WPF realization versus prior binding");
+                return (us, allocated);
+            }
+            const int baseline = 160, bounded = 32;
+            Measure(full, baseline);
+            Measure(binding, bounded);
+            var all = new (long Us, long Bytes)[5];
+            var page = new (long Us, long Bytes)[5];
+            for (int trial = 0; trial < all.Length; trial++)
+            {
+                if (trial % 2 == 0) all[trial] = Measure(full, baseline);
+                page[trial] = Measure(binding, bounded);
+                if (trial % 2 != 0) all[trial] = Measure(full, baseline);
+            }
+            static long Median(IEnumerable<long> values) => values.Order().ElementAt(2);
+            Console.WriteLine($"MEASURE WPF bind+layout n=5 full_us={Median(all.Select(x => x.Us))} paged_us={Median(page.Select(x => x.Us))} " +
+                $"full_alloc_B={Median(all.Select(x => x.Bytes))} paged_alloc_B={Median(page.Select(x => x.Bytes))}");
+            Require(center.UnreadCount == 161 && reader.RemovalAttempts == 0 && reader.Requests == 0,
+                "layout trials preserve unread state and never request access or remove");
 
             query.Focus();
             KeyFrom(query, Key.PageDown);

@@ -1150,7 +1150,7 @@ public partial class HubWindow : Window
         (string Label, Action Run)? action = button.DataContext switch
         {
             GitHubThread item => ("打开原页面", () => board.GitHub.OpenOriginal(item)),
-            DeskApp app => (app.Windows.Length == 1 ? "切换到窗口" : "查看窗口", () => board.Taskbar.Choose(app)),
+            DeskApp app => (app.Windows.Length == 1 ? "切换到窗口" : "查看窗口", () => ChooseTaskbarApp(app)),
             DeskWindow window => ("切换到窗口", () => board.Taskbar.SwitchTo(window)),
             _ => null
         };
@@ -1288,7 +1288,7 @@ public partial class HubWindow : Window
     {
         if (SettingsFinder.IsVisible) { EndSettingsFind(); return; }
         if (board.Taskbar.Open && board.Taskbar.Query.Length > 0) { ResetWindowSearch(); return; }
-        if (board.Taskbar.Open && board.Taskbar.Selected is not null) { board.Taskbar.Selected = null; return; }
+        if (board.Taskbar.Open && board.Taskbar.Selected is not null) { ReturnToApps(); return; }
         if (board.Notifications.Open && board.Notifications.Selected is { } key)
         {
             board.Notifications.Selected = null;
@@ -1540,11 +1540,30 @@ public partial class HubWindow : Window
 
     private void TaskbarClick(object sender, RoutedEventArgs e) => TogglePage(PanelPage.Taskbar, sender);
 
-    private void TaskbarAppsClick(object sender, RoutedEventArgs e) => board.Taskbar.Selected = null;
+    private void TaskbarAppsClick(object sender, RoutedEventArgs e) => ReturnToApps();
+
+    private void ChooseTaskbarApp(DeskApp app)
+    {
+        board.Taskbar.Choose(app);
+        if (!ReferenceEquals(board.Taskbar.Selected, app)) return;
+        WindowScroll.ScrollToTop();
+        WindowScroll.UpdateLayout();
+        FindInVisualTree<Button>(TaskbarWindows, b => ReferenceEquals(b.DataContext, app.Windows[0]))?.Focus();
+    }
+
+    private void ReturnToApps()
+    {
+        if (board.Taskbar.Selected is not { } app) return;
+        board.Taskbar.Selected = null;
+        WindowScroll.UpdateLayout();
+        var tile = FindInVisualTree<Button>(TaskbarApps, b => ReferenceEquals(b.DataContext, app));
+        if (tile is null) WindowSearch.Focus();
+        else { tile.Focus(); tile.BringIntoView(); }
+    }
 
     private void TaskbarAppClick(object sender, RoutedEventArgs e)
     {
-        if (sender is Button { DataContext: DeskApp app }) board.Taskbar.Choose(app);
+        if (sender is Button { DataContext: DeskApp app }) ChooseTaskbarApp(app);
     }
 
     private void TaskbarWindowClick(object sender, RoutedEventArgs e)
