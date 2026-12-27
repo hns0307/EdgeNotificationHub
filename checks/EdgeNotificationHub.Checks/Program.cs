@@ -32,6 +32,12 @@ internal static partial class Program
             CheckMuteEntry();
             return;
         }
+        if (args is ["--simulated-displays"])
+        {
+            CheckSimulatedDisplays();
+            CheckConfirmedRelease();
+            return;
+        }
         if (args is ["--desktop-edges"] or ["--desktop-edges-fixture"])
         {
             CheckDesktopEdges(useFixture: args[0] == "--desktop-edges-fixture");
@@ -110,9 +116,7 @@ internal static partial class Program
             CheckUpdateEntry();
             return;
         }
-        CheckGeometry();
-        CheckEdgeMotion();
-        CheckResize();
+        CheckSimulatedDisplays();
         CheckResizeHitTargets();
         CheckLayout();
         CheckTheme();
