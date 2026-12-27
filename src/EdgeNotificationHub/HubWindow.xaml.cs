@@ -112,7 +112,7 @@ public partial class HubWindow : Window
         pointerTimer.Tick += PointerTick;
         themeTimer.Tick += (_, _) =>
         {
-            if (activeThemeDialog is { } preview) preview.RefreshPreview(HubTheme.ReadSystemLight(), SystemParameters.HighContrast);
+            if (activeThemeDialog is { } preview) preview.RefreshPreview();
             else HubTheme.Apply(Application.Current.Resources, board.Document.Theme ?? new());
         };
         notificationTimer.Tick += async (_, _) =>

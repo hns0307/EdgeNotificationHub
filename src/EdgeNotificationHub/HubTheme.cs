@@ -20,9 +20,16 @@ internal static class HubTheme
         return true;
     }
 
+    // Only the last normal palette is retained. Do not cache system high-contrast
+    // colors: those can change without a change in the high-contrast flag.
+    private sealed record PaletteEntry(bool Light, string? Accent, IReadOnlyDictionary<string, Color> Colors);
+    private static volatile PaletteEntry? lastPalette;
+
     internal static IReadOnlyDictionary<string, Color> Palette(ThemePreferences preferences, bool systemLight)
     {
         bool light = preferences.Mode switch { HubThemeMode.Light => true, HubThemeMode.Dark => false, _ => systemLight };
+        if (lastPalette is { } entry && entry.Light == light && entry.Accent == preferences.Accent)
+            return entry.Colors;
         Color Pick(string day, string night) => (Color)ColorConverter.ConvertFromString(light ? day : night);
         var result = new Dictionary<string, Color>
         {
@@ -53,7 +60,9 @@ internal static class HubTheme
             result["OnAccent"] = light ? Colors.White : result["Panel"];
             break;
         }
-        return result;
+        var colors = new System.Collections.ObjectModel.ReadOnlyDictionary<string, Color>(result);
+        lastPalette = new(light, preferences.Accent, colors);
+        return colors;
     }
 
     private static Color Mix(Color a, Color b, double ratio)
@@ -74,21 +83,23 @@ internal static class HubTheme
         return (Math.Max(l1, l2) + 0.05) / (Math.Min(l1, l2) + 0.05);
     }
 
-    internal static bool ReadSystemLight()
+    internal static bool ResolveLight(ThemePreferences preferences, Func<bool>? read = null)
     {
+        if (preferences.Mode != HubThemeMode.System) return preferences.Mode == HubThemeMode.Light;
         try
         {
+            if (read is not null) return read();
             return Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
                 "AppsUseLightTheme", 0) is int value && value != 0;
         }
-        catch (Exception error) when (error is UnauthorizedAccessException or System.Security.SecurityException)
+        catch (Exception error) when (error is UnauthorizedAccessException or System.Security.SecurityException or System.IO.IOException)
         {
             return false;
         }
     }
 
     internal static void Apply(ResourceDictionary resources, ThemePreferences preferences) =>
-        Apply(resources, preferences, ReadSystemLight(), SystemParameters.HighContrast);
+        Apply(resources, preferences, ResolveLight(preferences), SystemParameters.HighContrast);
 
     internal static void Apply(ResourceDictionary resources, ThemePreferences preferences, bool systemLight, bool highContrast)
     {

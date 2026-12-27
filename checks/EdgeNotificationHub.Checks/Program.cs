@@ -625,6 +625,22 @@ internal static partial class Program
 
     private static void CheckTheme()
     {
+        int reads = 0;
+        bool ReadAppearance() => ++reads == 1 ? throw new IOException("synthetic registry failure") : true;
+        var fixedTheme = new ThemePreferences(HubThemeMode.Light, "#FFDB00");
+        Require(HubTheme.ResolveLight(fixedTheme, ReadAppearance) &&
+            !HubTheme.ResolveLight(new(HubThemeMode.Dark), ReadAppearance) && reads == 0,
+            "fixed themes never need the system light setting");
+        Require(!HubTheme.ResolveLight(new(), ReadAppearance) && HubTheme.ResolveLight(new(), ReadAppearance) && reads == 2,
+            "failed appearance read falls back safely and is retried");
+        var cached = HubTheme.Palette(fixedTheme, false);
+        for (int i = 0; i < 100; i++)
+            Require(ReferenceEquals(cached, HubTheme.Palette(fixedTheme, i % 2 == 0)), "reuse stable palette");
+        var changed = HubTheme.Palette(fixedTheme with { Accent = "#333399" }, true);
+        Require(changed["Accent"] != cached["Accent"] &&
+            HubTheme.Palette(new(HubThemeMode.System, "#333399"), false)["Panel"] != changed["Panel"],
+            "custom accent and effective appearance each invalidate the palette");
+        Console.WriteLine("PASS fixed theme skips registry, simulated read recovery, palette reuse and invalidation");
         Require(HubTheme.Palette(new(), true)["Panel"] == HubTheme.Palette(new(HubThemeMode.Light), false)["Panel"], "system light uses light palette");
         Require(HubTheme.Palette(new(), false)["Panel"] != HubTheme.Palette(new(), true)["Panel"], "system mode selects distinct palettes");
         Require(!HubTheme.TryAccent("#123", out _) && !HubTheme.TryAccent("#X00000", out _) && HubTheme.TryAccent("#FF7700", out _), "validates custom HEX color");
