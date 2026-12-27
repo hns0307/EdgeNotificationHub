@@ -87,6 +87,26 @@ internal sealed class LayoutDocument
         ]
     };
 
+    // The display backing the saved layout can change before Windows delivers the queued display update.
+    private bool GestureStillValid(DisplayArea origin, IReadOnlyList<DisplayArea> displays) =>
+        displays.Count > 0 && DockGeometry.Resolve(displays, Placement.Monitor) == origin;
+
+    internal bool TryMovePanel(DisplayArea origin, IReadOnlyList<DisplayArea> displays, PixelRect panel, PixelPoint cursor)
+    {
+        if (!GestureStillValid(origin, displays)) return false;
+        var target = displays.FirstOrDefault(candidate => candidate.Bounds.Contains(cursor));
+        if (target is null) return false;
+        Placement = DockGeometry.FromDrag(target, panel, cursor, Placement.Pinned, Sizes);
+        return true;
+    }
+
+    internal bool TryResizePanel(DisplayArea origin, IReadOnlyList<DisplayArea> displays, PixelRect before, PixelRect after)
+    {
+        if (before == after || !GestureStillValid(origin, displays)) return false;
+        DockGeometry.SaveResize(origin, Placement, Sizes, before, after);
+        return true;
+    }
+
     internal void MoveCard(SectionLayout source, SectionLayout target, string card,
         int insertIndex, bool horizontal)
     {

@@ -41,7 +41,6 @@ public partial class HubWindow : Window
     private int hotkeyGeneration;
     private readonly Action onHotkey;
     private EdgeStrip? strip;
-    private IReadOnlyList<DisplayArea> displays = [];
     private DisplayArea? display;
     private ResizeDrag? resize;
     private readonly Dictionary<ResizeEdge, Thumb> resizeGrips = [];
@@ -272,9 +271,10 @@ public partial class HubWindow : Window
         return true;
     }
 
-    private void RefreshDisplays()
+    private void RefreshDisplays() => RefreshDisplays(NativeWindow.Displays());
+
+    private void RefreshDisplays(IReadOnlyList<DisplayArea> displays)
     {
-        displays = NativeWindow.Displays();
         if (displays.Count > 0)
         {
             display = DockGeometry.Resolve(displays, board.Document.Placement.Monitor);
@@ -436,7 +436,7 @@ public partial class HubWindow : Window
 
     private void GripPressed(object sender, MouseButtonEventArgs e)
     {
-        if (source is null || resize is not null || e.LeftButton != MouseButtonState.Pressed ||
+        if (source is null || display is not { } origin || resize is not null || e.LeftButton != MouseButtonState.Pressed ||
             !NativeWindow.TryBounds(source.Handle, out var before))
             return;
 
@@ -451,20 +451,16 @@ public partial class HubWindow : Window
         {
             moving = false;
         }
-        if (closing || !NativeWindow.TryBounds(source.Handle, out var panel) || panel == before ||
-            !NativeWindow.TryCursor(out var cursor))
-            return;
+        if (closing) return;
 
-        displays = NativeWindow.Displays();
-        var target = displays.FirstOrDefault(candidate => candidate.Bounds.Contains(cursor))
-                     ?? displays.FirstOrDefault(candidate => candidate.Primary);
-        if (target is null)
-            return;
-        board.Document.Placement = DockGeometry.FromDrag(target, panel, cursor, board.Document.Placement.Pinned, board.Document.Sizes);
-        RefreshDisplays();
+        // DragMove can dispatch a display change while geometry updates are suspended.
+        var displays = NativeWindow.Displays();
+        if (NativeWindow.TryBounds(source.Handle, out var panel) && panel != before &&
+            NativeWindow.TryCursor(out var cursor) && board.Document.TryMovePanel(origin, displays, panel, cursor))
+            board.Save();
+        RefreshDisplays(displays);
         UpdateGeometry();
         pointerLeftAt = null;
-        board.Save();
     }
 
     private void CreateResizeGrips()
@@ -546,21 +542,19 @@ public partial class HubWindow : Window
         if (resize is not { } drag)
             return;
         resize = null;
-        if (!e.Canceled && drag.Display == display)
+        var displays = NativeWindow.Displays();
+        if (!e.Canceled)
         {
             // Use the same screen coordinates as the live preview on mixed-DPI displays.
             var final = NativeWindow.TryCursor(out var cursor)
                 ? DockGeometry.Resize(drag.Display, drag.Edge, drag.Start, drag.Handle,
                     new PixelPoint(cursor.X - drag.Origin.X, cursor.Y - drag.Origin.Y))
                 : drag.Preview;
-            if (final != drag.Start)
-            {
-                DockGeometry.SaveResize(drag.Display, board.Document.Placement, board.Document.Sizes, drag.Start, final);
+            if (board.Document.TryResizePanel(drag.Display, displays, drag.Start, final))
                 board.Save();
-            }
         }
         pointerLeftAt = null;
-        RefreshDisplays();
+        RefreshDisplays(displays);
         UpdateGeometry();
     }
 
