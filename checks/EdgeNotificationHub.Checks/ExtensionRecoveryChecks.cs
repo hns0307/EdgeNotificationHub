@@ -125,7 +125,23 @@ internal static partial class Program
             Pump();
             Require(oldRead.IsCompletedSuccessfully && ext.Choices.Single().Title == updated.Title &&
                 !ext.Busy && refresh.IsEnabled, "late success cannot replace the new selection");
-            CheckExtensionPipes(ext, () => Click(refresh), () => Click(stop), Pump);
+            // This console harness has no Application.Run loop. Dispatch the entry
+            // just like real WPF input so awaits resume on the owning UI thread.
+            var check = hub.Dispatcher.InvokeAsync(() =>
+            {
+                Require(System.Threading.SynchronizationContext.Current is DispatcherSynchronizationContext,
+                    "extension input has a dispatcher context");
+                int wrongThread = 0;
+                ext.PropertyChanged += (_, _) =>
+                {
+                    if (!hub.Dispatcher.CheckAccess()) System.Threading.Interlocked.Increment(ref wrongThread);
+                };
+                CheckExtensionPipes(ext, () => Click(refresh), () => Click(stop), Pump);
+                Pump();
+                Require(wrongThread == 0, "all extension state updates return to the WPF owner");
+            });
+            Pump();
+            check.Task.GetAwaiter().GetResult();
             Console.WriteLine("PASS #109 WPF extension field errors, safe hints, detail refresh, recovery and stale completions");
         }
         finally
