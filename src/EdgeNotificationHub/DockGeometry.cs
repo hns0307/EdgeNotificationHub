@@ -116,6 +116,16 @@ internal static class DockGeometry
         };
     }
 
+    internal static PixelRect? HoverBounds(DisplayArea display, LayoutDocument layout, bool visible, bool leftButtonDown)
+    {
+        var placement = layout.Placement;
+        // Login may hide a pinned panel. Pinning only disables pointer tracking after reveal.
+        if (placement.Edge == DockEdge.None || (visible ? placement.Pinned : leftButtonDown))
+            return null;
+        var size = layout.Sizes.For(placement.Edge);
+        return visible ? Expanded(display, placement, size) : Strip(display, placement, size, hitArea: true);
+    }
+
     internal static PanelPlacement FromDrag(DisplayArea display, PixelRect panel, PixelPoint cursor, bool pinned,
         PanelSizes? sizes = null)
     {

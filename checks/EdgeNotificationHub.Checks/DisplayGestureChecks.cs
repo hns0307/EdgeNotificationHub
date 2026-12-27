@@ -11,6 +11,7 @@ internal static partial class Program
 
         var main = new DisplayArea("main", true, new(0, 0, 3840, 2160), new(0, 0, 3840, 2088), 144);
         var portrait = new DisplayArea("portrait", false, new(-1920, -460, 0, 2612), new(-1920, -460, 0, 2516), 192);
+        CheckEdgeHover(main, portrait);
         var folder = Directory.CreateTempSubdirectory("Hub-displays-");
         try
         {
@@ -62,5 +63,46 @@ internal static partial class Program
         }
         finally { folder.Delete(true); }
         Console.WriteLine("PASS #16 mixed-DPI drag, interrupted resize, unplug, reconnect and SQLite layout recovery");
+    }
+
+    private static void CheckEdgeHover(params DisplayArea[] displays)
+    {
+        var layout = LayoutDocument.CreateDefault();
+        layout.Sizes.Side = new(338, 660);
+        layout.Sizes.Bar = new(655, 253);
+        foreach (var display in displays)
+        {
+            PixelRect? Hover(bool visible, bool pressed = false) =>
+                DockGeometry.HoverBounds(display, layout, visible, pressed);
+            layout.Placement = new();
+            Require(Hover(false) is null && Hover(true) is null, "Floating panels ignore the screen edge");
+            foreach (var edge in new[] { DockEdge.Left, DockEdge.Top, DockEdge.Right, DockEdge.Bottom })
+            {
+                layout.Placement = new() { Edge = edge, Pinned = true, X = .72, Y = .24 };
+                var size = layout.Sizes.For(edge);
+                var panel = DockGeometry.Expanded(display, layout.Placement, size);
+                var line = DockGeometry.Strip(display, layout.Placement, size);
+                bool side = DockGeometry.IsSide(edge);
+                int x = edge == DockEdge.Right ? panel.Right - 1 : panel.Left;
+                int y = edge == DockEdge.Bottom ? panel.Bottom - 1 : panel.Top;
+                var first = new PixelPoint(x, y);
+                var last = side ? new PixelPoint(x, panel.Bottom - 1) : new PixelPoint(panel.Right - 1, y);
+                var before = side ? first with { Y = first.Y - 1 } : first with { X = first.X - 1 };
+                var after = side ? last with { Y = last.Y + 1 } : last with { X = last.X + 1 };
+                int depth = display.Pixels(6) * (edge is DockEdge.Right or DockEdge.Bottom ? -1 : 1);
+                var inside = side ? new PixelPoint(x + depth, y) : new PixelPoint(x, y + depth);
+                string id = $"{display.Dpi} DPI {edge}";
+                Require(!line.Contains(first) && !line.Contains(last) &&
+                    Hover(false) is { } trigger && trigger.Contains(first) && trigger.Contains(last) &&
+                    !trigger.Contains(before) && !trigger.Contains(after) && !trigger.Contains(inside),
+                    $"{id}: both invisible ends reveal the pinned startup panel, adjacent pixels do not");
+                Require(Hover(false, pressed: true) is null && Hover(true) is null,
+                    $"{id}: no reveal during a drag, no auto-collapse once pinned and visible");
+                layout.Placement.Pinned = false;
+                Require(Hover(true) == panel && Hover(false) == DockGeometry.Strip(display, layout.Placement, size, hitArea: true),
+                    $"{id}: the full panel can reverse a collapse until it hides, then only the edge is active");
+            }
+        }
+        Console.WriteLine("PASS #30 pinned login hover, resized edge endpoints, drag suppression and collapse reentry");
     }
 }
