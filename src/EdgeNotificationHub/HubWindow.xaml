@@ -911,7 +911,7 @@
                             </WrapPanel>
                             <TextBlock x:Name="MuteHelp" Style="{StaticResource StatusText}" Margin="0,0,0,6"
                                        Visibility="{Binding ShowMuteHelp, Converter={StaticResource VisibleIf}}">
-                                系统横幅、提示音和通知中心留存不变。<LineBreak />
+                                系统横幅、提示音和通知中心留存不变。手动更改的 Windows 设置不会随 Hub 静音到期而恢复。<LineBreak />
                                 <Hyperlink x:Name="MuteSettingsLink" Click="OpenSystemNotifications" Foreground="{DynamicResource Accent}"
                                            ToolTip="Windows 按应用调整通知。只想静音某个群时，请在来源应用内设置。">打开 Windows 通知设置 ↗</Hyperlink>
                             </TextBlock>

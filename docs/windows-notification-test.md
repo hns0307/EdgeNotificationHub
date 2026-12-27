@@ -33,7 +33,9 @@
 
 Windows 11 的 [UserNotificationListener](https://learn.microsoft.com/en-us/uwp/api/windows.ui.notifications.management.usernotificationlistener) 提供授权、读取、变更通知与移除操作，没有修改其他应用发送设置的接口。[ToastNotifier.Setting](https://learn.microsoft.com/en-us/uwp/api/windows.ui.notifications.toastnotifier.setting) 和 [AppNotificationManager.Setting](https://learn.microsoft.com/en-us/windows/windows-app-sdk/api/winrt/microsoft.windows.appnotifications.appnotificationmanager.setting) 均为只读。[SuppressPopup](https://learn.microsoft.com/en-us/uwp/api/windows.ui.notifications.toastnotification.suppresspopup) 供发送者在提交自己的 Toast 前指定。收到通知后移除无法阻止已经发出的声音或横幅。
 
-当前只在 Hub 内按应用静音一小时或持续关闭，可提前恢复。规则按绝对到期时间保存，关闭期间到期的规则在重新启动时失效。没有可靠的群组标识时不会尝试按群控制。Hub 不修改 Windows 的通知开关，不开启全局免打扰，也不会在恢复时回写用户设置。通知版有本地静音规则时，列表提供「打开 Windows 通知设置」。点击只打开 [ms-settings:notifications](https://learn.microsoft.com/en-us/windows/apps/develop/launch/launch-settings)，不传应用标识或消息。也可手动前往「设置 → 系统 → 通知」。
+在「设置 → 通知与集成」可选择 Hub 内快捷静音 15 分钟、30 分钟、1 小时（默认）或 4 小时。也可以持续关闭，随时提前恢复。更改时长只影响新规则。临时规则按绝对到期时间保存，退出期间到期的规则在重新启动时失效。恢复时只显示仍在系统快照里的消息。
+
+没有可靠的群组标识时不会扩大静音范围。Hub 不修改 Windows 的通知开关，不开启全局免打扰，也不会在恢复时回写用户设置。通知版有本地静音规则时，列表提供「打开 Windows 通知设置」。点击只打开 [ms-settings:notifications](https://learn.microsoft.com/en-us/windows/apps/develop/launch/launch-settings)，不传应用标识或消息。也可手动前往「设置 → 系统 → 通知」。
 
 若想保留通知中心里的消息而减少打扰，在 [Windows 通知设置](https://support.microsoft.com/en-us/windows/experience/notifications-and-do-not-disturb-in-windows) 中选择目标应用，分别调整显示横幅、播放声音和在通知中心显示通知。这里的修改不会随 Hub 静音到期恢复。只静音特定群组请使用来源应用的设置。
 
