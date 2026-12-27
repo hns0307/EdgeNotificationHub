@@ -562,6 +562,7 @@ internal static partial class Program
     {
         CheckLayoutRecovery();
         await CheckPrivacyWrites();
+        await CheckSourceBatches();
         await CheckSingleToast();
         await CheckToastMetadata();
         await CheckReadRemoval();

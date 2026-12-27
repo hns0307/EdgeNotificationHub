@@ -213,9 +213,10 @@ internal sealed partial class BoardViewModel : ObservableObject
         foreach (var id in previous.Keys)
             cards.Remove(id);
 
-        // The stage-one notification tile becomes an insertion point in both saved orders.
-        var home = Document.Sections.FirstOrDefault(s => s.Horizontal.Contains("notifications")) ?? Document.Sections[0];
-        bool added = false;
+        // Existing live sources already have a slot. Build an index only when
+        // an incoming source could be new or returning from a hidden state.
+        HashSet<string>? slots = null;
+        List<string> added = [];
         foreach (var card in snapshot)
         {
             // Replacing a ListBox item can detach its active resize grip. Each snapshot
@@ -223,16 +224,20 @@ internal sealed partial class BoardViewModel : ObservableObject
             bool unchanged = previous.TryGetValue(card.Id, out var prior) &&
                 prior.Lines.SequenceEqual(card.Lines) && (prior with { Lines = card.Lines }) == card;
             cards.Add(card.Id, unchanged ? prior! : card);
-            if (Document.Sections.Any(s => s.Horizontal.Contains(card.Id)))
-                continue;
+            if (prior is not null) continue;
+            slots ??= Document.Sections.SelectMany(s => s.Horizontal).ToHashSet(StringComparer.Ordinal);
+            if (slots.Add(card.Id)) added.Add(card.Id);
+        }
+        if (added.Count > 0)
+        {
+            var home = Document.Sections.FirstOrDefault(s => s.Horizontal.Contains("notifications")) ?? Document.Sections[0];
             foreach (var order in new[] { home.Horizontal, home.Vertical })
             {
                 int anchor = order.IndexOf("notifications");
-                order.Insert(anchor < 0 ? order.Count : anchor, card.Id);
+                order.InsertRange(anchor < 0 ? order.Count : anchor, added);
             }
-            added = true;
         }
-        RefreshSourceCards(added);
+        RefreshSourceCards(added.Count > 0);
     }
 
     internal void ReplaceExtensionCards(IEnumerable<HubCard> snapshot)

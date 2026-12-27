@@ -1,5 +1,17 @@
 # Edge Notification Hub 验收
 
+## 0.5.5 · 合并后的入口与刷新检查
+
+基线 `d97d3119` 已包含 #61–#142 各来源提交。#118 的历史结果仍对应当时的版本，[#142 组合记录](https://github.com/hns0307/EdgeNotificationHub/pull/142) 覆盖后续合入的 23 项改动。复测本候选时请查看 [#143](https://github.com/hns0307/EdgeNotificationHub/pull/143) **当前 head** 的 Windows 与 Setup 两个作业。
+
+| 范围 | 检查入口 | 需要观察的结果 |
+|---|---|---|
+| #10 待办关联 | Windows 默认检查或 `--todo` | 旧缓存的完整读取失败时保留任务与重试标识，恢复后识别同仓库评论链接，阻止重复新增，重启使用增量游标。 |
+| #29 与 #13 通知刷新 | Windows 默认检查或 `--notifications` | 合成来源从 512 变为 384 再到 640。已移动的来源回到原分区，仍存在的卡片复用原对象。横竖顺序与尺寸保留，合并的 GitHub 通知没有重复卡片。 |
+| #32、#34、#40 安装和便携入口 | Setup 作业 | 通过旧版升级及卸载后，对当前 ZIP 执行 [便携版双启动检查](docs/pending-hardware-and-live-acceptance.md)。检查两条 portable PASS、私有运行时、SQLite 和隐私偏好。 |
+
+这些检查不使用个人账号或系统通知。临时 Windows Server、合成消息和模拟 HTTP 不能替代[真实设备及服务验收](docs/pending-hardware-and-live-acceptance.md)。批量刷新是功能回归，未测量特定设备上的耗时提升。
+
 ## 2026-12-27 · Windows x64 组合回归
 
 本轮沿用 0.5.5 内部版本。以下按功能记录本轮检查，历史版本和设备结果见后文。没有替换发行附件。

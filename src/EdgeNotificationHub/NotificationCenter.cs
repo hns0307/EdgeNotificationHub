@@ -486,8 +486,14 @@ internal sealed partial class NotificationCenter : ObservableObject
         List<HubCard> cards = [];
         List<AppRow> sources = [];
         int unread = 0;
-        int merged = items.Count(IsDuplicate);
-        var active = items.Where(t => !IsDuplicate(t) && (dismissed.Count == 0 || !dismissed.Contains(Marker(t))));
+        int merged = 0;
+        var active = new List<ToastItem>(items.Length);
+        foreach (var item in items)
+        {
+            // Matching may parse a GitHub URL. Count and filter in one pass.
+            if (IsDuplicate(item)) { merged++; continue; }
+            if (dismissed.Count == 0 || !dismissed.Contains(Marker(item))) active.Add(item);
+        }
         foreach (var group in active.GroupBy(t => t.AppId))
         {
             string key = Key(group.Key);
