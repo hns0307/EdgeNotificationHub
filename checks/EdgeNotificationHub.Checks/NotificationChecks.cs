@@ -387,8 +387,55 @@ internal static partial class Program
             Require(restarted.RemoveOnRead && reader.RemovalAttempts == 3 && reader.Items.Length == 1,
                 "restart with automatic removal enabled does not retry historical failures");
             Console.WriteLine("PASS #41 cross-app ID reuse, failed preview refresh, late verification and no replay");
+            await CheckLateRemovalStatus(store);
         }
         finally { SqliteConnection.ClearAllPools(); folder.Delete(true); }
+    }
+
+    private static async Task CheckLateRemovalStatus(LayoutStore store)
+    {
+        var clock = new TestClock();
+        var first = new ToastItem("chat", "Chat", 1, clock.Now, "first");
+        var second = first with { Id = 2, Preview = "second" };
+        var later = first with { Id = 3, Preview = "later" };
+        foreach (string outcome in new[] { "confirmed", "failed", "revoked" })
+        {
+            var reader = new TestReader { Items = [first, second] };
+            var center = new BoardViewModel(store.Read(), store, DemoCards.All, reader, clock).Notifications;
+            await center.EnableAsync();
+            center.ChangeReadRemoval(true, () => true);
+            center.Open = true;
+            var pending = new TaskCompletionSource<IReadOnlyList<ToastItem>>();
+            reader.Override = () => pending.Task;
+            var removal = center.ReadOneAsync(first);
+            Require(center.Busy && !center.CanSelectToast && center.CanChangeReadRemoval &&
+                reader.Items.Single() == second, "only the first removal is waiting for verification");
+
+            center.ChangeReadRemoval(false, () => throw new InvalidOperationException());
+            Require(center.CanSelectToast && !center.RemoveOnRead, "local reads resume immediately after opt-out");
+            center.Selected = second.Key;
+            await center.ReadOneAsync(second);
+            Require(center.CurrentMessage?.Item == second && center.RemovalStatus.Length == 0,
+                "the second detail starts without a removal claim");
+
+            reader.Items = [second, later];
+            reader.Override = null;
+            if (outcome == "revoked") reader.Access = ListenerAccess.Denied;
+            if (outcome == "failed") pending.SetException(new InvalidOperationException());
+            else pending.SetResult(reader.Items);
+            await removal;
+            Require(!center.Busy && reader.RemovalAttempts == 1 && reader.Items.Contains(second),
+                "a later local read never triggers a second removal");
+            if (outcome == "revoked")
+                Require(!center.Enabled && center.CurrentMessage is null && center.Rows.Count == 0 &&
+                    store.Read().ResumeNotifications == false && center.RemovalStatus.Contains("无法确认"),
+                    "a stale UI result must not suppress revocation");
+            else
+                Require(center.CurrentMessage?.Item == second && center.RemovalStatus.Length == 0 &&
+                    center.Rows.Single().Messages.Single().Item == later && center.UnreadCount == 1,
+                    $"late {outcome} must refresh the snapshot without labeling the second detail");
+        }
+        Console.WriteLine("PASS #41 late removal reports cannot overwrite a newer local read, revocation still clears");
     }
 
     private static async Task CheckPrivacyWrites()

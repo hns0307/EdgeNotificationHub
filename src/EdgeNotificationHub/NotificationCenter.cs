@@ -165,6 +165,8 @@ internal sealed partial class NotificationCenter : ObservableObject
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CanChangeReadRemoval), nameof(ToggleLabel))] private bool enabled;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CanChangeReadRemoval), nameof(CanSelectToast))] private bool busy;
     partial void OnAllowRemovalChanged(bool value) => RemovalStatus = "";
+    private long removalStatusVersion;
+    partial void OnRemovalStatusChanged(string value) => removalStatusVersion++;
 
     public bool RemoveOnRead => Packaged && board.Document.RemoveOnRead == true;
     public bool CanChangeReadRemoval => Packaged && (Enabled && !Busy || RemoveOnRead);
@@ -210,9 +212,12 @@ internal sealed partial class NotificationCenter : ObservableObject
             return;
         }
         Busy = true;
+        // Turning off removal permits another local read while verification is pending.
+        // Finish the access and snapshot checks even if the user clears this report.
+        RemovalStatus = "正在核对系统通知…";
+        long report = removalStatusVersion;
         try
         {
-            RemovalStatus = "正在核对系统通知…";
             if (!CheckAccess()) return;
             bool requested = reader.TryRemove(item);
             await ReadAsync();
@@ -227,14 +232,15 @@ internal sealed partial class NotificationCenter : ObservableObject
                 removedDetail = new(item, false);
                 RefreshMessage();
             }
-            RemovalStatus = !requested ? "原通知已变化或无法核对，未同步移除。" :
-                absent ? "已确认该通知不在 Windows 通知中心。" : "未确认移除，请检查 Windows 通知中心。";
+            if (report == removalStatusVersion)
+                RemovalStatus = !requested ? "原通知已变化或无法核对，未同步移除。" :
+                    absent ? "已确认该通知不在 Windows 通知中心。" : "未确认移除，请检查 Windows 通知中心。";
         }
         catch (UnauthorizedAccessException error) { Fail(error); }
         catch (Exception)
         {
             if (!Enabled) return;
-            RemovalStatus = "无法确认同步移除结果，请检查 Windows 通知中心。";
+            if (report == removalStatusVersion) RemovalStatus = "无法确认同步移除结果，请检查 Windows 通知中心。";
             try { await ReadAsync(); }
             catch (Exception error) { Fail(error); }
         }
