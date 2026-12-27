@@ -30,10 +30,23 @@ internal sealed class LayoutStore(string path)
     internal void RecordPending(PrivacyChange change)
     {
         Pending |= change;
-        if (change.HasFlag(PrivacyChange.StopListener)) Mark(StopMarker);
-        if (change.HasFlag(PrivacyChange.ClearTodo)) Mark(ClearMarker);
-        if (change.HasFlag(PrivacyChange.DisableReadRemoval)) Mark(ReadRemovalMarker);
-        if (change.HasFlag(PrivacyChange.HideToastPreviews)) Mark(HidePreviewsMarker);
+        // A previous marker can still be locked. Try every independent opt-out
+        // before reporting failure, including during a retry of an earlier change.
+        Exception? failure = null;
+        void Record(PrivacyChange kind, string file)
+        {
+            if (!change.HasFlag(kind)) return;
+            try { Mark(file); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                failure ??= error;
+            }
+        }
+        Record(PrivacyChange.StopListener, StopMarker);
+        Record(PrivacyChange.ClearTodo, ClearMarker);
+        Record(PrivacyChange.DisableReadRemoval, ReadRemovalMarker);
+        Record(PrivacyChange.HideToastPreviews, HidePreviewsMarker);
+        if (failure is not null) throw new IOException("部分隐私标记无法写入。", failure);
     }
 
     private static void Mark(string file)

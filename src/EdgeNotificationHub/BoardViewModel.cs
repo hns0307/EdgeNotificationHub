@@ -360,7 +360,7 @@ internal sealed partial class BoardViewModel : ObservableObject
                 }
                 catch (Exception markerError) when (markerError is IOException or UnauthorizedAccessException)
                 {
-                    StorageError = $"{action}未保存，重启可能失效。请检查磁盘权限，将自动重试。";
+                    StorageError = $"{action}未能全部确认保存，重启可能失效。请检查磁盘权限，将自动重试。";
                 }
             }
             return false;
