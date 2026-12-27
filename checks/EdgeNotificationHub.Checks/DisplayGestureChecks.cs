@@ -18,6 +18,18 @@ internal static partial class Program
             var store = new LayoutStore(Path.Combine(folder.FullName, "layout.db"));
             foreach (var edge in new[] { DockEdge.Left, DockEdge.Right, DockEdge.Top, DockEdge.Bottom })
             {
+                var full = FullSpanFixture(edge);
+                store.Save(full);
+                var roundTrip = store.Read();
+                foreach (var screen in new[] { main, portrait })
+                {
+                    var position = roundTrip.Placement;
+                    var expanded = DockGeometry.Expanded(screen, position, roundTrip.Sizes.For(edge));
+                    Require(position.Pinned && (DockGeometry.IsSide(edge)
+                        ? expanded.Bottom == screen.Work.Bottom && expanded.Height < screen.Work.Height
+                        : expanded.Right == screen.Work.Right && expanded.Width < screen.Work.Width),
+                        $"{edge}: full-span anchor restored after SQLite reload at {screen.Dpi} DPI");
+                }
                 var doc = store.Read();
                 doc.Placement = new() { Monitor = portrait.Id, Edge = edge, Pinned = true, X = .35, Y = .73 };
                 doc.Hotkey = new(HotkeySpec.Ctrl, 0x7C); // Ctrl+F13
@@ -62,7 +74,36 @@ internal static partial class Program
             }
         }
         finally { folder.Delete(true); }
+        Console.WriteLine("PASS #16 full-span drag and resize anchors survive SQLite restart at 144 and 192 DPI");
         Console.WriteLine("PASS #16 mixed-DPI drag, interrupted resize, unplug, reconnect and SQLite layout recovery");
+    }
+
+    private static LayoutDocument FullSpanFixture(DockEdge edge)
+    {
+        var work = new PixelRect(-900, -120, 0, 600);
+        var small = new DisplayArea("small", true, work, work, 144);
+        bool side = DockGeometry.IsSide(edge);
+        var doc = LayoutDocument.CreateDefault();
+        doc.Placement = new() { Edge = edge, Monitor = small.Id, X = 1, Y = 1, Pinned = true };
+        doc.Sizes.Set(edge, side ? new PanelSize(300, 320) : new PanelSize(450, 240));
+        var start = DockGeometry.Expanded(small, doc.Placement, doc.Sizes.For(edge));
+        var after = DockGeometry.Resize(small, edge, start, side ? ResizeEdge.Top : ResizeEdge.Left, new(-2000, -2000));
+        Require(doc.TryResizePanel(small, [small], start, after) &&
+            (side ? doc.Placement.Y : doc.Placement.X) == 1 &&
+            DockGeometry.Expanded(small, doc.Placement, doc.Sizes.For(edge)) == after,
+            $"{edge}: stretching to full span must not recenter the anchored end");
+        // Move to this edge from its opposite, while the long axis still has no travel.
+        doc.Placement.Edge = edge switch
+        {
+            DockEdge.Left => DockEdge.Right, DockEdge.Right => DockEdge.Left,
+            DockEdge.Top => DockEdge.Bottom, _ => DockEdge.Top
+        };
+        var cursor = side
+            ? new PixelPoint(edge == DockEdge.Left ? work.Left : work.Right - 1, 180)
+            : new PixelPoint(-450, edge == DockEdge.Top ? work.Top : work.Bottom - 1);
+        Require(doc.TryMovePanel(small, [small], after, cursor) && doc.Placement.Edge == edge &&
+            (side ? doc.Placement.Y : doc.Placement.X) == 1, $"{edge}: full-span cross-edge move retains anchor");
+        return doc;
     }
 
     private static void CheckEdgeHover(params DisplayArea[] displays)

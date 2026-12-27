@@ -127,13 +127,13 @@ internal static class DockGeometry
     }
 
     internal static PanelPlacement FromDrag(DisplayArea display, PixelRect panel, PixelPoint cursor, bool pinned,
-        PanelSizes? sizes = null)
+        PanelSizes? sizes = null, PanelPlacement? previous = null)
     {
         DockEdge edge = FindEdge(display, panel, cursor);
         var placement = new PanelPlacement { Monitor = display.Id, Edge = edge, Pinned = pinned && edge != DockEdge.None };
         var size = Expanded(display, placement, sizes?.For(edge));
-        placement.X = Measure(panel.Left - display.Work.Left + (panel.Width - size.Width) / 2, display.Work.Width - size.Width);
-        placement.Y = Measure(panel.Top - display.Work.Top + (panel.Height - size.Height) / 2, display.Work.Height - size.Height);
+        placement.X = Measure(panel.Left - display.Work.Left + (panel.Width - size.Width) / 2, display.Work.Width - size.Width, previous?.X ?? 0.5);
+        placement.Y = Measure(panel.Top - display.Work.Top + (panel.Height - size.Height) / 2, display.Work.Height - size.Height, previous?.Y ?? 0.5);
         return placement;
     }
 
@@ -167,14 +167,15 @@ internal static class DockGeometry
         // Keep the stationary end of the bar in place when its length changes.
         var work = display.Work;
         if (widthChanged && !IsSide(placement.Edge))
-            placement.X = Measure(after.Left - work.Left, work.Width - after.Width);
+            placement.X = Measure(after.Left - work.Left, work.Width - after.Width, placement.X);
         if (heightChanged && !IsBar(placement.Edge))
-            placement.Y = Measure(after.Top - work.Top, work.Height - after.Height);
+            placement.Y = Measure(after.Top - work.Top, work.Height - after.Height, placement.Y);
     }
 
     private static int Fit(DisplayArea display, double size, double minimum, int available) =>
         display.Pixels(Math.Min(display.Dips(available), Math.Max(minimum, size)));
 
-    private static double Measure(int offset, int available) =>
-        available > 0 ? Math.Clamp((double)offset / available, 0, 1) : 0.5;
+    // A full-span panel gives no evidence about its position on a roomier screen.
+    private static double Measure(int offset, int available, double previous) =>
+        available > 0 ? Math.Clamp((double)offset / available, 0, 1) : previous;
 }

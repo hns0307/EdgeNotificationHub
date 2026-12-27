@@ -620,6 +620,27 @@ internal static partial class Program
             var legacy = new LayoutStore(path).Read();
             Require(legacy.HorizontalCards.Count == 0 && legacy.VerticalCards.Count == 0 && legacy.Sizes.For(DockEdge.Right) is null && legacy.Sizes.For(DockEdge.Top) is null &&
                 legacy.Sections[2].Name == "验收分区", "legacy layout keeps its data and uses default dimensions");
+            original.Remove("Placement");
+            foreach (string fragment in new[]
+            {
+                """{"Placement":{"Y":1e400}}""",
+                """{"Sizes":{"Bar":{"Height":-1e400,"Width":640}}}""",
+                """{"HorizontalCards":{"tasks":{"Width":1e400,"Height":280}}}"""
+            })
+            {
+                var damaged = fragment[..^1] + "," + original.ToJsonString()[1..];
+                command.Parameters["$json"].Value = damaged;
+                command.ExecuteNonQuery();
+                var broken = new LayoutStore(path);
+                Require(broken.ReadForStartup(() => false) is null, "overflowing geometry requires recovery choice");
+                var temporary = broken.ReadForStartup(() => true);
+                Require(broken.Temporary && temporary is { ResumeNotifications: false } && !temporary.Updates.Automatic,
+                    "temporary recovery disables automatic integrations");
+                using var verify = connection.CreateCommand();
+                verify.CommandText = "SELECT json FROM layout WHERE id = 1;";
+                Require((string)verify.ExecuteScalar()! == damaged, "original layout preserved");
+            }
+            Console.WriteLine("PASS #16 malformed geometry startup guard and original database preservation");
         }
         finally
         {
