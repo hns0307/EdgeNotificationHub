@@ -704,6 +704,7 @@ internal static partial class Program
         Require(HotkeySpec.TryParse("Win+Alt+F24", out var win) && win.ToString() == "Alt+Win+F24", "recordable Windows modifier");
         Require(!HotkeySpec.TryParse("Fn", out _) && !HotkeySpec.TryParse("F12", out _) && !HotkeySpec.TryParse("A", out _),
             "don't invent an Fn code, reserve F12, and don't swallow ordinary letters");
+        CheckRecordingModifiers();
         CheckConfirmedRelease();
         var latch = new ReleaseChord();
         Require(!latch.Input(solo, solo.Key, 0, 1, up: false), "does not fire at key press");

@@ -805,9 +805,13 @@ public partial class HubWindow : Window
         board.HotkeyStatus = "已填入默认组合，触发方式不变。请保存后生效。";
     }
 
-    private static uint RecordingModifiers()
+    private static uint RecordingModifiers() =>
+        RecordingModifiers(Keyboard.Modifiers, Keyboard.IsKeyDown(Key.LWin), Keyboard.IsKeyDown(Key.RWin));
+
+    internal static uint RecordingModifiers(ModifierKeys mods, bool leftWin, bool rightWin)
     {
-        var mods = Keyboard.Modifiers;
+        // WPF's Keyboard.Modifiers reports Ctrl, Alt and Shift, but omits the Windows keys.
+        if (leftWin || rightWin) mods |= ModifierKeys.Windows;
         return (mods.HasFlag(ModifierKeys.Alt) ? HotkeySpec.Alt : 0) | (mods.HasFlag(ModifierKeys.Control) ? HotkeySpec.Ctrl : 0) |
             (mods.HasFlag(ModifierKeys.Shift) ? HotkeySpec.Shift : 0) | (mods.HasFlag(ModifierKeys.Windows) ? HotkeySpec.Win : 0);
     }
