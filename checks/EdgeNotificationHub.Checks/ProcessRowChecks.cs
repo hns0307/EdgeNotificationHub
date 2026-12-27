@@ -23,14 +23,17 @@ internal static partial class Program
             hub.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
             hub.UpdateLayout();
         }
-        void Fits(string name, string text)
+        Rect Fits(string name, string text)
         {
-            var block = Find<TextBlock>(list, t => t.Name == name && t.DataContext == first)!;
+            var block = Find<TextBlock>(list, t => t.Name == name && ReferenceEquals(t.DataContext, first))!;
             var measure = new TextBlock { Text = text, FontFamily = block.FontFamily, FontSize = block.FontSize,
                 FontWeight = block.FontWeight, FontStyle = block.FontStyle };
             measure.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             Require(block.IsVisible && block.Text == text && block.ActualWidth + 1 >= measure.DesiredSize.Width,
                 $"{name} shows {text} in {block.ActualWidth} DIP (needs {measure.DesiredSize.Width})");
+            var bounds = block.TransformToAncestor(list).TransformBounds(new Rect(block.RenderSize));
+            Require(bounds.Left >= 0 && bounds.Right <= list.ActualWidth + 1, $"{name} stays inside the list");
+            return bounds;
         }
         try
         {
@@ -46,7 +49,7 @@ internal static partial class Program
             {
                 hub.Width = width;
                 Pump();
-                Require(list.IsVisible && list.SelectedItem == first && VirtualizingPanel.GetIsVirtualizing(list) &&
+                Require(list.IsVisible && ReferenceEquals(list.SelectedItem, first) && VirtualizingPanel.GetIsVirtualizing(list) &&
                     board.Monitor.Paused, "layout change preserves selection, virtualization and pause");
                 if (width == 680)
                 {
@@ -54,13 +57,16 @@ internal static partial class Program
                         Find<StackPanel>(list, s => s.Name == "ProcessLines") is null, "wide table restored");
                     continue;
                 }
-                Fits("RowPid", first.ProcessId);
-                Fits("RowCpu", "CPU " + first.CpuText);
-                Fits("RowRam", "内存 " + first.MemoryText);
-                Fits("RowGpu", "GPU " + first.GpuText);
-                var title = Find<TextBlock>(list, t => t.Name == "RowName" && t.DataContext == first)!;
+                var pid = Fits("RowPid", first.ProcessId);
+                var cpu = Fits("RowCpu", "CPU " + first.CpuText);
+                var ram = Fits("RowRam", "内存 " + first.MemoryText);
+                var gpu = Fits("RowGpu", "GPU " + first.GpuText);
+                Require(cpu.Top >= pid.Bottom - 1 && Math.Abs(cpu.Top - ram.Top) < 1 &&
+                    Math.Abs(cpu.Top - gpu.Top) < 1 && cpu.Right <= ram.Left + 1 && ram.Right <= gpu.Left + 1,
+                    "CPU, memory and GPU occupy one aligned, non-overlapping row below the PID");
+                var title = Find<TextBlock>(list, t => t.Name == "RowName" && ReferenceEquals(t.DataContext, first))!;
                 Require(title.ActualWidth > 100 && title.ToolTip as string == first.Name &&
-                    Find<TextBlock>(list, t => t.Name == "RowGpu" && t.DataContext == other)!.Text == "GPU —",
+                    Find<TextBlock>(list, t => t.Name == "RowGpu" && ReferenceEquals(t.DataContext, other))!.Text == "GPU —",
                     "more room for name, full tooltip and unknown counters");
             }
             board.Monitor.SortByCommand.Execute("name");
