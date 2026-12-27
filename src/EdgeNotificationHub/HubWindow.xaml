@@ -858,7 +858,7 @@
                                     Content="清除" Margin="4,0,0,0" Padding="5,2" FontSize="12"
                                     Visibility="{Binding Filtering, Converter={StaticResource VisibleIf}}" />
                             <ComboBox x:Name="ToastScope" DockPanel.Dock="Right" Width="88" Margin="5,0,0,0"
-                                      AutomationProperties.Name="通知范围" SelectedIndex="{Binding FilterMode, Mode=TwoWay}">
+                                      AutomationProperties.Name="通知范围" SelectedIndex="{Binding FilterMode, Mode=TwoWay}" SelectionChanged="ToastScopeChanged">
                                 <ComboBoxItem Content="全部" />
                                 <ComboBoxItem Content="未读" />
                                 <ComboBoxItem Content="已隐藏" />
@@ -882,6 +882,14 @@
                                     </TextBlock.Style>
                                 </TextBlock>
                             </Grid>
+                        </DockPanel>
+                        <DockPanel Margin="0,0,0,4" Visibility="{Binding HasPages, Converter={StaticResource VisibleIf}}">
+                            <Button x:Name="PreviousToasts" DockPanel.Dock="Left" Content="上一页" Padding="6,2" FontSize="12"
+                                    AutomationProperties.Name="上一页通知" IsEnabled="{Binding CanPageBack}" Click="TurnToastPage" />
+                            <Button x:Name="NextToasts" DockPanel.Dock="Right" Content="下一页" Padding="6,2" FontSize="12"
+                                    AutomationProperties.Name="下一页通知" IsEnabled="{Binding CanPageForward}" Click="TurnToastPage" />
+                            <TextBlock Text="{Binding PageLabel}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       AutomationProperties.LiveSetting="Polite" />
                         </DockPanel>
                         <TextBlock x:Name="ToastFilterSummary" Text="{Binding FilterSummary}" Style="{StaticResource StatusText}"
                                    Visibility="{Binding Filtering, Converter={StaticResource VisibleIf}}" />
@@ -917,7 +925,7 @@
                             </TextBlock>
                             <TextBlock Text="查看单条未读消息或标为已读时，将同时移除该条系统通知。" TextWrapping="Wrap"
                                        Visibility="{Binding RemoveOnRead, Converter={StaticResource VisibleIf}}" Style="{StaticResource StatusText}" />
-                            <ItemsControl x:Name="FilteredSources" ItemsSource="{Binding ListedRows}">
+                            <ItemsControl x:Name="FilteredSources" ItemsSource="{Binding PageRows}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
                                         <Border Tag="{Binding}" Style="{StaticResource Pane}">
@@ -926,7 +934,7 @@
                                                     <TextBlock DockPanel.Dock="Right" Text="{Binding Status}" Style="{StaticResource StatusText}" Foreground="{DynamicResource Accent}" />
                                                     <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="14" Margin="0,0,8,0" />
                                                 </DockPanel>
-                                                <ItemsControl ItemsSource="{Binding Messages}"
+                                                <ItemsControl ItemsSource="{Binding PageMessages}"
                                                               IsEnabled="{Binding DataContext.Notifications.CanSelectToast, RelativeSource={RelativeSource AncestorType=Window}}">
                                                     <ItemsControl.ItemTemplate>
                                                         <DataTemplate>

@@ -217,6 +217,7 @@ internal static partial class Program
             CheckSettingsFind();
             CheckNotificationNavigation(window, board);
             CheckToastFilters();
+            CheckNotificationPages();
             CheckWindowLook(window, board);
             CheckMuteEntry();
             CheckToastPreviewPrivacy();

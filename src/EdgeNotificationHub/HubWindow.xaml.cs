@@ -1203,11 +1203,14 @@ public partial class HubWindow : Window
         if (page == PanelPage.Card) DetailCard = card;
         ShowPage(page, item);
         if (page == PanelPage.Notifications && card.Id != "notifications")
+        {
+            board.Notifications.ShowSourcePage(card.Id);
             Dispatcher.BeginInvoke(() =>
             {
                 if (board.Notifications.Open && FindInVisualTree<Border>(NotificationScroll,
                     x => x.Tag is AppRow row && row.Key == card.Id) is { } section) Highlight(section);
             }, DispatcherPriority.Loaded);
+        }
     }
 
     private static T? FindInVisualTree<T>(DependencyObject parent, Func<T, bool> match) where T : DependencyObject
@@ -1294,6 +1297,7 @@ public partial class HubWindow : Window
                 if (!board.Notifications.Open || board.Notifications.InMessage) return;
                 var row = FindInVisualTree<Button>(NotificationScroll, b => b.Tag is ToastKey id && id == key);
                 if (row is not null) { row.Focus(); Highlight(row); }
+                else ToastQuery.Focus();
                 NotificationScroll.ScrollToVerticalOffset(messageOffset);
             }, DispatcherPriority.Loaded);
             return;
@@ -1586,6 +1590,17 @@ public partial class HubWindow : Window
             "同时移除系统通知", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes);
     }
 
+    private void ToastScopeChanged(object sender, SelectionChangedEventArgs e) =>
+        NotificationScroll?.ScrollToTop();
+
+    private void TurnToastPage(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { IsEnabled: true } button) return;
+        board.Notifications.TurnPage(button == NextToasts ? 1 : -1);
+        NotificationScroll.ScrollToTop();
+        if (!button.IsEnabled) (button == NextToasts ? PreviousToasts : NextToasts).Focus();
+    }
+
     private void ToastQueryChanged(object sender, TextChangedEventArgs e) => NotificationScroll?.ScrollToTop();
 
     private void ClearToastFilterClick(object sender, RoutedEventArgs e) => ResetToastFilter();
@@ -1628,7 +1643,7 @@ public partial class HubWindow : Window
     {
         if (sender is not Button { DataContext: AppRow row } button)
             return;
-        if (!board.Notifications.ListedRows.Contains(row) || (!row.ShowSourceActions && button.Tag is not "restore")) return;
+        if (!board.Notifications.PageRows.Contains(row) || (!row.ShowSourceActions && button.Tag is not "restore")) return;
         switch (button.Tag)
         {
             case "read": board.Notifications.MarkRead(row); break;

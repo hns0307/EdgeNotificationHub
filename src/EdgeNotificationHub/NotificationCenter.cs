@@ -15,6 +15,9 @@ internal sealed record AppRow(string Key, string Name, string Status, bool Visib
     IReadOnlyList<ToastRow> Messages)
 {
     public bool ShowSourceActions { get; init; } = Visible;
+    // The unfiltered source action still targets its full captured snapshot.
+    internal IReadOnlyList<ToastRow>? PageSlice { get; init; }
+    public IReadOnlyList<ToastRow> PageMessages => PageSlice ?? Messages;
 }
 internal readonly record struct ToastKey(string App, uint Id, DateTimeOffset Created);
 internal sealed record ToastRow(ToastItem Item, bool Unread)
