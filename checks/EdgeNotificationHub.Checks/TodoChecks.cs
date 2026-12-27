@@ -152,6 +152,55 @@ internal static partial class Program
         Console.WriteLine("PASS #10 uncertain command receipts, manual retry, restart and terminal rejection");
     }
 
+    private static async Task CheckIssuePermalinks(LayoutStore store)
+    {
+        var target = new TodoTarget("p", "example/hub");
+        const string token = "fixture-scope";
+        var pending = new PendingTodoAdd(Guid.NewGuid(), Guid.NewGuid(), DateTimeOffset.UtcNow);
+        var doc = store.Read();
+        doc.Todo = new TodoCache { Scope = target.CacheScope(token), Cursor = "old",
+            Rows = new() { ["t"] = new("t", "existing", "", "") },
+            PendingAdds = new() { ["opaque"] = pending } };
+        store.Save(doc);
+        var handler = new DelayedTodo { Code = HttpStatusCode.ServiceUnavailable };
+        using var client = new HttpClient(handler);
+        TodoBoard Start() => new(new BoardViewModel(store.Read(), store, DemoCards.All), client, () => (target, token));
+        var vm = Start();
+        await vm.Toggle();
+        Require(handler.Cursor == "*" && store.Read().Todo.Cursor == "old" && vm.Rows.Length == 1 &&
+            !store.Read().Todo.PermalinksIndexed, "offline migration retains cached rows and cursor");
+        handler.Code = HttpStatusCode.OK;
+        string description = "[see comment](https://github.com/Example/Hub/issues/8#issuecomment-123)";
+        handler.ReadItems = () => [new { id = "t", project_id = "p", content = "existing", description }];
+        vm.Title = "do not send";
+        vm.Issue = "8";
+        await vm.Sync(force: true, add: true);
+        var cached = store.Read().Todo;
+        Require(handler.Writes == 0 && cached.PermalinksIndexed && cached.PendingAdds["opaque"] == pending &&
+            vm.Rows.Single().Issue == "example/hub#8" && vm.Status.Contains("不重复") && vm.Title == "do not send",
+            "migration catches a comment permalink before add without losing pending command IDs");
+        vm.Stop();
+        vm = Start();
+        handler.ReadItems = () => [];
+        await vm.Toggle();
+        Require(handler.Cursor == cached.Cursor && vm.Rows.Single().Issue == "example/hub#8",
+            "restart returns to incremental reads after reindex");
+        description = "Notes\nhttps://github.com/example/hub/issues/008/?ref=task#issue-9";
+        handler.ReadItems = () => [new { id = "t", project_id = "p", content = "existing", description }];
+        vm.Title = "second attempt";
+        vm.Issue = "8";
+        await vm.Sync(force: true, add: true);
+        Require(handler.Writes == 0 && vm.Status.Contains("不重复"), "query and fragment identify the same Issue");
+        foreach (string notIssue in new[] { "https://github.com/example/other/issues/8",
+            "https://github.com.example.invalid/example/hub/issues/8", "https://github.com/example/hub/pull/8",
+            target.IssuePrefix + "8/files", target.IssuePrefix + "8 trailing", target.IssuePrefix + "0",
+            "[https://github.com/example/hub/issues/8](https://example.invalid/)" })
+            Require(target.FindIssue(notIssue) == "", "avoid a false project link");
+        Require(!JsonSerializer.Serialize(store.Read().Todo).Contains("issuecomment-"), "no source descriptions stored");
+        vm.Stop();
+        Console.WriteLine("PASS #10 issue permalink dedup, offline reindex, pending IDs, restart and repository isolation");
+    }
+
     private static async Task CheckTodoRetries(LayoutStore store)
     {
         var handler = new DelayedTodo { LoseReply = true };
@@ -401,6 +450,7 @@ internal static partial class Program
                 store.Read().Todo.Rows.Count == 0 && store.Read().Todo.Cursor == "*" && vm.Status.Contains("验证邮箱", StringComparison.Ordinal), "auth failures stop and do not retry mutations");
             await CheckTodoSessions(store);
             await CheckTodoRetries(store);
+            await CheckIssuePermalinks(store);
             await CheckCommandReceipts(store);
             await CheckTemporaryTodo(Path.Combine(dir, "recovery.db"));
             Console.WriteLine("PASS #10 Todoist temporary layout protects unsaved drafts and original database");
