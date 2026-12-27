@@ -401,6 +401,7 @@ internal sealed partial class NotificationCenter : ObservableObject
         Status = reason;
         items = [];
         removedDetail = null;
+        Selected = null;
         groupRead.Clear();
         Render();
     }

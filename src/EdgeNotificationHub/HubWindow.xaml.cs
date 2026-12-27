@@ -100,6 +100,7 @@ public partial class HubWindow : Window
         DockVisual.RenderTransform = slideOffset;
         slideTimer.Tick += (_, _) => AdvanceSlide();
         board.PropertyChanged += BoardLockChanged;
+        board.Notifications.PropertyChanged += NotificationSessionChanged;
         DataContext = board;
         ApplyWindowLook();
         pointerTimer = new DispatcherTimer(DispatcherPriority.Input)
@@ -1254,6 +1255,19 @@ public partial class HubWindow : Window
 
     private double messageOffset;
 
+    private void NotificationSessionChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(NotificationCenter.Enabled) || board.Notifications.Enabled) return;
+        // Back may still refer to a detail behind Settings. A new session must
+        // require a fresh selection even when Windows returns the same key.
+        messageOffset = 0;
+        for (int i = 0; i < visits.Count; i++)
+            if (visits[i].Page == PanelPage.Notifications)
+                visits[i] = visits[i] with { Message = null, Anchor = null, Offset = 0 };
+        if (boardReturn?.Focus is ListBoxItem { Content: HubCard { Kind: CardKind.Notifications } })
+            boardReturn = boardReturn with { Focus = null, Row = null };
+    }
+
     private void GoBack()
     {
         if (SettingsFinder.IsVisible) { EndSettingsFind(); return; }
@@ -1601,6 +1615,7 @@ public partial class HubWindow : Window
         board.GitHub.Stop();
         board.Todo.Stop();
         board.PropertyChanged -= BoardLockChanged;
+        board.Notifications.PropertyChanged -= NotificationSessionChanged;
         windowLifetime.Cancel();
         windowLifetime.Dispose();
         pointerTimer.Stop();
