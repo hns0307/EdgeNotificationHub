@@ -199,6 +199,9 @@ internal sealed partial class BoardViewModel : ObservableObject
 
     internal SectionViewModel? SourceOf(HubCard card) => Sections.FirstOrDefault(section => section.Cards.Contains(card));
 
+    // Settings and navigation can still open a loaded card hidden on the board.
+    internal HubCard? FindCard(string? id) => id is null ? null : cards.GetValueOrDefault(id);
+
     internal int GitHubUnreadCount { get; private set; }
 
     internal void ReplaceNotifications(IEnumerable<HubCard> snapshot, int gitHubUnreadCount)
