@@ -16,6 +16,7 @@ internal static partial class Program
         try
         {
             var store = new LayoutStore(Path.Combine(folder.FullName, "layout.db"));
+            _ = store.Read(); // Initialize the isolated schema through the application startup path.
             foreach (var edge in new[] { DockEdge.Left, DockEdge.Right, DockEdge.Top, DockEdge.Bottom })
             {
                 var full = FullSpanFixture(edge);
