@@ -39,6 +39,15 @@ internal static partial class Program
             hub.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
             hub.UpdateLayout();
         }
+        void Click(Button button)
+        {
+            button.BringIntoView();
+            Pump();
+            Require(button.IsVisible && button.IsEnabled, "visible navigation button");
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Pump();
+        }
+        void Back() => Click(Find<Button>(hub, b => b.IsVisible && b.Content is "返回")!);
         void Toggle(BuiltInCardChoice choice)
         {
             var box = Find<CheckBox>(group, b => b.DataContext == choice)!;
@@ -53,7 +62,7 @@ internal static partial class Program
         {
             hub.Show();
             Pump();
-            ((Button)hub.FindName("SettingsButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Click((Button)hub.FindName("SettingsButton"));
             group.IsExpanded = true;
             Pump();
             int reads = reader.Reads;
@@ -66,6 +75,15 @@ internal static partial class Program
             Require(board.Sections.SelectMany(s => s.Cards).Single().Kind == CardKind.Notifications &&
                 !resources.HasMeters && !resources.IsExpanded && !board.DeleteSectionCommand.CanExecute(resources),
                 "all hidden, live notifications remain and locked slots are protected");
+            Click((Button)hub.FindName("TodoEntry"));
+            Require(hub.CardDetails && hub.DetailCard?.Id == "tasks" && !board.Todo.Enabled,
+                "settings can open hidden tasks without starting sync");
+            Click((Button)hub.FindName("SettingsButton"));
+            Back();
+            Require(hub.CardDetails && hub.DetailCard?.Id == "tasks", "return to hidden task details");
+            Back();
+            Require(board.SettingsOpen && board.Sections.SelectMany(s => s.Cards).All(c => c.Id != "tasks"),
+                "return to settings keeps the task card hidden");
             var saved = store.Read();
             Require(saved.HiddenBuiltInCards.SetEquals(["tasks", "system", "github", "quota"]) &&
                 saved.HiddenExtensionCards.SetEquals(["ext:fixture"]) && saved.CompactCards && saved.CardsLocked,
@@ -88,7 +106,7 @@ internal static partial class Program
                 restored.VerticalCards["tasks"] == new PanelSize(190, 108), "orders and manual sizes retained");
             Require(center.UnreadCount == 1 && board.GitHubUnreadCount == 1 && reader.Reads == reads &&
                 reader.RemovalAttempts == 0 && reader.Requests == 0, "no new reads, permissions or dismissal");
-            Console.WriteLine("PASS #99 WPF built-in visibility, lock, rehydration, both orientations and synthetic notifications");
+            Console.WriteLine("PASS #99 WPF built-in visibility, hidden Todoist navigation, lock, rehydration, both orientations and synthetic notifications");
         }
         finally
         {

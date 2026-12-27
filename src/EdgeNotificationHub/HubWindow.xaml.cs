@@ -736,8 +736,7 @@ public partial class HubWindow : Window
 
     private void SettingsTodoClick(object sender, RoutedEventArgs e)
     {
-        var task = board.Sections.SelectMany(section => section.Cards).FirstOrDefault(card => card.Id == "tasks");
-        if (task is not null) OpenCard(task, (FrameworkElement)sender);
+        if (board.FindCard("tasks") is { } task) OpenCard(task, (FrameworkElement)sender);
     }
 
     private async void ChooseExtensionClick(object sender, RoutedEventArgs e)
@@ -1273,7 +1272,7 @@ public partial class HubWindow : Window
         visits.RemoveAt(visits.Count - 1);
         if (last.Page == PanelPage.Card)
         {
-            DetailCard = board.Sections.SelectMany(s => s.Cards).FirstOrDefault(c => c.Id == last.CardId);
+            DetailCard = board.FindCard(last.CardId);
             if (DetailCard is null) { GoBack(); return; }
         }
         ShowPage(last.Page, null, last);
