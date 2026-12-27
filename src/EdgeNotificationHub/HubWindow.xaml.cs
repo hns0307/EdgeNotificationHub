@@ -290,10 +290,10 @@ public partial class HubWindow : Window
         return DockGeometry.Expanded(target, placement, board.Document.Sizes.For(placement.Edge));
     }
 
-    private PixelRect StripBounds(DisplayArea target, bool hitArea = false)
+    private PixelRect StripBounds(DisplayArea target)
     {
         var placement = board.Document.Placement;
-        return DockGeometry.Strip(target, placement, board.Document.Sizes.For(placement.Edge), hitArea);
+        return DockGeometry.Strip(target, placement, board.Document.Sizes.For(placement.Edge));
     }
 
     private void UpdateGeometry()
@@ -403,27 +403,22 @@ public partial class HubWindow : Window
 
     private void PointerTick(object? sender, EventArgs e)
     {
-        // Login startup also collapses pinned panels. Keep the whole edge active until revealed.
         if (closing || moving || resize is not null || cardDrag is not null || board.SettingsOpen ||
             themeDialogOpen || extensionPromptOpen || displayDialogOpen || actionMenu?.IsOpen == true ||
-            !board.IsDocked || (IsVisible && board.Document.Placement.Pinned) ||
-            display is null || !NativeWindow.TryCursor(out var cursor))
+            !board.IsDocked || display is null)
             return;
-        if (!IsVisible)
-        {
-            if (!NativeWindow.LeftButtonDown && StripBounds(display, hitArea: true).Contains(cursor))
-                Reveal(activate: false, graceMilliseconds: 0);
+        bool visible = IsVisible;
+        var target = DockGeometry.HoverBounds(display, board.Document, visible, !visible && NativeWindow.LeftButtonDown);
+        if (target is not { } hover || !NativeWindow.TryCursor(out var cursor))
             return;
-        }
-
-        if (collapsing)
+        if (!visible || collapsing)
         {
-            if (ExpandedBounds(display).Contains(cursor))
+            if (hover.Contains(cursor))
                 Reveal(activate: false, graceMilliseconds: 0);
             return;
         }
         long now = Environment.TickCount64;
-        if (now < keepOpenUntil || board.Notifications.Busy || ExpandedBounds(display).Contains(cursor) ||
+        if (now < keepOpenUntil || board.Notifications.Busy || hover.Contains(cursor) ||
             IsMouseCaptureWithin || NativeWindow.LeftButtonDown)
         {
             pointerLeftAt = null;
