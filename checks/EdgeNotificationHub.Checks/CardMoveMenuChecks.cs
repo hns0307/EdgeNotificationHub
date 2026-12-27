@@ -11,6 +11,15 @@ internal static partial class Program
 {
     private static void CheckCardMoveMenu()
     {
+        // WM_SYSKEYDOWN exposes F10 through SystemKey. Test both representations
+        // without changing the desktop keyboard state or sending global keys.
+        Require(HubWindow.IsMenuShortcut(Key.System, Key.F10, ModifierKeys.Shift) &&
+            HubWindow.IsMenuShortcut(Key.F10, Key.None, ModifierKeys.Shift) &&
+            HubWindow.IsMenuShortcut(Key.Apps, Key.None, ModifierKeys.None) &&
+            !HubWindow.IsMenuShortcut(Key.System, Key.F10, ModifierKeys.None) &&
+            !HubWindow.IsMenuShortcut(Key.System, Key.F10, ModifierKeys.Shift | ModifierKeys.Control) &&
+            !HubWindow.IsMenuShortcut(Key.System, Key.F9, ModifierKeys.Shift), "Shift+F10 and menu key routing");
+
         var dir = Directory.CreateTempSubdirectory("HubMoveMenu-");
         var store = new LayoutStore(Path.Combine(dir.FullName, "layout.db"));
         var doc = store.Read();
