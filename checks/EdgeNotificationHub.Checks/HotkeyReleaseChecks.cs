@@ -94,8 +94,57 @@ internal static partial class Program
 
     // Use a separate profile and never synthesize global keystrokes. The activation callback
     // counts requests instead of bringing the panel in front of the user's application.
+    private static void CheckInvalidSavedShortcut()
+    {
+        var folder = Directory.CreateTempSubdirectory("HubShortcutRecovery-");
+        var store = new LayoutStore(Path.Combine(folder.FullName, "layout.db"));
+        var valid = new HotkeySpec(HotkeySpec.Ctrl | HotkeySpec.Alt | HotkeySpec.Shift, 0x87);
+        Require(!new HotkeySpec(0, 0x41).Supported && !new HotkeySpec(0, 0x7b).Supported &&
+            !new HotkeySpec(0x10 | HotkeySpec.Ctrl, 0x41).Supported &&
+            !new HotkeySpec(HotkeySpec.Ctrl, 0x61).Supported && valid.Supported,
+            "reject bare letters, reserved F12, unknown flags and non-round-tripping numeric VK");
+        try
+        {
+            foreach (bool badTrigger in new[] { false, true })
+            {
+                var doc = store.Read();
+                doc.Hotkey = badTrigger ? valid : new HotkeySpec(0, 0x41);
+                doc.HotkeyTrigger = badTrigger ? (HotkeyTrigger)99 : HotkeyTrigger.Release;
+                doc.Updates.Automatic = false;
+                doc.ResumeNotifications = false;
+                doc.Placement.Edge = DockEdge.None;
+                store.Save(doc);
+                var board = new BoardViewModel(store.Read(), store, DemoCards.All, new TestReader());
+                var hub = new HubWindow(board, _ => Task.FromResult(new LoginState(false, false, "Test")))
+                    { ShowInTaskbar = false, Left = -30000, Top = -30000 };
+                try
+                {
+                    hub.Show();
+                    ((Button)hub.FindName("SettingsButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    hub.UpdateLayout();
+                    var save = Find<Button>(hub, b => b.Content as string == "保存快捷键")!;
+                    hub.Hide();
+                    hub.Start(login: true);
+                    Require(!hub.IsVisible && board.HotkeyStatus.Contains("未注册") &&
+                        (badTrigger || board.HotkeyText == "") && store.Read().Hotkey == doc.Hotkey &&
+                        store.Read().HotkeyTrigger == doc.HotkeyTrigger, "invalid login shortcut is not silently replaced");
+                    board.HotkeyText = valid.ToString();
+                    board.HotkeyOnRelease = false;
+                    save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    var fixedDoc = store.Read();
+                    Require(board.HotkeyStatus.Length == 0 && fixedDoc.Hotkey == valid &&
+                        fixedDoc.HotkeyTrigger == HotkeyTrigger.Press, "explicit save repairs the isolated binding");
+                }
+                finally { hub.Close(); }
+            }
+            Console.WriteLine("PASS #33 invalid stored shortcut and trigger, hidden startup and WPF save recovery");
+        }
+        finally { folder.Delete(true); }
+    }
+
     private static void CheckReleaseEntry()
     {
+        CheckInvalidSavedShortcut();
         var path = Path.Combine(Path.GetTempPath(), $"hub-shortcut-{Guid.NewGuid():N}.db");
         var store = new LayoutStore(path);
         var doc = store.Read();

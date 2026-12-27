@@ -35,7 +35,7 @@ internal sealed partial class BoardViewModel : ObservableObject
     [ObservableProperty] private bool isDocked;
     [ObservableProperty] private string hotkeyText = "";
     [ObservableProperty] private string hotkeyStatus = "";
-    public string[] ShortcutKeys => Document.Hotkey.ToString().Split('+');
+    public string[] ShortcutKeys => Document.Hotkey.EditorText.Split('+');
     public string ShortcutAction => Document.HotkeyTrigger == HotkeyTrigger.Release ? "松开呼出" : "按下呼出";
 
     internal void ShowSavedShortcut()
@@ -70,7 +70,7 @@ internal sealed partial class BoardViewModel : ObservableObject
         compactCards = document.CompactCards;
         cardsLocked = document.CardsLocked;
         horizontal = document.Mode != LayoutMode.Vertical;
-        hotkeyText = document.Hotkey.ToString();
+        hotkeyText = document.Hotkey.EditorText;
         hotkeyOnRelease = document.HotkeyTrigger == HotkeyTrigger.Release;
         Sections = new(document.Sections.Select(section => new SectionViewModel(section, this)));
         Sections.CollectionChanged += (_, _) =>

@@ -45,6 +45,11 @@ internal readonly record struct HotkeySpec(uint Modifiers, uint Key)
         return true;
     }
 
+    // Persisted settings bypass the editor. A numeric virtual key can even
+    // format as another key name, so require an exact round trip.
+    internal bool Supported => TryParse(ToString(), out var parsed) && parsed == this;
+    internal string EditorText => Supported ? ToString() : "";
+
     internal string ModifierPrefix => ((Modifiers & Ctrl) != 0 ? "Ctrl+" : "") +
         ((Modifiers & Alt) != 0 ? "Alt+" : "") + ((Modifiers & Shift) != 0 ? "Shift+" : "") +
         ((Modifiers & Win) != 0 ? "Win+" : "");

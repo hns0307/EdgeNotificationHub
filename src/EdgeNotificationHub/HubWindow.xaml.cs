@@ -265,6 +265,12 @@ public partial class HubWindow : Window
 
     private bool ConfigureHotkey(HotkeySpec spec, HotkeyTrigger trigger, out string? error)
     {
+        // Validate before registering either raw input or a system-wide key.
+        if (!spec.Supported || !Enum.IsDefined(trigger))
+        {
+            error = "保存的快捷键或触发方式无效，未注册。请重新录入并保存。";
+            return false;
+        }
         bool hadRaw = rawShortcut!.Enabled;
         if (trigger == HotkeyTrigger.Release && !rawShortcut.Enable(out error)) return false;
         if (!hotkey!.TryChange(spec, out error))
@@ -799,7 +805,7 @@ public partial class HubWindow : Window
     private void CancelHotkeyClick(object sender, RoutedEventArgs e)
     {
         FinishRecording(null);
-        board.HotkeyText = board.Document.Hotkey.ToString();
+        board.HotkeyText = board.Document.Hotkey.EditorText;
         board.HotkeyOnRelease = board.Document.HotkeyTrigger == HotkeyTrigger.Release;
         board.HotkeyStatus = hotkey?.Current is not null ? "" : "已取消，当前没有可用绑定。";
     }
@@ -850,7 +856,7 @@ public partial class HubWindow : Window
         uint mask = RecordingModifiers();
         if (UpdateModifierPreview(key, mask)) return;
         var choice = new HotkeySpec(mask, (uint)KeyInterop.VirtualKeyFromKey(key));
-        if (!HotkeySpec.TryParse(choice.ToString(), out var resolved) || resolved != choice)
+        if (!choice.Supported)
         {
             board.HotkeyStatus = "此键不能用作全局快捷键。请换组合，或按 Esc 取消。";
             return;
