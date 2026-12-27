@@ -19,7 +19,13 @@ function Invoke-Setup([string]$file) {
 }
 function Test-StartMenu([string]$version) {
     if ((Get-ItemProperty $uninstall).DisplayVersion -ne $version -or (Test-HubLoginEntry)) { throw 'Unexpected installer registration' }
-    if ((New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath -ne $exe) { throw 'Unexpected shortcut target' }
+    $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
+    if ($shortcut.TargetPath -ne $exe -or $shortcut.Arguments -or $shortcut.WorkingDirectory -ne $app) {
+        throw 'Start menu shortcut must launch the installed EXE directly'
+    }
+    if ([Reflection.AssemblyName]::GetAssemblyName("$app/EdgeNotificationHub.dll").Version.ToString(3) -ne $version) {
+        throw 'Installed application version mismatch'
+    }
     Start-Process -FilePath $link
     for ($i = 0; $i -lt 80; $i++) {
         Start-Sleep -Milliseconds 250
@@ -39,6 +45,20 @@ function Test-StartMenu([string]$version) {
 }
 $old = Get-Item './artifacts/previous/artifacts/release/EdgeNotificationHub-0.5.4-Setup-x64.exe'
 $new = Get-Item './artifacts/release/EdgeNotificationHub-*-Setup-x64.exe'
+if ($new.Count -ne 1) { throw 'Expected one candidate installer' }
+$metadata = Get-Content -LiteralPath "$($new.FullName).json" -Raw | ConvertFrom-Json
+$commit = git rev-parse HEAD
+if ($LASTEXITCODE -or $metadata.Commit -cne $commit -or $metadata.Dirty -isnot [bool] -or $metadata.Dirty) {
+    throw 'Installer must identify this clean checkout'
+}
+$info = $new.VersionInfo
+$version = "$($info.FileMajorPart).$($info.FileMinorPart).$($info.FileBuildPart)"
+if ($metadata.Version -ne $version -or $new.Name -cne "EdgeNotificationHub-$version-Setup-x64.exe" -or
+    $metadata.File -cne $new.Name -or $metadata.DownloadBytes -ne $new.Length -or
+    $metadata.SHA256 -ne (Get-FileHash -Algorithm SHA256 -LiteralPath $new.FullName).Hash) {
+    throw 'Installer version, filename, size or SHA-256 mismatch'
+}
+"PASS #32 $($new.Name) commit=$commit SHA256=$($metadata.SHA256)"
 Invoke-Setup $old.FullName
 Test-StartMenu '0.5.4'
 # Use a synthetic layout to exercise upgrade preservation without a desktop session or credentials.
@@ -57,7 +77,6 @@ if ($LASTEXITCODE) { throw 'Could not prepare isolated layout' }
 $before = (Get-FileHash $layout).Hash
 Invoke-Setup $new.FullName
 if ((Get-FileHash $layout).Hash -ne $before) { throw 'Upgrade changed user data' }
-$metadata = Get-Content "$($new.FullName).json" -Raw | ConvertFrom-Json
 if ((Get-FileHash "$app/EdgeNotificationHub.dll").Hash -ne $metadata.AppSHA256) { throw 'Upgrade did not replace the binary' }
 # Simulate Windows invoking the registered command, without changing the user's login settings.
 $login = Start-Process $exe -ArgumentList '--startup' -PassThru
