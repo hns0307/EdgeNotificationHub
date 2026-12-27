@@ -18,7 +18,7 @@ internal static partial class Program
         public bool Supported { get; set; } = true;
         internal ListenerAccess Access = ListenerAccess.Allowed;
         internal int Requests, Reads, Checks, RemovalAttempts, Removes;
-        internal bool Reject, Ignore, RevokeOnRemove;
+        internal bool Reject, Ignore, RevokeOnRemove, RejectAccessCheck;
         public bool IsAbsent(uint id) => !Items.Any(item => item.Id == id);
         public bool TryRemove(ToastItem expected)
         {
@@ -45,6 +45,7 @@ internal static partial class Program
         public ListenerAccess Check()
         {
             Checks++;
+            if (RejectAccessCheck) throw new UnauthorizedAccessException();
             return Access;
         }
         public Task<IReadOnlyList<ToastItem>> ReadAsync()
@@ -586,22 +587,43 @@ internal static partial class Program
             Require(!center.Enabled && center.Rows.Count == 0, "late result after stop discarded");
 
             reader.Override = null;
-            reader.Items = [];
+            reader.Items = [first];
             string marker = "";
-            center.SendProbe(value => marker = value);
+            string Send(string value) { marker = value; return "test.hub"; }
+            center.SendProbe(Send);
             Require(marker == "", "probe requires enabled listener");
             await center.EnableAsync();
-            center.SendProbe(value => marker = value);
+            center.SendProbe(_ => throw new UnauthorizedAccessException());
+            Require(center.Enabled && center.CanProbe && center.ProbeStatus.Contains("无法发送") &&
+                center.UnreadCount == 1 && store.Read().ResumeNotifications == true,
+                "a blocked sender does not revoke listener access");
+            reader.RejectAccessCheck = true;
+            center.SendProbe(Send);
+            Require(marker == "" && !center.Enabled && !center.CanProbe && center.UnreadCount == 0 &&
+                center.Rows.Count == 0 && Active(board).Length == 0 && store.Read().ResumeNotifications == false,
+                "access denied during probe preflight must clear notifications and prevent automatic resume");
+            reader.RejectAccessCheck = false;
+            int beforeProbeRestart = reader.Checks;
+            await Start().Notifications.ResumeAsync();
+            Require(reader.Checks == beforeProbeRestart, "restored permission needs an explicit reconnect after probe denial");
+            await center.EnableAsync();
+            center.SendProbe(Send);
             Require(marker.Length > 0 && !center.CanProbe, "manual test started");
-            reader.Items = [first with { Preview = marker }];
+            var echo = first with { Preview = "Hub 通知自检 · " + marker };
+            reader.Items = [echo];
+            await center.TickAsync();
+            Require(!center.CanProbe && !center.ProbeStatus.Contains("已从通知中心读回"),
+                "a different app echoing the test marker must not count as a Hub probe");
+            reader.Items = [echo with { AppId = "test.hub" }];
             await center.TickAsync();
             Require(center.CanProbe && center.ProbeStatus.Contains("已从通知中心读回"), "test round trip");
-            center.SendProbe(_ => { });
+            center.SendProbe(Send);
             clock.Now = clock.Now.AddSeconds(26);
             await center.TickAsync();
             Require(center.CanProbe && center.ProbeStatus.Contains("未收到"), "timeout on identical snapshot");
             center.Stop();
             Require(!center.CanProbe && center.ProbeStatus == "", "clear probe on stop");
+            Console.WriteLine("PASS #12 probe sender identity, listener revocation, blocked sender and timeout");
 
             var before = reader.Requests;
             var restart = Start().Notifications;

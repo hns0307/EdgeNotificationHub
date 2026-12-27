@@ -53,15 +53,18 @@ internal sealed class WindowsToastReader : IToastReader
         return Package.Current.Id.Name == "EdgeNotificationHub.Desktop" ? new WindowsToastReader() : null;
     }
 
-    internal static void SendProbe(string marker)
+    internal static string SendProbe(string marker)
     {
-        var notifier = ToastNotificationManager.CreateToastNotifier();
+        var appId = AppInfo.Current.AppUserModelId;
+        if (string.IsNullOrWhiteSpace(appId)) throw new InvalidOperationException();
+        var notifier = ToastNotificationManager.CreateToastNotifier(appId);
         if (notifier.Setting != NotificationSetting.Enabled)
             throw new InvalidOperationException();
         var xml = new Windows.Data.Xml.Dom.XmlDocument();
         xml.LoadXml("<toast><visual><binding template=\"ToastGeneric\"><text>Hub 通知自检</text><text>" +
             marker + "</text></binding></visual></toast>");
         notifier.Show(new ToastNotification(xml));
+        return appId;
     }
 
     public bool Supported => ApiInformation.IsTypePresent("Windows.UI.Notifications.Management.UserNotificationListener");
