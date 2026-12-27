@@ -81,3 +81,5 @@ jobs:
             ./packaging/New-SimplePortableZip.ps1 -OutputRoot $out -Baseline:$baseline
           }
           ./packaging/Measure-Release.ps1 -SummaryPath $env:GITHUB_STEP_SUMMARY
+      - name: Launch extracted portable EXE and verify retained synthetic settings after relocation
+        run: ./checks/WindowsPortableLaunch.ps1

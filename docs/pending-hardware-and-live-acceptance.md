@@ -71,3 +71,9 @@ Codex 5 小时和 7 天窗不是 Dot 日额度。没有可验证、明确标识 
 2. 在未预装 .NET Desktop Runtime 的干净 Windows 11 x64 中，分别直接打开解压后的 `App\EdgeNotificationHub.exe` 和通过开始菜单启动安装版。检查贴边、快捷键、SQLite 布局、GitHub 入口、许可和默认不开机启动。不要绕过系统安全提示。
 3. 普通版先在默认关闭时真实注销、登录，再启用登录启动并重复。确认仅有一个进程、无焦点抢占、贴边或快捷键可唤起。覆盖升级后检查布局、主题、快捷键和自启选择。Windows 禁用时应提示限制。关闭后再登录应不启动。
 4. 在开启自启的情况下卸载，检查安装文件、快捷方式、卸载项和 Hub 自己的登录项均移除，个人配置仍在。MSIX 的启动项使用另一套接口，单独记录。
+
+### 可重复的便携包入口检查
+
+面向 main 的 Setup 作业在同一临时 Windows Server 上完成卸载和同提交体积核对后，运行 `checks/WindowsPortableLaunch.ps1`。它只接受上一步留下的合成升级配置。脚本在含中文和空格的目录解压当前 ZIP，直接运行 `App\EdgeNotificationHub.exe`，关闭后移动目录再启动。两次均检查真实窗口、随包 CoreCLR 和 SQLite 模块、分区、主题、快捷键及登录项。首次启动还需处理模拟的待写回隐私偏好，第二次确认已经持久化。日志应同时出现 `PASS #34 portable extracted` 和 `PASS #34 portable relocated`。
+
+该检查不能替代未预装 .NET 的 Windows 11、真实登录或通知授权验收。无需在个人桌面运行此脚本。
