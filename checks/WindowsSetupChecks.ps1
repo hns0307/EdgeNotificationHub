@@ -17,6 +17,32 @@ function Get-HubLoginEntry {
 if ((Test-Path $app) -or (Test-Path $layout) -or (Test-Path $link) -or (Test-Path $uninstall) -or $null -ne (Get-HubLoginEntry)) {
     throw 'Existing installation or user data'
 }
+function Measure-HubInventory([string]$phase) {
+    # Measure installed file lengths, not filesystem allocation or working set.
+    $installedFiles = @(Get-ChildItem -LiteralPath $app -File -Force -Recurse)
+    $bytes = ($installedFiles | Measure-Object Length -Sum).Sum
+    if ($phase -eq 'upgrade') { "Installed bytes=$bytes" }
+    "MEASURE Inventory phase=$phase bytes=$bytes count=$($installedFiles.Count)"
+    $extraCopies = 0
+    [long]$repeatedBytes = 0
+    foreach ($sizeGroup in ($installedFiles | Group-Object Length)) {
+        if ($sizeGroup.Count -lt 2) { continue }
+        $hashGroups = $sizeGroup.Group | Group-Object -Property { (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash }
+        foreach ($copies in $hashGroups) {
+            if ($copies.Count -lt 2) { continue }
+            $names = ($copies.Group | ForEach-Object { [IO.Path]::GetRelativePath($app, $_.FullName) }) -join ','
+            "MEASURE Duplicate phase=$phase bytes=$($copies.Group[0].Length) files=$names"
+            $extraCopies += $copies.Count - 1
+            $repeatedBytes += ($copies.Count - 1) * $copies.Group[0].Length
+        }
+    }
+    if ($phase -ne 'upgrade') { return }
+    $symbols = @($installedFiles | Where-Object Extension -eq '.pdb')
+    $largest = ($installedFiles | Sort-Object Length -Descending | Select-Object -First 5 |
+        ForEach-Object { "$($_.Name)=$($_.Length)" }) -join ','
+    "MEASURE Installed files=$($installedFiles.Count) duplicate_copies=$extraCopies duplicate_bytes=$repeatedBytes pdb_files=$($symbols.Count)"
+    "MEASURE Largest $largest"
+}
 function Invoke-Setup([string]$file) {
     $process = Start-Process -FilePath $file -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -PassThru -Wait
     if ($process.ExitCode -ne 0) { throw "Setup failed with exit code $($process.ExitCode)" }
@@ -78,6 +104,7 @@ if ($metadata.Version -ne $version -or $new.Name -cne "EdgeNotificationHub-$vers
 }
 "PASS #32 $($new.Name) commit=$commit SHA256=$($metadata.SHA256)"
 Invoke-Setup $old.FullName
+Measure-HubInventory 'previous'
 Test-StartMenu '0.5.4'
 # Use a synthetic layout to exercise upgrade preservation without a desktop session or credentials.
 @'
@@ -120,25 +147,7 @@ with sqlite3.connect(sys.argv[1]) as db:
     assert doc["Hotkey"] == {"Modifiers": 0, "Key": 125}
 '@ | python - $layout
 if ($LASTEXITCODE) { throw 'Profile lost settings after relaunch' }
-# Measure installed file lengths, not filesystem allocation or working set.
-$installedFiles = @(Get-ChildItem -LiteralPath $app -File -Force -Recurse)
-"Installed bytes=$(($installedFiles | Measure-Object Length -Sum).Sum)"
-$extraCopies = 0
-[long]$repeatedBytes = 0
-foreach ($sizeGroup in ($installedFiles | Group-Object Length)) {
-    if ($sizeGroup.Count -lt 2) { continue }
-    $hashGroups = $sizeGroup.Group | Group-Object -Property { (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash }
-    foreach ($copies in $hashGroups) {
-        if ($copies.Count -lt 2) { continue }
-        $extraCopies += $copies.Count - 1
-        $repeatedBytes += ($copies.Count - 1) * $copies.Group[0].Length
-    }
-}
-$symbols = @($installedFiles | Where-Object Extension -eq '.pdb')
-$largest = ($installedFiles | Sort-Object Length -Descending | Select-Object -First 5 |
-    ForEach-Object { "$($_.Name)=$($_.Length)" }) -join ','
-"MEASURE Installed files=$($installedFiles.Count) duplicate_copies=$extraCopies duplicate_bytes=$repeatedBytes pdb_files=$($symbols.Count)"
-"MEASURE Largest $largest"
+Measure-HubInventory 'upgrade'
 $before = (Get-FileHash $layout).Hash
 Invoke-Setup (Get-Item "$app/unins*.exe").FullName
 if ((Test-Path $app) -or (Test-Path $link) -or (Test-Path $uninstall) -or $null -ne (Get-HubLoginEntry) -or
@@ -152,6 +161,7 @@ $foreign = '"'+ $exe + '" --startup --foreign-fixture'
 New-ItemProperty -LiteralPath $run -Name $startupName -Value $foreign -PropertyType String | Out-Null
 try {
     Invoke-Setup $new.FullName
+    Measure-HubInventory 'clean'
     if ((Get-HubLoginEntry) -cne $foreign) { throw 'Reinstall changed the foreign startup command' }
     Invoke-Setup (Get-Item "$app/unins*.exe").FullName
     if ((Get-HubLoginEntry) -cne $foreign -or (Test-Path $app) -or (Test-Path $link) -or
