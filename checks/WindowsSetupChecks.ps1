@@ -42,6 +42,12 @@ function Test-StartMenu([string]$version, [switch]$StartupEnabled) {
     }
     if (!$hub -or !$hub.WaitForInputIdle(15000) -or !(Test-Path $layout)) { throw "Start menu launch failed for $version" }
     if ($hub.Modules.FileName -notcontains (Join-Path $app 'coreclr.dll')) { throw 'The bundled runtime was not loaded' }
+    if ($StartupEnabled) {
+        & powershell.exe -NoProfile -NonInteractive -File "$PSScriptRoot/WindowsLoginToggle.ps1" -HubProcessId $hub.Id
+        if ($LASTEXITCODE -ne 0 -or (Get-HubLoginEntry) -cne $startupCommand) {
+            throw 'Installed login preference round trip failed'
+        }
+    }
     # Get-Process attaches by PID. Hold a process handle before closing, so the exit
     # status is still queryable after the last window and the process disappear.
     $null = $hub.Handle
@@ -116,3 +122,21 @@ if ((Test-Path $app) -or (Test-Path $link) -or (Test-Path $uninstall) -or $null 
     (Get-FileHash $layout).Hash -ne $before) { throw 'Unexpected state after uninstall' }
 'PASS current-user upgrade, default startup off, unchanged profile and uninstall cleanup'
 'PASS #40 opted-in login command survived upgrade and was removed by uninstall'
+
+# The same registry name is not proof of ownership. Never execute the sentinel.
+if ($null -ne (Get-HubLoginEntry)) { throw 'Expected a clean startup slot' }
+$foreign = '"'+ $exe + '" --startup --foreign-fixture'
+New-ItemProperty -LiteralPath $run -Name $startupName -Value $foreign -PropertyType String | Out-Null
+try {
+    Invoke-Setup $new.FullName
+    if ((Get-HubLoginEntry) -cne $foreign) { throw 'Reinstall changed the foreign startup command' }
+    Invoke-Setup (Get-Item "$app/unins*.exe").FullName
+    if ((Get-HubLoginEntry) -cne $foreign -or (Test-Path $app) -or (Test-Path $link) -or
+        (Test-Path $uninstall) -or (Get-FileHash $layout).Hash -ne $before) {
+        throw 'Uninstall should preserve the foreign startup command and synthetic profile'
+    }
+    'PASS #40 reinstall and uninstall preserve same-name foreign command and profile'
+}
+finally {
+    if ((Get-HubLoginEntry) -ceq $foreign) { Remove-ItemProperty -LiteralPath $run -Name $startupName }
+}
