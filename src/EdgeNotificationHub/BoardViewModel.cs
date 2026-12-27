@@ -20,7 +20,7 @@ internal sealed partial class BoardViewModel : ObservableObject
     public IReadOnlyList<BuiltInCardChoice> BuiltInChoices { get; }
     public ExtensionBoard Extensions { get; }
     public TodoBoard Todo { get; }
-    public UsageViewModel Usage { get; } = new(new CodexUsageSource(), TimeProvider.System);
+    public UsageViewModel Usage { get; }
 
     public ObservableCollection<SectionViewModel> Sections { get; }
     public string[] LayoutLabels { get; } = ["自动", "横排", "竖排"];
@@ -51,10 +51,11 @@ internal sealed partial class BoardViewModel : ObservableObject
 
     internal BoardViewModel(LayoutDocument document, LayoutStore store, IEnumerable<HubCard> cards,
         IToastReader? reader = null, TimeProvider? clock = null,
-        Func<BoardViewModel, TodoBoard>? createTodo = null)
+        Func<BoardViewModel, TodoBoard>? createTodo = null, IUsageSource? usageSource = null)
     {
         this.store = store;
         if (store.Temporary) StorageError = "临时布局，退出后不保存更改。";
+        Usage = new(usageSource ?? new CodexUsageSource(), clock ?? TimeProvider.System);
         Extensions = new(this);
         Todo = createTodo?.Invoke(this) ?? new(this);
         this.cards = cards.ToDictionary(card => card.Id, StringComparer.Ordinal);

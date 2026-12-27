@@ -30,13 +30,14 @@ internal sealed partial class UsageViewModel(IUsageSource source, TimeProvider c
             return;
 
         CanRefresh = false;
-        if (reset <= now)
-        {
-            Clear();
-            Summary = "正在更新…";
-            Hint = "已到重置时间，等待重新读取";
-        }
-        Status = "正在读取本机 Codex 额度…";
+        // Refresh may cross a reset or an account switch. Never show the last
+        // account's numbers as current while a new snapshot is outstanding.
+        bool expired = reset <= now;
+        Clear();
+        Summary = "正在更新…";
+        Status = expired ? "已到重置时间，正在重新读取…" : "正在读取本机 Codex 额度…";
+        Updated = PreviousUpdate();
+        Hint = $"{Status}\n{Updated}";
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
         timeout.CancelAfter(TimeSpan.FromSeconds(18));
         try
@@ -45,24 +46,23 @@ internal sealed partial class UsageViewModel(IUsageSource source, TimeProvider c
             timeout.Token.ThrowIfCancellationRequested();
             var received = clock.GetUtcNow();
             var codex = snapshot.Codex.Where(w => !(w.Reset <= received)).ToArray();
-            var dot = snapshot.Dot;
-            if (dot?.Reset <= received) dot = null;
-            if (codex.Length == 0 && dot is null)
+            var dot = snapshot.Dot is { Reset: { } end } daily && end > received ? daily : null;
+            if (codex.Length == 0 && dot is null && !snapshot.Restricted)
             {
                 Unavailable("App Server 未返回有效额度，请稍后刷新");
                 return;
             }
-            Windows = codex;
             Restricted = snapshot.Restricted;
+            Windows = Restricted ? [] : codex;
             DotValue = dot?.Value ?? "暂不可用";
             DotReset = dot?.ResetText ?? "";
-            Summary = codex.Length == 0 ? "暂不可用" : snapshot.Restricted ? "当前使用受限" :
+            Summary = Restricted ? "当前使用受限" : codex.Length == 0 ? "暂不可用" :
                 string.Join(" · ", codex.Select(w => $"{w.Label} {w.Remaining}%"));
-            Status = codex.Length == 0 ? "Codex 额度暂不可用" : snapshot.Restricted
-                ? "App Server 提示当前使用受限" : "Codex · 各周期剩余额度";
+            Status = Restricted ? "App Server 提示当前使用受限" :
+                codex.Length == 0 ? "Codex 额度暂不可用" : "Codex · 各周期剩余额度";
             lastSuccess = received;
             Updated = $"更新于 {received.ToLocalTime():MM-dd HH:mm:ss}";
-            Hint = string.Join("\n", codex.Select(w => $"{w.Label}  {w.Value}  ·  {w.ResetText}")
+            Hint = string.Join("\n", Windows.Select(w => $"{w.Label}  {w.Value}  ·  {w.ResetText}")
                 .Prepend(Status).Append($"Dot 日额度  {DotValue}").Append(Updated));
             reset = codex.Select(w => w.Reset).Append(dot?.Reset).Min();
             nextRead = received.AddMinutes(5);
@@ -89,12 +89,15 @@ internal sealed partial class UsageViewModel(IUsageSource source, TimeProvider c
         reset = null;
     }
 
+    private string PreviousUpdate() =>
+        lastSuccess is { } time ? $"上次成功 {time.ToLocalTime():MM-dd HH:mm:ss}" : "尚未更新";
+
     private void Unavailable(string message)
     {
         Clear();
         Summary = "暂不可用";
         Status = message;
-        Updated = lastSuccess is { } time ? $"上次成功 {time.ToLocalTime():MM-dd HH:mm:ss}" : "尚未更新";
+        Updated = PreviousUpdate();
         Hint = $"{Status}\nDot 日额度  {DotValue}\n{Updated}";
         nextRead = clock.GetUtcNow().AddMinutes(1);
     }

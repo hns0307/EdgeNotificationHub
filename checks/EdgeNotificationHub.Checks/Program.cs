@@ -220,6 +220,7 @@ internal static partial class Program
             CheckLoginEntry();
             CheckUpdateEntry();
             CheckSettingsFind();
+            CheckUsageEntry();
             CheckNotificationNavigation(window, board);
             CheckToastFilters();
             CheckNotificationPages();

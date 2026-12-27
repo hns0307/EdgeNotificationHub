@@ -33,6 +33,9 @@ function Test-StartMenu([string]$version, [switch]$StartupEnabled) {
     if ([Reflection.AssemblyName]::GetAssemblyName("$app/EdgeNotificationHub.dll").Version.ToString(3) -ne $version) {
         throw 'Installed application version mismatch'
     }
+    # One observation per actual shortcut launch. The installer and version
+    # check can warm the OS cache. Never treat this as a cold-start threshold.
+    $launchWatch = [Diagnostics.Stopwatch]::StartNew()
     Start-Process -FilePath $link
     for ($i = 0; $i -lt 80; $i++) {
         Start-Sleep -Milliseconds 250
@@ -41,6 +44,8 @@ function Test-StartMenu([string]$version, [switch]$StartupEnabled) {
         if ($hub -and (Test-Path $layout)) { break }
     }
     if (!$hub -or !$hub.WaitForInputIdle(15000) -or !(Test-Path $layout)) { throw "Start menu launch failed for $version" }
+    $launchWatch.Stop()
+    "MEASURE StartMenu version=$version idle_ms=$($launchWatch.ElapsedMilliseconds) poll_ms=250"
     if ($hub.Modules.FileName -notcontains (Join-Path $app 'coreclr.dll')) { throw 'The bundled runtime was not loaded' }
     if ($StartupEnabled) {
         & powershell.exe -NoProfile -NonInteractive -File "$PSScriptRoot/WindowsLoginToggle.ps1" -HubProcessId $hub.Id
@@ -115,7 +120,25 @@ with sqlite3.connect(sys.argv[1]) as db:
     assert doc["Hotkey"] == {"Modifiers": 0, "Key": 125}
 '@ | python - $layout
 if ($LASTEXITCODE) { throw 'Profile lost settings after relaunch' }
-"Installed bytes=$((Get-ChildItem $app -File -Recurse | Measure-Object Length -Sum).Sum)"
+# Measure installed file lengths, not filesystem allocation or working set.
+$installedFiles = @(Get-ChildItem -LiteralPath $app -File -Force -Recurse)
+"Installed bytes=$(($installedFiles | Measure-Object Length -Sum).Sum)"
+$extraCopies = 0
+[long]$repeatedBytes = 0
+foreach ($sizeGroup in ($installedFiles | Group-Object Length)) {
+    if ($sizeGroup.Count -lt 2) { continue }
+    $hashGroups = $sizeGroup.Group | Group-Object -Property { (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash }
+    foreach ($copies in $hashGroups) {
+        if ($copies.Count -lt 2) { continue }
+        $extraCopies += $copies.Count - 1
+        $repeatedBytes += ($copies.Count - 1) * $copies.Group[0].Length
+    }
+}
+$symbols = @($installedFiles | Where-Object Extension -eq '.pdb')
+$largest = ($installedFiles | Sort-Object Length -Descending | Select-Object -First 5 |
+    ForEach-Object { "$($_.Name)=$($_.Length)" }) -join ','
+"MEASURE Installed files=$($installedFiles.Count) duplicate_copies=$extraCopies duplicate_bytes=$repeatedBytes pdb_files=$($symbols.Count)"
+"MEASURE Largest $largest"
 $before = (Get-FileHash $layout).Hash
 Invoke-Setup (Get-Item "$app/unins*.exe").FullName
 if ((Test-Path $app) -or (Test-Path $link) -or (Test-Path $uninstall) -or $null -ne (Get-HubLoginEntry) -or

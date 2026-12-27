@@ -1061,14 +1061,14 @@
                        Visibility="{Binding Open, Converter={StaticResource VisibleIf}}">
                 <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
                     <Button DockPanel.Dock="Right" Content="返回" Click="UsageClick" Style="{StaticResource BackButton}" />
-                    <Button DockPanel.Dock="Right" Content="刷新" Click="RefreshUsageClick" Padding="8,3"
+                    <Button DockPanel.Dock="Right" x:Name="RefreshUsageButton" Content="刷新" Click="RefreshUsageClick" Padding="8,3"
                             IsEnabled="{Binding CanRefresh}" Margin="4,0,6,0" AutomationProperties.Name="刷新额度" />
                     <TextBlock Text="额度详情" Style="{StaticResource PageTitle}" />
                 </DockPanel>
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="0,0,4,0">
                         <TextBlock Text="{Binding Status}" Foreground="{DynamicResource Accent}" Margin="0,0,0,6" />
-                        <ItemsControl ItemsSource="{Binding Windows}">
+                        <ItemsControl x:Name="UsagePeriods" ItemsSource="{Binding Windows}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <Border Style="{StaticResource Pane}">
@@ -1090,7 +1090,7 @@
                             <StackPanel>
                                 <DockPanel>
                                     <TextBlock Text="Dot 日额度" FontWeight="SemiBold" />
-                                    <TextBlock Text="{Binding DotValue}" HorizontalAlignment="Right" />
+                                    <TextBlock x:Name="DotRemaining" Text="{Binding DotValue}" HorizontalAlignment="Right" />
                                 </DockPanel>
                                 <TextBlock Text="{Binding DotReset}">
                                     <TextBlock.Style>
@@ -1105,6 +1105,8 @@
                                 </TextBlock>
                             </StackPanel>
                         </Border>
+                        <TextBlock Text="缺少有效的独立日额度时，Dot 显示暂不可用。切换账号后请刷新。" TextWrapping="Wrap"
+                                   Style="{StaticResource StatusText}" Margin="0,5,0,0" />
                         <TextBlock Text="{Binding Updated}" Style="{StaticResource StatusText}" Margin="0,8,0,2" />
                         <TextBlock Text="本机 Codex App Server · 本地时间" Style="{StaticResource StatusText}" />
                     </StackPanel>
