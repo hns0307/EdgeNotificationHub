@@ -95,7 +95,9 @@ internal sealed partial class TaskbarViewModel : ObservableObject
 
     internal void SwitchTo(DeskWindow window)
     {
-        if (!Open || !(Searching ? Matches.Contains(window) : Selected?.Windows.Contains(window) == true)) return;
+        // A closed window's handle can be reused, even by the same process.
+        var current = Searching ? Matches : Selected?.Windows;
+        if (!Open || current?.Contains(window, ReferenceEqualityComparer.Instance) != true) return;
         Activate(window);
     }
 
