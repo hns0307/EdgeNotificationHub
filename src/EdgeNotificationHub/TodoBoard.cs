@@ -97,6 +97,17 @@ internal sealed class TodoCache
         throw new InvalidDataException();
     }
 
+    private static bool? ReadFlag(JsonElement item, string key)
+    {
+        if (!item.TryGetProperty(key, out var value)) return null;
+        return value.ToString() switch
+        {
+            "True" or "true" or "1" => true,
+            "False" or "false" or "0" => false,
+            _ => throw new InvalidDataException()
+        };
+    }
+
     internal TodoCache Merge(JsonElement delta, TodoTarget target, DateTimeOffset now)
     {
         string cursor = delta.GetProperty("sync_token").GetString() ?? "";
@@ -106,11 +117,21 @@ internal sealed class TodoCache
         var rows = full ? new Dictionary<string, TodoRow>() : new(Rows);
         if (delta.TryGetProperty("items", out var items))
         {
+            // A single snapshot has no ordering contract for conflicting versions.
+            // Never let a second row silently erase an Issue link before a write.
+            var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var item in items.EnumerateArray())
             {
-                bool Flag(string key) => item.TryGetProperty(key, out var value) && value.ToString() is "True" or "true" or "1";
                 string id = ReadId(item, "id");
-                bool removed = Flag("is_deleted") || Flag("checked") || Flag("is_completed");
+                if (!seen.Add(id)) throw new InvalidDataException();
+                bool removed = ReadFlag(item, "is_deleted") == true;
+                if (!removed)
+                {
+                    var done = ReadFlag(item, "checked");
+                    var completed = ReadFlag(item, "is_completed");
+                    if (done.HasValue && completed.HasValue && done != completed) throw new InvalidDataException();
+                    removed = done ?? completed ?? false;
+                }
                 // Tombstones need no project. A move needs a valid destination but no title.
                 if (removed || ReadId(item, "project_id") != target.ProjectId)
                 {

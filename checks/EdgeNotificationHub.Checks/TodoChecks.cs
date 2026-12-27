@@ -250,6 +250,11 @@ internal static partial class Program
         cached = store.Read().Todo;
         foreach (var malformed in new[]
         {
+            """{"id":"t","project_id":"p","content":"linked","checked":true,"is_completed":false}""",
+            """{"id":"t","project_id":"p","content":"linked","checked":"unknown"}""",
+            """{"id":"t","project_id":"p","content":"linked","is_deleted":{}}""",
+            """{"id":"t","project_id":"p","content":"linked","description":"https://github.com/example/hub/issues/8"},{"id":"t","is_deleted":true}""",
+            """{"id":"123","is_deleted":true},{"id":"t","checked":true}""",
             """{"id":"t","content":"incomplete"}""",
             """{"id":"t","project_id":null,"content":"incomplete"}""",
             """{"id":"t","project_id":"  ","content":"incomplete"}""",
@@ -274,6 +279,10 @@ internal static partial class Program
                 vm.Title == "skip write" && vm.Issue == "8" && vm.Status.Contains("本地缓存"),
                 $"malformed delta must not commit partial rows, advance the cursor or allow a duplicate add: {malformed}");
         }
+        handler.ReadPayload = """{"full_sync":false,"sync_token":"unsafe","items":[{"id":"t","checked":true},{"id":"t","project_id":"p","content":"linked","description":"https://github.com/example/hub/issues/8"}]}""";
+        await vm.Sync(force: true, complete: cached.Rows["t"]);
+        Require(handler.Writes == 3 && store.Read().Todo.Cursor == "fresh" && vm.Status.Contains("本地缓存"),
+            "a contradictory task cannot authorize completing the last version either");
         vm.Stop();
         vm = Start();
         handler.ReadPayload = """{"full_sync":false,"sync_token":"recovered","items":[]}""";
@@ -296,7 +305,7 @@ internal static partial class Program
         await vm.Sync(force: true);
         Require(vm.Rows.All(row => row.Id != "123") && store.Read().Todo.Cursor == "deleted",
             "a minimal tombstone still removes the numeric task");
-        Console.WriteLine("PASS #10 malformed deltas preserve linked tasks and cursor, valid moves and deletions recover");
+        Console.WriteLine("PASS #10 duplicate IDs, conflicting flags and malformed deltas preserve linked tasks and cursor, valid moves and deletions recover");
         vm.Stop();
     }
 

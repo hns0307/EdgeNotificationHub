@@ -21,6 +21,25 @@ internal static partial class Program
             FromSync(fixedDate, deleted: true) is null, "Todoist UTC occurrence, completion and deletion");
         foreach (var noInstant in new[] { "2026-12-13", "2026-12-13T18:00:00", "bad-dateZ" })
             Require(FromSync(noInstant) is { DueInstant: null }, "do not assign the worker's zone or infer a time from a deadline");
+        var conflicting = ReminderTask.FromTodoist(JsonSerializer.SerializeToElement(new
+        {
+            id = "a", project_id = "p", @checked = false, is_completed = true, is_deleted = false,
+            due = new { date = fixedDate }
+        }));
+        Require(conflicting is null, "conflicting completion flags cannot authorize delivery");
+        using var cancellation = new CancellationTokenSource();
+        int reads = 0, sends = 0;
+        var gate = new TaskCompletionSource<ReminderTask?>();
+        Task<bool> Pending() => DotReminderPolicy.TryDeliver(task, due,
+            _ => { reads++; return gate.Task; },
+            (_, _) => { sends++; return Task.FromResult(true); }, cancellation.Token);
+        var pending = Pending();
+        Require(reads == 1 && !pending.IsCompleted, "fresh read pending");
+        cancellation.Cancel();
+        gate.SetResult(task);
+        Require(!await pending && !await Pending() && reads == 1 && sends == 0,
+            "cancellation during or before recheck must never call the receiver");
+        Console.WriteLine("PASS #11 simulated cancellation before and during fresh read, conflicting completion flags");
         var seen = new HashSet<string>();
         Task<bool> Attempt(ReminderTask scheduled, ReminderTask? current, DateTimeOffset now) =>
             DotReminderPolicy.TryDeliver(scheduled, now, _ => Task.FromResult(current),
