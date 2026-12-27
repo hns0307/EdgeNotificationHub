@@ -1,0 +1,108 @@
+using System.IO;
+using EdgeNotificationHub;
+
+internal static partial class Program
+{
+    private static void CheckSimulatedDisplays()
+    {
+        CheckGeometry();
+        CheckEdgeMotion();
+        CheckResize();
+
+        var main = new DisplayArea("main", true, new(0, 0, 3840, 2160), new(0, 0, 3840, 2088), 144);
+        var portrait = new DisplayArea("portrait", false, new(-1920, -460, 0, 2612), new(-1920, -460, 0, 2516), 192);
+        CheckEdgeHover(main, portrait);
+        var folder = Directory.CreateTempSubdirectory("Hub-displays-");
+        try
+        {
+            var store = new LayoutStore(Path.Combine(folder.FullName, "layout.db"));
+            foreach (var edge in new[] { DockEdge.Left, DockEdge.Right, DockEdge.Top, DockEdge.Bottom })
+            {
+                var doc = store.Read();
+                doc.Placement = new() { Monitor = portrait.Id, Edge = edge, Pinned = true, X = .35, Y = .73 };
+                doc.Hotkey = new(HotkeySpec.Ctrl, 0x7C); // Ctrl+F13
+                doc.HotkeyTrigger = HotkeyTrigger.Release;
+                var size = DockGeometry.IsSide(edge) ? new PanelSize(360, 748) : new PanelSize(714, 286);
+                doc.Sizes.Set(edge, size);
+                var original = DockGeometry.Expanded(portrait, doc.Placement, size);
+                var fallback = DockGeometry.Expanded(main, doc.Placement, size);
+                var handle = DockGeometry.FreeEdges(edge).Width;
+                var preview = DockGeometry.Resize(portrait, edge, original, handle, new(60, 0));
+                Require(preview != original, $"{edge}: resize preview changed");
+
+                // Windows may move both the cursor and the panel before WM_DISPLAYCHANGE is handled.
+                var seam = new PixelPoint(0, 950);
+                Require(!doc.TryMovePanel(portrait, [main], fallback, seam), $"{edge}: unplug is not a drag to main");
+                Require(!doc.TryResizePanel(portrait, [main], original, preview), $"{edge}: unplug cancels resize");
+                Require(!doc.TryResizePanel(portrait, [portrait with { Dpi = 144 }], original, preview) &&
+                    !doc.TryResizePanel(portrait, [portrait with { Work = portrait.Bounds }], original, preview),
+                    $"{edge}: stale DPI and work area cannot set the saved size");
+                Require(!doc.TryMovePanel(portrait, [], fallback, seam) &&
+                    !doc.TryMovePanel(portrait, [main, portrait], fallback, new(0, -1)),
+                    $"{edge}: no guessed target during display enumeration");
+                var reconnected = portrait with { Id = "PORTRAIT" };
+                Require(!doc.TryMovePanel(main, [main, reconnected], fallback, seam),
+                    $"{edge}: reconnect cancels a drag started on fallback");
+
+                store.Save(doc);
+                var restored = store.Read();
+                var target = DockGeometry.Resolve([main, reconnected], restored.Placement.Monitor);
+                Require(target == reconnected && restored.Placement.Pinned && restored.Placement.Edge == edge &&
+                    restored.Sizes.For(edge) == size && DockGeometry.Expanded(target, restored.Placement, size) == original,
+                    $"{edge}: saved position, size and pin survive fallback and restart");
+                Require(restored.Hotkey == doc.Hotkey && restored.HotkeyTrigger == HotkeyTrigger.Release,
+                    $"{edge}: custom shortcut survives fallback");
+
+                Require(doc.TryResizePanel(portrait, [main, portrait], original, preview) &&
+                    DockGeometry.Expanded(portrait, doc.Placement, doc.Sizes.For(edge)) == preview,
+                    $"{edge}: stable resize commits");
+                Require(doc.TryMovePanel(portrait, [main, portrait], fallback, seam) &&
+                    doc.Placement is { Monitor: "main", Edge: DockEdge.Left, Pinned: true },
+                    $"{edge}: intentional cross-screen move commits");
+            }
+        }
+        finally { folder.Delete(true); }
+        Console.WriteLine("PASS #16 mixed-DPI drag, interrupted resize, unplug, reconnect and SQLite layout recovery");
+    }
+
+    private static void CheckEdgeHover(params DisplayArea[] displays)
+    {
+        var layout = LayoutDocument.CreateDefault();
+        layout.Sizes.Side = new(338, 660);
+        layout.Sizes.Bar = new(655, 253);
+        foreach (var display in displays)
+        {
+            PixelRect? Hover(bool visible, bool pressed = false) =>
+                DockGeometry.HoverBounds(display, layout, visible, pressed);
+            layout.Placement = new();
+            Require(Hover(false) is null && Hover(true) is null, "Floating panels ignore the screen edge");
+            foreach (var edge in new[] { DockEdge.Left, DockEdge.Top, DockEdge.Right, DockEdge.Bottom })
+            {
+                layout.Placement = new() { Edge = edge, Pinned = true, X = .72, Y = .24 };
+                var size = layout.Sizes.For(edge);
+                var panel = DockGeometry.Expanded(display, layout.Placement, size);
+                var line = DockGeometry.Strip(display, layout.Placement, size);
+                bool side = DockGeometry.IsSide(edge);
+                int x = edge == DockEdge.Right ? panel.Right - 1 : panel.Left;
+                int y = edge == DockEdge.Bottom ? panel.Bottom - 1 : panel.Top;
+                var first = new PixelPoint(x, y);
+                var last = side ? new PixelPoint(x, panel.Bottom - 1) : new PixelPoint(panel.Right - 1, y);
+                var before = side ? first with { Y = first.Y - 1 } : first with { X = first.X - 1 };
+                var after = side ? last with { Y = last.Y + 1 } : last with { X = last.X + 1 };
+                int depth = display.Pixels(6) * (edge is DockEdge.Right or DockEdge.Bottom ? -1 : 1);
+                var inside = side ? new PixelPoint(x + depth, y) : new PixelPoint(x, y + depth);
+                string id = $"{display.Dpi} DPI {edge}";
+                Require(!line.Contains(first) && !line.Contains(last) &&
+                    Hover(false) is { } trigger && trigger.Contains(first) && trigger.Contains(last) &&
+                    !trigger.Contains(before) && !trigger.Contains(after) && !trigger.Contains(inside),
+                    $"{id}: both invisible ends reveal the pinned startup panel, adjacent pixels do not");
+                Require(Hover(false, pressed: true) is null && Hover(true) is null,
+                    $"{id}: no reveal during a drag, no auto-collapse once pinned and visible");
+                layout.Placement.Pinned = false;
+                Require(Hover(true) == panel && Hover(false) == DockGeometry.Strip(display, layout.Placement, size, hitArea: true),
+                    $"{id}: the full panel can reverse a collapse until it hides, then only the edge is active");
+            }
+        }
+        Console.WriteLine("PASS #30 pinned login hover, resized edge endpoints, drag suppression and collapse reentry");
+    }
+}

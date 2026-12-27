@@ -22,10 +22,18 @@ jobs:
         run: dotnet restore checks/EdgeNotificationHub.Checks -r win-x64 --locked-mode
       - name: Build checks
         run: dotnet build checks/EdgeNotificationHub.Checks -c Release -r win-x64 --no-restore
+      - name: Publish the local sample and check extension visibility across refresh
+        run: |
+          $sample = Join-Path $env:RUNNER_TEMP 'HubCardSample'
+          dotnet publish examples/CardExtensionSample -c Release -r win-x64 --self-contained true -o $sample
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet run --project checks/EdgeNotificationHub.Checks -c Release -r win-x64 --no-build -- --extension-smoke (Join-Path $sample 'CardExtensionSample.exe')
       - name: Check isolated WPF update entry
         run: dotnet run --project checks/EdgeNotificationHub.Checks -c Release -r win-x64 --no-build -- --updates
       - name: Run Hub checks with synthetic notifications and integrations
         run: dotnet run --project checks/EdgeNotificationHub.Checks -c Release -r win-x64 --no-build
+      - name: Check native edge hit testing against an isolated WPF surface
+        run: dotnet run --project checks/EdgeNotificationHub.Checks -c Release -r win-x64 --no-build -- --desktop-edges-fixture
       - name: Test portable ZIP validation
         run: ./checks/PortableZipChecks.ps1
 
@@ -72,4 +80,4 @@ jobs:
             ./packaging/Publish.ps1 -OutputRoot $out -Baseline:$baseline
             ./packaging/New-SimplePortableZip.ps1 -OutputRoot $out -Baseline:$baseline
           }
-          ./packaging/Measure-Release.ps1
+          ./packaging/Measure-Release.ps1 -SummaryPath $env:GITHUB_STEP_SUMMARY

@@ -5,7 +5,10 @@ using Microsoft.Data.Sqlite;
 namespace EdgeNotificationHub;
 
 [Flags]
-internal enum PrivacyChange { None = 0, StopListener = 1, ClearTodo = 2, DisableReadRemoval = 4 }
+internal enum PrivacyChange
+{
+    None = 0, StopListener = 1, ClearTodo = 2, DisableReadRemoval = 4, HideToastPreviews = 8
+}
 
 internal sealed class LayoutStore(string path)
 {
@@ -19,6 +22,7 @@ internal sealed class LayoutStore(string path)
     private string StopMarker => path + ".edgehub-stop.pending";
     private string ClearMarker => path + ".edgehub-clear.pending";
     private string ReadRemovalMarker => path + ".edgehub-no-read-removal.pending";
+    private string HidePreviewsMarker => path + ".edgehub-hide-previews.pending";
     internal PrivacyChange Pending { get; private set; }
 
     // A locked database must not undo an opt-out on the next launch. The empty
@@ -29,6 +33,7 @@ internal sealed class LayoutStore(string path)
         if (change.HasFlag(PrivacyChange.StopListener)) Mark(StopMarker);
         if (change.HasFlag(PrivacyChange.ClearTodo)) Mark(ClearMarker);
         if (change.HasFlag(PrivacyChange.DisableReadRemoval)) Mark(ReadRemovalMarker);
+        if (change.HasFlag(PrivacyChange.HideToastPreviews)) Mark(HidePreviewsMarker);
     }
 
     private static void Mark(string file)
@@ -78,6 +83,9 @@ internal sealed class LayoutStore(string path)
             document.Todo.Rows.Values.Any(row => row is null || row.Id is null || row.Name is null ||
                 row.Due is null || row.Issue is null))
             throw new InvalidDataException("本地布局版本或内容无法读取。");
+        document.HiddenBuiltInCards ??= [];
+        document.HiddenBuiltInCards.RemoveWhere(id => !LayoutDocument.IsBuiltInCard(id));
+        document.HiddenExtensionCards ??= [];
         document.Updates ??= new();
         Pending = PrivacyChange.None;
         if (File.Exists(StopMarker))
@@ -94,6 +102,11 @@ internal sealed class LayoutStore(string path)
         {
             Pending |= PrivacyChange.DisableReadRemoval;
             document.RemoveOnRead = false;
+        }
+        if (File.Exists(HidePreviewsMarker))
+        {
+            Pending |= PrivacyChange.HideToastPreviews;
+            document.HideToastPreviews = true;
         }
         return document;
     }
@@ -118,6 +131,7 @@ internal sealed class LayoutStore(string path)
         if (Pending.HasFlag(PrivacyChange.StopListener)) Retire(StopMarker);
         if (Pending.HasFlag(PrivacyChange.ClearTodo)) Retire(ClearMarker);
         if (Pending.HasFlag(PrivacyChange.DisableReadRemoval)) Retire(ReadRemovalMarker);
+        if (Pending.HasFlag(PrivacyChange.HideToastPreviews)) Retire(HidePreviewsMarker);
         Pending = PrivacyChange.None;
     }
 

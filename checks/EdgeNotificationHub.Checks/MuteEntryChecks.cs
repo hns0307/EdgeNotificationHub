@@ -9,6 +9,8 @@ internal static partial class Program
 {
     private static void CheckMuteEntry()
     {
+        CheckQuickMute();
+        CheckSnapshotRead();
         var folder = Directory.CreateTempSubdirectory("HubMute-");
         var store = new LayoutStore(Path.Combine(folder.FullName, "layout.db"));
         var clock = new TestClock();
@@ -55,7 +57,8 @@ internal static partial class Program
                 center.Rows.Single(r => r.Visible).Messages.Single().Key == b.Key, "only A muted, Windows settings remain closed");
             var scroll = (ScrollViewer)hub.FindName("NotificationScroll");
             Require(help.ActualWidth <= scroll.ViewportWidth && scroll.ExtentWidth <= scroll.ViewportWidth + 1 &&
-                help.Text.Contains("横幅") && help.Text.Contains("提示音") && help.Text.Contains("通知中心"),
+                help.Text.Contains("横幅") && help.Text.Contains("提示音") && help.Text.Contains("通知中心") &&
+                help.Text.Contains("不会随 Hub 静音到期而恢复"),
                 "narrow inline help covers the three separate Windows settings");
             var link = (Hyperlink)hub.FindName("MuteSettingsLink");
             link.RaiseEvent(new RoutedEventArgs(Hyperlink.ClickEvent));
@@ -91,6 +94,23 @@ internal static partial class Program
             Click("read");
             Require(reader.Removes == 0 && center.UnreadCount == 1 && center.Rows.Single(row => row.Key != key).HasUnread,
                 "bulk read remains local to A even when single-read removal is on");
+            Click("mute");
+            var other = center.Rows.Single(row => row.Visible);
+            center.SetRule(other, null);
+            var deadline = store.Read().NotificationRules[key].Until!.Value;
+            // No ticks during downtime. Only the current system snapshot can become visible again.
+            clock.Now = deadline.AddSeconds(1);
+            var replacement = later with { Id = 4, Created = clock.Now, Preview = "after restart" };
+            reader.Items = [replacement];
+            var reopened = new BoardViewModel(store.Read(), store, DemoCards.All, reader, clock).Notifications;
+            reopened.ResumeAsync().GetAwaiter().GetResult();
+            Require(reopened.UnreadCount == 1 && reopened.Rows.Single(r => r.Visible).Messages.Single().Key == replacement.Key &&
+                store.Read().NotificationRules.Keys.SequenceEqual([other.Key]), "expire only the elapsed mute after restart");
+            reopened.Restore(reopened.Rows.Single(r => !r.Visible));
+            Require(reopened.Rows.Count == 1 && store.Read().NotificationRules.Count == 0 &&
+                reader.Requests == 0 && reader.RemovalAttempts == 0 && launches.Count == 2,
+                "restoring a hidden source cannot resurrect a missing message or change Windows settings");
+            Console.WriteLine("PASS #42 expiry while stopped, independent persistent mute and latest snapshot on restart");
             var demo = new BoardViewModel(store.Read(), store, DemoCards.All).Notifications;
             demo.SetRule(demo.Rows.First(), null);
             Require(!demo.ShowMuteHelp, "demo sources cannot prompt a real settings change from the list");

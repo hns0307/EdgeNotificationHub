@@ -13,7 +13,7 @@ internal sealed class ThemeDialog : Window
     private readonly RadioButton light = new() { Content = "浅色", GroupName = "HubThemeMode" };
     private readonly RadioButton dark = new() { Content = "深色", GroupName = "HubThemeMode" };
     private readonly TextBox accent = new() { MaxLength = 7, Width = 112, ToolTip = "输入 #RRGGBB；留空使用默认色" };
-    private readonly TextBlock feedback = new() { FontSize = 12, MinHeight = 20, Margin = new(0, 7, 0, 0) };
+    private readonly TextBlock feedback = new() { Name = "AccentFeedback", TextWrapping = TextWrapping.Wrap, FontSize = 12, MinHeight = 20, Margin = new(0, 7, 0, 0) };
     private readonly Button save = new() { Content = "保存", IsDefault = true, MinWidth = 72 };
     internal ThemePreferences Selection { get; private set; }
 
@@ -67,6 +67,12 @@ internal sealed class ThemeDialog : Window
             button.Click += (_, _) => accent.Text = color;
             presets.Children.Add(button);
         }
+        var preview = new Border { Padding = new(10, 6, 10, 6), Margin = new(0, 12, 0, 0), CornerRadius = new(6) };
+        preview.SetResourceReference(Border.BackgroundProperty, "AccentTint");
+        var sample = new TextBlock { Text = "强调色预览", FontWeight = FontWeights.SemiBold };
+        sample.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
+        preview.Child = sample;
+        stack.Children.Add(preview);
         stack.Children.Add(feedback);
         var footer = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new(0, 14, 0, 0) };
         stack.Children.Add(footer);
@@ -95,10 +101,27 @@ internal sealed class ThemeDialog : Window
         }
         save.IsEnabled = true;
         feedback.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
-        feedback.Text = "强调色会按背景微调亮度，确保文字清晰。";
         Selection = new(light.IsChecked == true ? HubThemeMode.Light : dark.IsChecked == true ? HubThemeMode.Dark : HubThemeMode.System,
             text.Length == 0 ? null : text.ToUpperInvariant());
-        HubTheme.Apply(Application.Current.Resources, Selection);
+        RefreshPreview(HubTheme.ReadSystemLight(), SystemParameters.HighContrast);
         return true;
+    }
+
+    internal void RefreshPreview(bool systemLight, bool highContrast)
+    {
+        // Invalid input leaves the last valid selection in effect. A system change
+        // must still update the palette without replacing the validation message.
+        var resources = Application.Current.Resources;
+        HubTheme.Apply(resources, Selection, systemLight, highContrast);
+        if (!save.IsEnabled) return;
+        var color = ((SolidColorBrush)resources["Accent"]).Color;
+        string hex = $"#{color.R:X2}{color.G:X2}{color.B:X2}";
+        bool lightMode = Selection.Mode == HubThemeMode.Light ||
+            (Selection.Mode == HubThemeMode.System && systemLight);
+        string mode = lightMode ? "浅色" : "深色";
+        string adjustment = Selection.Accent is not null && Selection.Accent != hex
+            ? " · 已为对比度调整，保存时保留原色" : "";
+        feedback.Text = highContrast ? $"Windows 高对比度 · 系统强调色 {hex}" :
+            $"{mode} · 实际强调色 {hex}{adjustment}";
     }
 }

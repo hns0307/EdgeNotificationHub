@@ -101,6 +101,19 @@ internal static partial class Program
             BrowserKey("https://github.com/team/main/issues/8?view=full") == "team/main#8" &&
             BrowserKey(link + "?next=https://github.com/team/other/issues/8") is null,
             "keep direct issue and pull links while rejecting ambiguous destinations");
+        foreach (string wrong in new[] { "https://github.com/search?q=" + link, link + "-notes",
+            link + "/../9", link + "/%2e%2e/89", "https://example.org/?next=" + link })
+        {
+            Require(BrowserKey(wrong) is null && BrowserKey("github.com · " + wrong) is null &&
+                BrowserKey(wrong + " · github.com") is null,
+                "site labels cannot turn a nested, partial or redirected path into a thread");
+        }
+        Require(BrowserKey("github.com · " + link + "/files") == "team/main#8" &&
+            BrowserKey(link + "#discussion_r1 · github.com") == "team/main#8" &&
+            BrowserKey("Review · " + link + " · github.com") == "team/main#8" &&
+            BrowserKey("team/main#8 · github.com") == "team/main#8",
+            "labeled direct URLs and unambiguous repository references remain eligible");
+        Console.WriteLine("PASS #13 labeled browser notifications and normalized thread paths");
         Console.WriteLine("PASS #13 browser thread paths versus nested references");
 
         Require(GitHubMatch.ForToast("MSEdge", "Browser", link) == "team/main#8" &&

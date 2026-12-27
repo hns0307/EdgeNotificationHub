@@ -54,6 +54,9 @@ internal sealed class LayoutDocument
     public int Version { get; set; } = 1;
     public LayoutMode Mode { get; set; }
     public bool CompactCards { get; set; }
+    internal static bool IsBuiltInCard(string id) => id is "tasks" or "github" or "quota" or "system";
+    public HashSet<string> HiddenBuiltInCards { get; set; } = [];
+    public HashSet<string> HiddenExtensionCards { get; set; } = [];
     public bool CardsLocked { get; set; }
     public List<SectionLayout> Sections { get; set; } = [];
     public PanelPlacement Placement { get; set; } = new();
@@ -65,6 +68,8 @@ internal sealed class LayoutDocument
     public WindowLook WindowLook { get; set; } = new();
     public UpdatePreferences Updates { get; set; } = new();
     public TodoCache Todo { get; set; } = new();
+    public int QuickMuteMinutes { get; set; } = 60;
+    public bool HideToastPreviews { get; set; }
     public bool NotificationGuideDismissed { get; set; }
     public bool? ResumeNotifications { get; set; }
     // Null is off until the user has confirmed the consequences at least once.
@@ -81,6 +86,26 @@ internal sealed class LayoutDocument
             new() { Name = "资源与状态", Horizontal = ["quota", "system"], Vertical = ["quota", "system"] }
         ]
     };
+
+    // The display backing the saved layout can change before Windows delivers the queued display update.
+    private bool GestureStillValid(DisplayArea origin, IReadOnlyList<DisplayArea> displays) =>
+        displays.Count > 0 && DockGeometry.Resolve(displays, Placement.Monitor) == origin;
+
+    internal bool TryMovePanel(DisplayArea origin, IReadOnlyList<DisplayArea> displays, PixelRect panel, PixelPoint cursor)
+    {
+        if (!GestureStillValid(origin, displays)) return false;
+        var target = displays.FirstOrDefault(candidate => candidate.Bounds.Contains(cursor));
+        if (target is null) return false;
+        Placement = DockGeometry.FromDrag(target, panel, cursor, Placement.Pinned, Sizes);
+        return true;
+    }
+
+    internal bool TryResizePanel(DisplayArea origin, IReadOnlyList<DisplayArea> displays, PixelRect before, PixelRect after)
+    {
+        if (before == after || !GestureStillValid(origin, displays)) return false;
+        DockGeometry.SaveResize(origin, Placement, Sizes, before, after);
+        return true;
+    }
 
     internal void MoveCard(SectionLayout source, SectionLayout target, string card,
         int insertIndex, bool horizontal)

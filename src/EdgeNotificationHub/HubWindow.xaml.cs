@@ -15,7 +15,8 @@ public partial class HubWindow : Window
     private readonly Func<bool?, Task<LoginState>> updateLogin;
     private readonly DispatcherTimer pointerTimer;
     private readonly DispatcherTimer themeTimer = new() { Interval = TimeSpan.FromSeconds(2) };
-    private bool themeDialogOpen;
+    private ThemeDialog? activeThemeDialog;
+    private bool themeDialogOpen => activeThemeDialog is not null;
     private bool extensionPromptOpen;
     private bool displayDialogOpen;
     private int? opacityPreview;
@@ -40,7 +41,6 @@ public partial class HubWindow : Window
     private int hotkeyGeneration;
     private readonly Action onHotkey;
     private EdgeStrip? strip;
-    private IReadOnlyList<DisplayArea> displays = [];
     private DisplayArea? display;
     private ResizeDrag? resize;
     private readonly Dictionary<ResizeEdge, Thumb> resizeGrips = [];
@@ -109,7 +109,8 @@ public partial class HubWindow : Window
         pointerTimer.Tick += PointerTick;
         themeTimer.Tick += (_, _) =>
         {
-            if (!themeDialogOpen) HubTheme.Apply(Application.Current.Resources, board.Document.Theme ?? new());
+            if (activeThemeDialog is { } preview) preview.RefreshPreview(HubTheme.ReadSystemLight(), SystemParameters.HighContrast);
+            else HubTheme.Apply(Application.Current.Resources, board.Document.Theme ?? new());
         };
         notificationTimer.Tick += async (_, _) =>
         {
@@ -270,9 +271,10 @@ public partial class HubWindow : Window
         return true;
     }
 
-    private void RefreshDisplays()
+    private void RefreshDisplays() => RefreshDisplays(NativeWindow.Displays());
+
+    private void RefreshDisplays(IReadOnlyList<DisplayArea> displays)
     {
-        displays = NativeWindow.Displays();
         if (displays.Count > 0)
         {
             display = DockGeometry.Resolve(displays, board.Document.Placement.Monitor);
@@ -288,10 +290,10 @@ public partial class HubWindow : Window
         return DockGeometry.Expanded(target, placement, board.Document.Sizes.For(placement.Edge));
     }
 
-    private PixelRect StripBounds(DisplayArea target, bool hitArea = false)
+    private PixelRect StripBounds(DisplayArea target)
     {
         var placement = board.Document.Placement;
-        return DockGeometry.Strip(target, placement, board.Document.Sizes.For(placement.Edge), hitArea);
+        return DockGeometry.Strip(target, placement, board.Document.Sizes.For(placement.Edge));
     }
 
     private void UpdateGeometry()
@@ -401,27 +403,22 @@ public partial class HubWindow : Window
 
     private void PointerTick(object? sender, EventArgs e)
     {
-        // Login startup also collapses pinned panels. Keep the whole edge active until revealed.
         if (closing || moving || resize is not null || cardDrag is not null || board.SettingsOpen ||
             themeDialogOpen || extensionPromptOpen || displayDialogOpen || actionMenu?.IsOpen == true ||
-            !board.IsDocked || (IsVisible && board.Document.Placement.Pinned) ||
-            display is null || !NativeWindow.TryCursor(out var cursor))
+            !board.IsDocked || display is null)
             return;
-        if (!IsVisible)
-        {
-            if (!NativeWindow.LeftButtonDown && StripBounds(display, hitArea: true).Contains(cursor))
-                Reveal(activate: false, graceMilliseconds: 0);
+        bool visible = IsVisible;
+        var target = DockGeometry.HoverBounds(display, board.Document, visible, !visible && NativeWindow.LeftButtonDown);
+        if (target is not { } hover || !NativeWindow.TryCursor(out var cursor))
             return;
-        }
-
-        if (collapsing)
+        if (!visible || collapsing)
         {
-            if (ExpandedBounds(display).Contains(cursor))
+            if (hover.Contains(cursor))
                 Reveal(activate: false, graceMilliseconds: 0);
             return;
         }
         long now = Environment.TickCount64;
-        if (now < keepOpenUntil || board.Notifications.Busy || ExpandedBounds(display).Contains(cursor) ||
+        if (now < keepOpenUntil || board.Notifications.Busy || hover.Contains(cursor) ||
             IsMouseCaptureWithin || NativeWindow.LeftButtonDown)
         {
             pointerLeftAt = null;
@@ -434,7 +431,7 @@ public partial class HubWindow : Window
 
     private void GripPressed(object sender, MouseButtonEventArgs e)
     {
-        if (source is null || resize is not null || e.LeftButton != MouseButtonState.Pressed ||
+        if (source is null || display is not { } origin || resize is not null || e.LeftButton != MouseButtonState.Pressed ||
             !NativeWindow.TryBounds(source.Handle, out var before))
             return;
 
@@ -449,20 +446,16 @@ public partial class HubWindow : Window
         {
             moving = false;
         }
-        if (closing || !NativeWindow.TryBounds(source.Handle, out var panel) || panel == before ||
-            !NativeWindow.TryCursor(out var cursor))
-            return;
+        if (closing) return;
 
-        displays = NativeWindow.Displays();
-        var target = displays.FirstOrDefault(candidate => candidate.Bounds.Contains(cursor))
-                     ?? displays.FirstOrDefault(candidate => candidate.Primary);
-        if (target is null)
-            return;
-        board.Document.Placement = DockGeometry.FromDrag(target, panel, cursor, board.Document.Placement.Pinned, board.Document.Sizes);
-        RefreshDisplays();
+        // DragMove can dispatch a display change while geometry updates are suspended.
+        var displays = NativeWindow.Displays();
+        if (NativeWindow.TryBounds(source.Handle, out var panel) && panel != before &&
+            NativeWindow.TryCursor(out var cursor) && board.Document.TryMovePanel(origin, displays, panel, cursor))
+            board.Save();
+        RefreshDisplays(displays);
         UpdateGeometry();
         pointerLeftAt = null;
-        board.Save();
     }
 
     private void CreateResizeGrips()
@@ -544,21 +537,19 @@ public partial class HubWindow : Window
         if (resize is not { } drag)
             return;
         resize = null;
-        if (!e.Canceled && drag.Display == display)
+        var displays = NativeWindow.Displays();
+        if (!e.Canceled)
         {
             // Use the same screen coordinates as the live preview on mixed-DPI displays.
             var final = NativeWindow.TryCursor(out var cursor)
                 ? DockGeometry.Resize(drag.Display, drag.Edge, drag.Start, drag.Handle,
                     new PixelPoint(cursor.X - drag.Origin.X, cursor.Y - drag.Origin.Y))
                 : drag.Preview;
-            if (final != drag.Start)
-            {
-                DockGeometry.SaveResize(drag.Display, board.Document.Placement, board.Document.Sizes, drag.Start, final);
+            if (board.Document.TryResizePanel(drag.Display, displays, drag.Start, final))
                 board.Save();
-            }
         }
         pointerLeftAt = null;
-        RefreshDisplays();
+        RefreshDisplays(displays);
         UpdateGeometry();
     }
 
@@ -580,12 +571,36 @@ public partial class HubWindow : Window
 
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
+        if (board.Taskbar.Open && !recordingHotkey && e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            WindowSearch.Focus();
+            WindowSearch.SelectAll();
+            e.Handled = true;
+            return;
+        }
         if (recordingHotkey && HotkeyInput.IsKeyboardFocused)
         {
             RecordHotkeyKey(e);
             return;
         }
         if (board.SettingsOpen && HandleSettingsFindKey(e)) return;
+        if (board.Notifications.Open && board.Notifications.InList && !ToastScope.IsDropDownOpen)
+        {
+            if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
+            {
+                ToastQuery.Focus();
+                ToastQuery.SelectAll();
+                e.Handled = true;
+                return;
+            }
+            if (e.Key == Key.Escape && (board.Notifications.Filtering || ToastQuery.Text.Length != 0))
+            {
+                ResetToastFilter();
+                e.Handled = true;
+                return;
+            }
+        }
+        if (e.Key == Key.Escape && ToastScope.IsDropDownOpen) { base.OnPreviewKeyDown(e); return; }
         if (e.Key == Key.Escape && CancelCardResize())
         {
             e.Handled = true;
@@ -644,10 +659,9 @@ public partial class HubWindow : Window
     {
         FinishSlideForInteraction();
         var original = board.Document.Theme ?? new();
-        themeDialogOpen = true;
         try
         {
-            var dialog = new ThemeDialog(original) { Owner = this };
+            var dialog = activeThemeDialog = new ThemeDialog(original) { Owner = this };
             if (dialog.ShowDialog() == true)
             {
                 board.Document.Theme = dialog.Selection;
@@ -656,7 +670,7 @@ public partial class HubWindow : Window
         }
         finally
         {
-            themeDialogOpen = false;
+            activeThemeDialog = null;
             pointerLeftAt = null;
             HubTheme.Apply(Application.Current.Resources, board.Document.Theme ?? new());
         }
@@ -711,8 +725,7 @@ public partial class HubWindow : Window
 
     private void SettingsTodoClick(object sender, RoutedEventArgs e)
     {
-        var task = board.Sections.SelectMany(section => section.Cards).FirstOrDefault(card => card.Id == "tasks");
-        if (task is not null) OpenCard(task, (FrameworkElement)sender);
+        if (board.FindCard("tasks") is { } task) OpenCard(task, (FrameworkElement)sender);
     }
 
     private async void ChooseExtensionClick(object sender, RoutedEventArgs e)
@@ -735,7 +748,16 @@ public partial class HubWindow : Window
         finally { extensionPromptOpen = false; pointerLeftAt = null; }
     }
 
-    private async void RefreshExtensionClick(object sender, RoutedEventArgs e) => await board.Extensions.Refresh();
+    private async void RefreshExtensionClick(object sender, RoutedEventArgs e)
+    {
+        await board.Extensions.Refresh();
+        // The user can leave Settings and open a card from the previous snapshot
+        // while the extension is running. Keep details tied to the same card ID.
+        if (closing || DetailCard is not { Kind: CardKind.Extension } previous) return;
+        DetailCard = board.Sections.SelectMany(s => s.Cards).FirstOrDefault(c => c.Id == previous.Id);
+        if (DetailCard is null) GoBack();
+    }
+
     private void StopExtensionClick(object sender, RoutedEventArgs e) => board.Extensions.Stop();
 
     private void SaveHotkeyClick(object sender, RoutedEventArgs e) => SaveHotkey();
@@ -781,9 +803,13 @@ public partial class HubWindow : Window
         board.HotkeyStatus = "已填入默认组合，触发方式不变。请保存后生效。";
     }
 
-    private static uint RecordingModifiers()
+    private static uint RecordingModifiers() =>
+        RecordingModifiers(Keyboard.Modifiers, Keyboard.IsKeyDown(Key.LWin), Keyboard.IsKeyDown(Key.RWin));
+
+    internal static uint RecordingModifiers(ModifierKeys mods, bool leftWin, bool rightWin)
     {
-        var mods = Keyboard.Modifiers;
+        // WPF's Keyboard.Modifiers reports Ctrl, Alt and Shift, but omits the Windows keys.
+        if (leftWin || rightWin) mods |= ModifierKeys.Windows;
         return (mods.HasFlag(ModifierKeys.Alt) ? HotkeySpec.Alt : 0) | (mods.HasFlag(ModifierKeys.Control) ? HotkeySpec.Ctrl : 0) |
             (mods.HasFlag(ModifierKeys.Shift) ? HotkeySpec.Shift : 0) | (mods.HasFlag(ModifierKeys.Windows) ? HotkeySpec.Win : 0);
     }
@@ -862,8 +888,38 @@ public partial class HubWindow : Window
         binding?.UpdateTarget();
     }
 
+    private void MoveSectionClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: SectionViewModel section } button)
+            MoveSectionRow(section, button.Name == "MoveSectionUp" ? -1 : 1, button.Name);
+    }
+
+    private void MoveSectionRow(SectionViewModel section, int delta, string focusName)
+    {
+        if (!board.MoveSection(section, delta)) return;
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (!board.SettingsOpen || closing || !SettingsScroll.IsVisible) return;
+            var control = FindInVisualTree<Control>(SettingsScroll, c => c.DataContext == section &&
+                c.Name == focusName && c.IsEnabled) ??
+                FindInVisualTree<TextBox>(SettingsScroll, t => t.DataContext == section && t.Name == "SectionNameEditor");
+            control?.Focus();
+            control?.BringIntoView();
+        }, DispatcherPriority.Loaded);
+    }
+
     private void SectionNameKeyDown(object sender, KeyEventArgs e)
     {
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (Keyboard.Modifiers == ModifierKeys.Alt && key is Key.Up or Key.Down &&
+            sender is TextBox { DataContext: SectionViewModel section } editor)
+        {
+            e.Handled = true;
+            if (board.CardsLocked) return;
+            CommitSectionName(editor);
+            MoveSectionRow(section, key == Key.Up ? -1 : 1, editor.Name);
+            return;
+        }
         if (e.Key != Key.Enter)
             return;
         CommitSectionName((TextBox)sender);
@@ -926,13 +982,62 @@ public partial class HubWindow : Window
         }
     }
 
+    private void SectionContext(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not Button { DataContext: SectionViewModel section } button) return;
+        e.Handled = true;
+        ShowSectionMenu(button, section);
+    }
+
+    // F10 normally arrives as WM_SYSKEYDOWN, so WPF puts it in SystemKey.
+    internal static bool IsMenuShortcut(Key key, Key systemKey, ModifierKeys modifiers)
+    {
+        var actual = key == Key.System ? systemKey : key;
+        return actual == Key.Apps || (actual == Key.F10 && modifiers == ModifierKeys.Shift);
+    }
+
+    private void SectionKeyboard(object sender, KeyEventArgs e)
+    {
+        if (!IsMenuShortcut(e.Key, e.SystemKey, e.KeyboardDevice.Modifiers)) return;
+        if (sender is not Button { DataContext: SectionViewModel section } button) return;
+        e.Handled = true;
+        if (!e.IsRepeat) ShowSectionMenu(button, section);
+    }
+
+    private void ShowSectionMenu(Button button, SectionViewModel section)
+    {
+        var actions = new List<(string Label, Action Run)>
+        {
+            ("只展开此分区", () =>
+            {
+                if (board.Sections.Contains(section)) board.SetSectionsExpanded(s => s == section);
+            }),
+            ("全部折叠", () => board.SetSectionsExpanded(_ => false)),
+            ("全部展开", () => board.SetSectionsExpanded(_ => true))
+        };
+        if (board.CanUndoExpansion) actions.Add(("撤销上次批量调整", board.UndoExpansion));
+        // Expanding earlier sections can push the invoking heading off screen.
+        Action KeepInView(Action change) => () =>
+        {
+            change();
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (button.IsVisible && button.DataContext == section) button.BringIntoView();
+            }, DispatcherPriority.Loaded);
+        };
+        ShowActionMenu(button, actions.Select(action => (action.Label, KeepInView(action.Run))));
+    }
+
     private void CardKeyboard(object sender, KeyEventArgs e)
     {
         if (sender is not ListBoxItem { Content: HubCard card } item ||
             Ancestor<ButtonBase>(e.OriginalSource as DependencyObject) is not null) return;
         if (e.Key == Key.Enter) { OpenCard(card, item); e.Handled = true; }
-        else if (e.Key == Key.Apps || (e.Key == Key.F10 && Keyboard.Modifiers == ModifierKeys.Shift))
-        { ShowCardMenu(card, item); e.Handled = true; }
+        else if (IsMenuShortcut(e.Key, e.SystemKey, e.KeyboardDevice.Modifiers))
+        {
+            e.Handled = true;
+            if (!e.IsRepeat) ShowCardMenu(card, item);
+        }
     }
 
     private void CardContext(object sender, MouseButtonEventArgs e)
@@ -951,11 +1056,78 @@ public partial class HubWindow : Window
         if (card.Kind == CardKind.Notifications && board.Notifications.Rows.FirstOrDefault(row => row.Key == card.Id) is { } sourceRow)
         {
             if (sourceRow.HasUnread) actions.Add((NotificationCenter.ReadAllLabel, () => board.Notifications.MarkRead(sourceRow)));
-            actions.Add((NotificationCenter.MuteLabel, () => board.Notifications.SetRule(sourceRow, TimeSpan.FromHours(1))));
+            var mute = board.Notifications.QuickMute;
+            actions.Add((mute.ActionLabel, () => board.Notifications.SetRule(sourceRow, mute.Duration)));
             actions.Add((NotificationCenter.DisableLabel, () => board.Notifications.SetRule(sourceRow, null)));
         }
         if (!board.CardsLocked) actions.Add(("恢复卡片默认尺寸", () => ResetCard(item, card)));
-        ShowActionMenu(item, actions);
+        ShowActionMenu(item, actions, OrderMenu(card), MoveMenu(card));
+    }
+
+    private MenuItem? OrderMenu(HubCard card)
+    {
+        if (board.CardsLocked || board.SourceOf(card) is not { IsExpanded: true } source ||
+            source.Cards.Count < 2) return null;
+        bool horizontal = board.Horizontal;
+        var snapshot = source.Cards.ToArray();
+        int from = Array.FindIndex(snapshot, c => ReferenceEquals(c, card));
+        if (from < 0) return null;
+        var menu = new MenuItem { Header = "区内排序" };
+        menu.SetResourceReference(ForegroundProperty, "Ink");
+        void Add(string label, int to)
+        {
+            var option = new MenuItem { Header = label };
+            option.SetResourceReference(ForegroundProperty, "Ink");
+            option.Click += (_, _) =>
+            {
+                if (!board.ReorderVisible(source, horizontal, snapshot, from, to)) return;
+                Dispatcher.BeginInvoke(() =>
+                {
+                    if (closing || CurrentPage != PanelPage.Board || !source.IsExpanded) return;
+                    var item = FindInVisualTree<ListBoxItem>(BoardScroll, i => ReferenceEquals(i.Content, card));
+                    if (item is null) return;
+                    item.IsSelected = true;
+                    item.BringIntoView();
+                    item.Focus();
+                }, DispatcherPriority.Loaded);
+            };
+            menu.Items.Add(option);
+        }
+        if (from > 1) Add("移到首位", 0);
+        if (from > 0) Add("前移一位", from - 1);
+        if (from < snapshot.Length - 1) Add("后移一位", from + 1);
+        if (from < snapshot.Length - 2) Add("移到末位", snapshot.Length - 1);
+        return menu;
+    }
+
+    private MenuItem? MoveMenu(HubCard card)
+    {
+        if (board.CardsLocked || board.Sections.Count < 2 || board.SourceOf(card) is not { } source)
+            return null;
+
+        var move = new MenuItem { Header = "移到分区" };
+        move.SetResourceReference(ForegroundProperty, "Ink");
+        for (int i = 0; i < board.Sections.Count; i++)
+        {
+            var target = board.Sections[i];
+            if (target == source) continue;
+            string label = $"{i + 1} · {(target.IsExpanded ? "" : "已折叠 · ")}{target.Name}";
+            var option = new MenuItem
+            {
+                Header = new TextBlock { Text = label, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 184 },
+                ToolTip = label
+            };
+            System.Windows.Automation.AutomationProperties.SetName(option, label);
+            option.SetResourceReference(ForegroundProperty, "Ink");
+            option.Click += (_, _) =>
+            {
+                // Either the notification snapshot or the target may have changed while the popup was open.
+                if (board.CardsLocked || !board.Sections.Contains(target) || board.SourceOf(card) != source) return;
+                board.MoveCard(source, target, card, target.Cards.Count);
+            };
+            move.Items.Add(option);
+        }
+        return move;
     }
 
     private void ActionRowContext(object sender, MouseButtonEventArgs e)
@@ -973,7 +1145,7 @@ public partial class HubWindow : Window
         e.Handled = true;
     }
 
-    private void ShowActionMenu(FrameworkElement target, IEnumerable<(string Label, Action Run)> actions)
+    private void ShowActionMenu(FrameworkElement target, IEnumerable<(string Label, Action Run)> actions, params MenuItem?[] extras)
     {
         if (actionMenu is not null) actionMenu.IsOpen = false;
         var menu = new ContextMenu { PlacementTarget = target, Placement = PlacementMode.Bottom };
@@ -987,6 +1159,8 @@ public partial class HubWindow : Window
             item.Click += (_, _) => run();
             menu.Items.Add(item);
         }
+        foreach (var extra in extras)
+            if (extra is not null) menu.Items.Add(extra);
         restoringCardFocus = true;
         try { target.Focus(); }
         finally { restoringCardFocus = false; }
@@ -997,6 +1171,8 @@ public partial class HubWindow : Window
 
     internal void OpenCard(HubCard card, FrameworkElement item)
     {
+        // An open context menu can outlive the extension snapshot it captured.
+        if (card.Kind == CardKind.Extension && board.SourceOf(card) is null) return;
         if (card.OpenUri is { IsAbsoluteUri: true } uri && uri.Scheme == Uri.UriSchemeHttps)
         {
             try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true }); }
@@ -1061,8 +1237,7 @@ public partial class HubWindow : Window
     {
         if (sender is not Button { DataContext: ToastRow row }) return;
         var center = board.Notifications;
-        if (!center.Open || center.InMessage) return;
-        if (!center.Rows.SelectMany(r => r.Messages).Contains(row)) return;
+        if (!center.IsListed(row)) return;
         var offset = NotificationScroll.VerticalOffset;
         center.Selected = row.Key;
         messageOffset = offset;
@@ -1082,6 +1257,7 @@ public partial class HubWindow : Window
     private void GoBack()
     {
         if (SettingsFinder.IsVisible) { EndSettingsFind(); return; }
+        if (board.Taskbar.Open && board.Taskbar.Query.Length > 0) { ResetWindowSearch(); return; }
         if (board.Taskbar.Open && board.Taskbar.Selected is not null) { board.Taskbar.Selected = null; return; }
         if (board.Notifications.Open && board.Notifications.Selected is { } key)
         {
@@ -1100,7 +1276,7 @@ public partial class HubWindow : Window
         visits.RemoveAt(visits.Count - 1);
         if (last.Page == PanelPage.Card)
         {
-            DetailCard = board.Sections.SelectMany(s => s.Cards).FirstOrDefault(c => c.Id == last.CardId);
+            DetailCard = board.FindCard(last.CardId);
             if (DetailCard is null) { GoBack(); return; }
         }
         ShowPage(last.Page, null, last);
@@ -1277,6 +1453,26 @@ public partial class HubWindow : Window
     private void SystemSizeChanged(object sender, SizeChangedEventArgs e) =>
         SystemDetails.Visibility = e.NewSize.Height >= 166 ? Visibility.Visible : Visibility.Collapsed;
 
+    private void ClearWindowSearch(object sender, RoutedEventArgs e) => ResetWindowSearch();
+
+    private void ResetWindowSearch()
+    {
+        board.Taskbar.Query = "";
+        WindowSearch.Focus();
+    }
+
+    private void WindowSearchChanged(object sender, TextChangedEventArgs e) => WindowScroll?.ScrollToTop();
+
+    private void WindowSearchKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key is not (Key.Enter or Key.Down) || !board.Taskbar.Searching) return;
+        e.Handled = true;
+        var rows = board.Taskbar.Matches;
+        if (rows.Length == 0) return;
+        if (e.Key == Key.Enter && rows.Length == 1) board.Taskbar.SwitchTo(rows[0]);
+        else FindInVisualTree<Button>(WindowMatches, b => ReferenceEquals(b.DataContext, rows[0]))?.Focus();
+    }
+
     private void TaskbarClick(object sender, RoutedEventArgs e) => TogglePage(PanelPage.Taskbar, sender);
 
     private void TaskbarAppsClick(object sender, RoutedEventArgs e) => board.Taskbar.Selected = null;
@@ -1331,14 +1527,26 @@ public partial class HubWindow : Window
             "同时移除系统通知", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes);
     }
 
+    private void ToastQueryChanged(object sender, TextChangedEventArgs e) => NotificationScroll?.ScrollToTop();
+
+    private void ClearToastFilterClick(object sender, RoutedEventArgs e) => ResetToastFilter();
+
+    private void ResetToastFilter()
+    {
+        board.Notifications.ClearFilter();
+        NotificationScroll.ScrollToTop();
+        ToastQuery.Focus();
+    }
+
     private async void ReadToast(object sender, RoutedEventArgs e)
     {
-        if (sender is FrameworkElement { DataContext: ToastRow row }) await board.Notifications.ReadOneAsync(row.Item);
+        if (sender is FrameworkElement { DataContext: ToastRow row } && board.Notifications.IsListed(row))
+            await board.Notifications.ReadOneAsync(row.Item);
     }
 
     private async void RemoveToast(object sender, RoutedEventArgs e)
     {
-        if (sender is not FrameworkElement { DataContext: ToastRow row }) return;
+        if (sender is not FrameworkElement { DataContext: ToastRow row } || !board.Notifications.IsListed(row)) return;
         if (MessageBox.Show(this, $"从 Windows 通知中心移除 {row.Item.Name} 的这条通知？此操作无法撤销。",
             "移除单条通知", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes)
             await board.Notifications.RemoveOneAsync(row.Item);
@@ -1361,10 +1569,11 @@ public partial class HubWindow : Window
     {
         if (sender is not Button { DataContext: AppRow row } button)
             return;
+        if (!board.Notifications.ListedRows.Contains(row) || (!row.ShowSourceActions && button.Tag is not "restore")) return;
         switch (button.Tag)
         {
             case "read": board.Notifications.MarkRead(row); break;
-            case "mute": board.Notifications.SetRule(row, TimeSpan.FromHours(1)); break;
+            case "mute": board.Notifications.SetRule(row, board.Notifications.QuickMute.Duration); break;
             case "disable": board.Notifications.SetRule(row, null); break;
             case "restore": board.Notifications.Restore(row); break;
         }

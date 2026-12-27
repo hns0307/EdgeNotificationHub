@@ -23,4 +23,8 @@
 
 ## Dot 提醒的时间边界
 
-[`DotReminderPolicy`](../examples/DotReminderPolicy.cs) 按 Sync API 的 `due.date` 解析带 `Z` 的 UTC 时刻。纯日期、无时区的浮动时间和仅有 `deadline` 的任务都不安排投递。示例只在检查项目运行，尚未接入独立的 Dot 投递服务。
+[`DotReminderPolicy`](../examples/DotReminderPolicy.cs) 按 [Todoist Sync API](https://developer.todoist.com/api/v1/) 的 `due.date` 解析带 `Z` 的 UTC 时刻。纯日期、无时区的浮动时间和仅有 `deadline` 的任务都不安排投递。示例只在检查项目运行，尚未接入独立的 Dot 投递服务。
+
+发送前必须成功重读任务，项目、任务 ID、未完成状态和到期时刻均须匹配。无法重读时不发送。若服务已接收但响应丢失，重试仍要先重读，并使用同一任务 ID 和 UTC 时刻生成的同一投递键。接收服务需要持久保存这个键，并保证并发请求只产生一次提醒。
+
+常规检查用临时 SQLite 模拟接收服务，覆盖断网期间改期、丢失回执后重连、两个并发重试和同一时刻的不同任务。[Dot 帮助](https://help.openai.com/en/articles/20001530-getting-started-with-your-dot)介绍了计划任务，尚未确认可供 Hub 使用、支持上述投递键的接口。此检查不会设置计划任务或发送提醒。

@@ -225,6 +225,60 @@ internal static partial class Program
             SetDensity(false);
             Require(WorkHeight() == regular && State() == prior && alerts.UnreadCount == 3 && reader.Reads == reads &&
                 reader.Requests == 0 && reader.Removes == 0 && !hub.IsActive, "restored density, unchanged orders, mutes and messages");
+            // An unrelated notification can arrive between DragDelta and DragCompleted.
+            var original = work.Cards.Single(c => c.Title == longName);
+            var resizing = Item(original.Id);
+            var handle = Find<Thumb>(resizing, t => t.Tag as string == "Height")!;
+            double initial = resizing.ActualHeight;
+            handle.RaiseEvent(new DragStartedEventArgs(0, 0) { RoutedEvent = Thumb.DragStartedEvent });
+            handle.RaiseEvent(new DragDeltaEventArgs(0, 38) { RoutedEvent = Thumb.DragDeltaEvent });
+            Pump();
+            double preview = resizing.ActualHeight;
+            double dpi = System.Windows.Media.VisualTreeHelper.GetDpi(resizing).DpiScaleY;
+            Require(resizing.Height == initial + 38 && preview == Math.Round((initial + 38) * dpi) / dpi,
+                $"mail preview before unrelated refresh ({initial} -> {resizing.Height} rendered as {preview} at {dpi})");
+            reader.Items = [.. reader.Items, new("chat", "聊天", 5, clock.Now.AddSeconds(1), "刷新聊天")];
+            alerts.TickAsync().GetAwaiter().GetResult();
+            Pump();
+            Require(work.Cards.Single(c => c.Title == "聊天").UnreadCount == 2 && alerts.UnreadCount == 4,
+                "unrelated notification is visible without delaying refresh");
+            handle.RaiseEvent(new DragCompletedEventArgs(0, 38, false) { RoutedEvent = Thumb.DragCompletedEvent });
+            Pump();
+            Require(ReferenceEquals(Item(original.Id).Content, original) &&
+                store.Read().VerticalCards.GetValueOrDefault(original.Id).Height == preview,
+                "unrelated toast refresh must not discard an active resize");
+            reader.Items[1] = new("mail", longName, 2, clock.Now, "第二条已更新");
+            alerts.TickAsync().GetAwaiter().GetResult();
+            Pump();
+            Require(work.Cards.Single(c => c.Id == original.Id).Lines.Any(l => l.Value.Contains("第二条已更新")) &&
+                Item(original.Id).ActualHeight == preview && reader.RemovalAttempts == 0,
+                "detail-only changes refresh the card while preserving the resized height");
+
+            // A new app inserts a slot before GitHub. A subsequent snapshot removes it.
+            var github = Item("github");
+            var githubGrip = Find<Thumb>(github, t => t.Tag as string == "Height")!;
+            double githubStart = github.ActualHeight;
+            githubGrip.RaiseEvent(new DragStartedEventArgs(0, 0) { RoutedEvent = Thumb.DragStartedEvent });
+            githubGrip.RaiseEvent(new DragDeltaEventArgs(0, 40) { RoutedEvent = Thumb.DragDeltaEvent });
+            Pump();
+            double githubPreview = github.ActualHeight;
+            var beforeInsert = reader.Items;
+            reader.Items = [.. beforeInsert, new("news", "新闻", 6, clock.Now.AddSeconds(2), "新来源")];
+            alerts.TickAsync().GetAwaiter().GetResult();
+            Pump();
+            Require(alerts.UnreadCount == 5 && githubPreview > githubStart &&
+                ReferenceEquals(Item("github"), github) && github.ActualHeight == githubPreview,
+                "inserting a source ahead of the resized card keeps the gesture");
+            reader.Items = beforeInsert;
+            alerts.TickAsync().GetAwaiter().GetResult();
+            Pump();
+            Require(alerts.UnreadCount == 4 && ReferenceEquals(Item("github"), github) && github.ActualHeight == githubPreview,
+                "removing a source ahead of the resized card keeps the gesture");
+            githubGrip.RaiseEvent(new DragCompletedEventArgs(0, 40, false) { RoutedEvent = Thumb.DragCompletedEvent });
+            Pump();
+            Require(store.Read().VerticalCards.GetValueOrDefault("github").Height == githubPreview,
+                "the original grip commits the preview after source insertion and removal");
+            Console.WriteLine("PASS #29 resize across unrelated notification changes, source insertion, removal and changed detail lines");
             Console.WriteLine("PASS #57 settings, SQLite reload, details, folding, manual size, narrow fallback and no notification actions");
         }
         finally { hub.Close(); File.Delete(path); }

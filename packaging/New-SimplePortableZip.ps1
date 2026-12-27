@@ -21,8 +21,8 @@ start "" "%~dp0App\EdgeNotificationHub.exe" %*
 $guide=@"
 EdgeNotificationHub 0.5.5 · Windows 11 x64 便携版
 
-完整解压后，双击「启动 Hub.cmd」。无需另装 .NET。
-App 文件夹是程序和运行依赖，请与启动文件一起移动。
+完整解压后，双击 App\EdgeNotificationHub.exe 即可启动，无需另装 .NET。
+请完整保留 App 文件夹。原有的「启动 Hub.cmd」仍可使用。
 文档与许可：包含详细说明、验收记录和第三方许可。
 默认快捷键 Ctrl+Alt+Space。便携版的 Windows 通知只提供演示。
 移动便携目录不会重置默认布局。

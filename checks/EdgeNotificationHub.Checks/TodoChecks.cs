@@ -65,6 +65,7 @@ internal static partial class Program
         internal int Reads, Writes;
         internal string? Cursor;
         internal JsonElement Sent;
+        internal object CommandStatus = "ok";
         internal bool LoseReply, IncompleteSnapshot, DelayedIssue;
         internal string? ReadPayload;
         internal (Guid Uuid, Guid TempId) LastAdd;
@@ -95,8 +96,8 @@ internal static partial class Program
                 Writing.TrySetResult();
                 if (WriteGate != null) await WriteGate.Task;
                 if (LoseReply) throw new HttpRequestException("connection lost after command");
-                body = JsonSerializer.Serialize(new { sync_status = new Dictionary<string, string>
-                    { [command.GetProperty("uuid").GetString()!] = "ok" } });
+                body = JsonSerializer.Serialize(new { sync_status = new Dictionary<string, object>
+                    { [command.GetProperty("uuid").GetString()!] = CommandStatus } });
             }
             else
             {
@@ -114,6 +115,41 @@ internal static partial class Program
             }
             return new(Code) { Content = new StringContent(body) };
         }
+    }
+
+    private static async Task CheckCommandReceipts(LayoutStore store)
+    {
+        var handler = new DelayedTodo();
+        using var client = new HttpClient(handler);
+        TodoBoard Start() => new(new BoardViewModel(store.Read(), store, DemoCards.All), client,
+            () => (new TodoTarget("p", "example/hub"), "receipt-test"));
+        const string draft = "verify uncertain receipt";
+        var vm = Start();
+        await vm.Toggle();
+        vm.Title = draft;
+        (Guid Uuid, Guid TempId)? first = null;
+        foreach (var receipt in new object[] { new { }, new { http_code = "400" }, new { http_code = 503 }, new { http_code = 429 } })
+        {
+            handler.CommandStatus = receipt;
+            await vm.Sync(force: true, add: true);
+            first ??= handler.LastAdd;
+            Require(vm.Status.Contains("不确定") && vm.Title == draft && handler.LastAdd == first.Value &&
+                store.Read().Todo.PendingAdds.Count == 1, "uncertain command receipts must retain retry IDs and draft");
+        }
+        vm.Stop();
+        vm = Start();
+        await vm.Toggle();
+        Require(handler.Writes == 4, "no automatic replay after an uncertain command receipt");
+        vm.Title = draft;
+        handler.CommandStatus = new { http_code = 400, error = "invalid input" };
+        await vm.Sync(force: true, add: true);
+        Require(handler.LastAdd == first && vm.Status.Contains("拒绝") && vm.Title == draft &&
+            store.Read().Todo.PendingAdds.Count == 0, "explicit rejection retires the original command IDs after restart");
+        handler.CommandStatus = "ok";
+        await vm.Sync(force: true, add: true);
+        Require(handler.Writes == 6 && handler.LastAdd != first && vm.Title == "", "confirmed new action gets fresh IDs");
+        vm.Stop();
+        Console.WriteLine("PASS #10 uncertain command receipts, manual retry, restart and terminal rejection");
     }
 
     private static async Task CheckTodoRetries(LayoutStore store)
@@ -168,17 +204,26 @@ internal static partial class Program
             """{"id":"t","content":"incomplete"}""",
             """{"id":"t","project_id":null,"content":"incomplete"}""",
             """{"id":"t","project_id":"  ","content":"incomplete"}""",
-            """{"id":"t","project_id":{},"content":"incomplete"}"""
+            """{"id":"t","project_id":{},"content":"incomplete"}""",
+            """{"id":"t","project_id":"p"}""",
+            """{"id":"t","project_id":"p","content":null}""",
+            """{"id":"t","project_id":"p","content":"  "}""",
+            """{"id":"t","project_id":"p","content":{}}""",
+            """{"id":"t","project_id":"p","content":"linked","description":[]}""",
+            """{"id":" ","project_id":"p","content":"invalid id"}""",
+            """{"id":{},"project_id":"p","content":"invalid id"}""",
+            """{"id":false,"is_deleted":true}""",
+            """{"id":"t","project_id":1.5,"content":"not a move"}"""
         })
         {
-            handler.ReadPayload = """{"full_sync":false,"sync_token":"bad","items":[""" + malformed + "]}";
+            handler.ReadPayload = """{"full_sync":false,"sync_token":"bad","items":[{"id":123,"project_id":"p","content":"partial"},""" + malformed + "]}";
             await vm.Sync(force: true, add: true);
             var retained = store.Read().Todo;
             Require(handler.Writes == 3 && retained.Cursor == "fresh" && retained.Updated == cached.Updated &&
                 retained.Rows.Count == cached.Rows.Count && vm.Rows.Length == cached.Rows.Count &&
                 vm.Rows.All(row => cached.Rows[row.Id] == row && retained.Rows[row.Id] == row) &&
                 vm.Title == "skip write" && vm.Issue == "8" && vm.Status.Contains("本地缓存"),
-                "missing or invalid project_id must not evict an Issue task, advance the cursor or allow a duplicate add");
+                $"malformed delta must not commit partial rows, advance the cursor or allow a duplicate add: {malformed}");
         }
         vm.Stop();
         vm = Start();
@@ -195,6 +240,14 @@ internal static partial class Program
         Require(handler.Writes == 3 && vm.Rows.Length == cached.Rows.Count - 1 &&
             vm.Rows.All(row => row.Id != "t" && row == cached.Rows[row.Id]) && store.Read().Todo.Cursor == "moved",
             "an explicit move to another project still removes the task");
+        handler.ReadPayload = """{"full_sync":false,"sync_token":"numeric","items":[{"id":123,"project_id":"p","content":"valid"}]}""";
+        await vm.Sync(force: true);
+        Require(vm.Rows.Single(row => row.Id == "123").Name == "valid", "keep supporting numeric task IDs");
+        handler.ReadPayload = """{"full_sync":false,"sync_token":"deleted","items":[{"id":123,"is_deleted":true}]}""";
+        await vm.Sync(force: true);
+        Require(vm.Rows.All(row => row.Id != "123") && store.Read().Todo.Cursor == "deleted",
+            "a minimal tombstone still removes the numeric task");
+        Console.WriteLine("PASS #10 malformed deltas preserve linked tasks and cursor, valid moves and deletions recover");
         vm.Stop();
     }
 
@@ -348,6 +401,7 @@ internal static partial class Program
                 store.Read().Todo.Rows.Count == 0 && store.Read().Todo.Cursor == "*" && vm.Status.Contains("验证邮箱", StringComparison.Ordinal), "auth failures stop and do not retry mutations");
             await CheckTodoSessions(store);
             await CheckTodoRetries(store);
+            await CheckCommandReceipts(store);
             await CheckTemporaryTodo(Path.Combine(dir, "recovery.db"));
             Console.WriteLine("PASS #10 Todoist temporary layout protects unsaved drafts and original database");
             Console.WriteLine("PASS Todoist opt-in, project-only cache, cursor, writes, stable IDs, external update and auth/offline paths");

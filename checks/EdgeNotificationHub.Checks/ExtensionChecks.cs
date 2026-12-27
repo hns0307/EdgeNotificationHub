@@ -15,6 +15,10 @@ internal static partial class Program
         Require(cards is [{ Id: "ext:fixture:clock", Kind: CardKind.Extension, OpenUri: null }],
             "plain card output is namespaced, unknown external URI cannot become an action");
         Require(cards[0].Lines.Single().Value == "合成", "card details are text rendered by the Hub");
+        var minimal = ExtensionProtocol.Parse(
+            """{"protocolVersion":1,"cards":[{"id":"a","title":"one","lines":[{"label":"x"}]}]}"""u8.ToArray(), "fixture");
+        Require(minimal.Single().Summary == "" && minimal[0].Lines.Single().Value == "",
+            "optional summary and line value can still be omitted");
         foreach (var json in new[]
         {
             """{"protocolVersion":99,"cards":[]}""",
@@ -68,5 +72,35 @@ internal static partial class Program
         }
         catch (TimeoutException) { }
         Console.WriteLine("PASS real independent extension process and expired deadline");
+
+        var dir = Directory.CreateTempSubdirectory("HubExtensionSmoke-");
+        try
+        {
+            var store = new LayoutStore(Path.Combine(dir.FullName, "layout.db"));
+            BoardViewModel Restart() => new(store.Read(), store, DemoCards.All);
+            var board = Restart();
+            await board.Extensions.Select(path);
+            var id = result.Single().Id;
+            bool Shown() => board.Sections.SelectMany(section => section.Cards).Any(c => c.Id == id);
+            Require(Shown() && board.Extensions.Choices.Single().Visible, "sample visible on selection");
+            board.Extensions.Choices.Single().Visible = false;
+            await board.Extensions.Refresh();
+            Require(!Shown() && board.Extensions.Enabled && !board.Extensions.Choices.Single().Visible,
+                "manual sample refresh must not re-show a hidden card");
+            board.Extensions.Stop();
+            board = Restart();
+            Require(!board.Extensions.Enabled && board.Extensions.Choices.Length == 0, "restart never launches the sample");
+            await board.Extensions.Select(path);
+            Require(!Shown() && !board.Extensions.Choices.Single().Visible, "manual reselect remembers the hidden sample");
+            board.Extensions.Choices.Single().Visible = true;
+            Require(Shown() && store.Read().HiddenExtensionCards.Count == 0, "restore the live sample without relaunch");
+            board.Extensions.Stop();
+            Console.WriteLine("PASS #84 local EXE select, hide, refresh, stop, reopen and restore");
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            dir.Delete(true);
+        }
     }
 }

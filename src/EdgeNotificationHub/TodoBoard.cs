@@ -60,6 +60,18 @@ internal sealed class TodoCache
     public DateTimeOffset? Updated { get; set; }
     public Dictionary<string, PendingTodoAdd> PendingAdds { get; set; } = new();
 
+    private static string ReadId(JsonElement item, string field)
+    {
+        if (item.TryGetProperty(field, out var value))
+        {
+            if (value.ValueKind == JsonValueKind.String && value.GetString() is { Length: > 0 } id &&
+                !id.Any(char.IsWhiteSpace)) return id;
+            if (value.ValueKind == JsonValueKind.Number && value.TryGetUInt64(out var number) && number > 0)
+                return value.GetRawText();
+        }
+        throw new InvalidDataException();
+    }
+
     internal TodoCache Merge(JsonElement delta, TodoTarget target, DateTimeOffset now)
     {
         string cursor = delta.GetProperty("sync_token").GetString() ?? "";
@@ -71,23 +83,19 @@ internal sealed class TodoCache
         {
             foreach (var item in items.EnumerateArray())
             {
-                string Field(string key) => item.TryGetProperty(key, out var v) && v.ValueKind != JsonValueKind.Null ? v.ToString() : "";
-                bool Flag(string key) => Field(key) is "True" or "true" or "1";
-                string id = Field("id");
-                if (id.Length == 0) throw new InvalidDataException();
+                bool Flag(string key) => item.TryGetProperty(key, out var value) && value.ToString() is "True" or "true" or "1";
+                string id = ReadId(item, "id");
                 bool removed = Flag("is_deleted") || Flag("checked") || Flag("is_completed");
-                // Tombstones may contain only an ID and a flag. A missing project on a live
-                // task is not evidence of a move: reject the batch before advancing the cursor.
-                if (!removed && (!item.TryGetProperty("project_id", out var project) ||
-                    project.ValueKind is not (JsonValueKind.String or JsonValueKind.Number) ||
-                    string.IsNullOrWhiteSpace(project.ToString())))
-                    throw new InvalidDataException();
-                if (removed || Field("project_id") != target.ProjectId)
+                // Tombstones need no project. A move needs a valid destination but no title.
+                if (removed || ReadId(item, "project_id") != target.ProjectId)
                 {
                     rows.Remove(id);
                     continue;
                 }
-                var description = Field("description");
+                // An incomplete live row could erase an Issue link and authorize a duplicate add.
+                var content = item.GetProperty("content").GetString();
+                if (string.IsNullOrWhiteSpace(content)) throw new InvalidDataException();
+                var description = item.TryGetProperty("description", out var desc) ? desc.GetString() ?? "" : "";
                 var issue = description.Split('\n').Select(s =>
                 {
                     var line = s.Trim();
@@ -100,7 +108,7 @@ internal sealed class TodoCache
                     long.TryParse(s[target.IssuePrefix.Length..], out var n) && n > 0);
                 string due = item.TryGetProperty("due", out var d) && d.ValueKind == JsonValueKind.Object &&
                     d.TryGetProperty("date", out var date) ? date.ToString() : "";
-                rows[id] = new(id, Field("content"), issue is null ? "" : target.Repository + "#" + issue[target.IssuePrefix.Length..], due);
+                rows[id] = new(id, content, issue is null ? "" : target.Repository + "#" + issue[target.IssuePrefix.Length..], due);
             }
         }
         // Todoist guarantees command UUID deduplication for at least 14 days.
@@ -274,7 +282,9 @@ internal sealed partial class TodoBoard(
                 if (session != current) return;
                 var outcome = result.GetProperty("sync_status").GetProperty(uuid);
                 bool accepted = outcome.ValueKind == JsonValueKind.String && outcome.GetString() == "ok";
-                if (!accepted && outcome.ValueKind != JsonValueKind.Object)
+                // A malformed receipt or transient command error does not establish
+                // rejection. Keep the same IDs available for a manual retry.
+                if (!accepted && !IsTerminalRejection(outcome))
                     throw new InvalidDataException();
                 if (draftKey is not null)
                 {
@@ -321,6 +331,11 @@ internal sealed partial class TodoBoard(
             if (session == current) Ready = current.Target is not null;
         }
     }
+
+    private static bool IsTerminalRejection(JsonElement outcome) =>
+        outcome.ValueKind == JsonValueKind.Object &&
+        outcome.TryGetProperty("http_code", out var code) && code.ValueKind == JsonValueKind.Number &&
+        code.TryGetInt32(out int status) && status is 400 or 403 or 404 or 409 or 422;
 
     private void HideCachedRows() => Rows = [];
 

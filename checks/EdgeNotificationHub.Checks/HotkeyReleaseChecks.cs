@@ -4,12 +4,32 @@ using System.Windows;
 using System.Windows.Automation.Peers;
 using System.Windows.Automation.Provider;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using EdgeNotificationHub;
 
 internal static partial class Program
 {
+    private static void CheckRecordingModifiers()
+    {
+        var spec = HotkeySpec.Default;
+        var ordinary = ModifierKeys.Control | ModifierKeys.Alt;
+        Require(HubWindow.RecordingModifiers(ordinary, false, false) == spec.Modifiers &&
+            HubWindow.RecordingModifiers(ModifierKeys.None, false, false) == 0, "Ctrl+Alt and all modifiers released");
+        foreach (var (left, right) in new[] { (true, false), (false, true), (true, true) })
+        {
+            var mask = HubWindow.RecordingModifiers(ordinary, left, right);
+            var recorded = new HotkeySpec(mask, spec.Key);
+            Require(recorded != spec && recorded.ToString() == "Ctrl+Alt+Win+Space" &&
+                HotkeySpec.TryParse(recorded.ToString(), out var parsed) && parsed == recorded,
+                "holding either Windows key must not record the old Ctrl+Alt+Space shortcut");
+            Require(HubWindow.RecordingModifiers(ModifierKeys.None, left, right) == HotkeySpec.Win,
+                "Windows stays in the preview until both sides are released");
+        }
+        Console.WriteLine("PASS #33 left and right Windows keys, ordinary chord and modifier release");
+    }
+
     private static void CheckConfirmedRelease()
     {
         var spec = HotkeySpec.Default;

@@ -54,19 +54,35 @@ internal static class GitHubMatch
     // is insufficient evidence that the notification came from GitHub.
     private static bool IsGitHubBrowserText(string text)
     {
+        if (text.Length > 8192) return false;
         string value = text.Trim();
         if (value.StartsWith("github.com · ", StringComparison.OrdinalIgnoreCase) ||
-            value.EndsWith(" · github.com", StringComparison.OrdinalIgnoreCase)) return true;
+            value.EndsWith(" · github.com", StringComparison.OrdinalIgnoreCase))
+        {
+            // A site label permits text such as owner/repo#8, but cannot turn
+            // a search result or a nested link into a direct thread URL.
+            return value.Split(" · ", StringSplitOptions.TrimEntries)
+                .All(part => !part.Contains("://", StringComparison.Ordinal) || IsThreadUrl(part));
+        }
+        return IsThreadUrl(value);
+    }
 
-        // A standalone URL must itself address the thread. A search query
-        // can contain the same reference without being a thread notification.
-        if (text.Length > 8192 || !value.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase) ||
-            value.Any(char.IsWhiteSpace)) return false;
+    private static bool IsThreadUrl(string value)
+    {
+        const string origin = "https://github.com";
+        if (!value.StartsWith(origin + "/", StringComparison.OrdinalIgnoreCase) ||
+            value.Any(char.IsWhiteSpace) || !Uri.TryCreate(value, UriKind.Absolute, out var uri)) return false;
         try
         {
             var match = Explicit.Match(value);
-            return match.Success && match.Index == 0 &&
-                (match.Length == value.Length || value[match.Length] is '/' or '?' or '#');
+            if (!match.Success || match.Index != 0 ||
+                (match.Length < value.Length && value[match.Length] is not ('/' or '?' or '#'))) return false;
+            // Compare the actual destination after resolving dot segments,
+            // including encoded ones. /issues/8/../89 belongs to #89.
+            var thread = value.AsSpan(origin.Length, match.Length - origin.Length);
+            var path = uri.AbsolutePath.AsSpan();
+            return path.StartsWith(thread, StringComparison.Ordinal) &&
+                (path.Length == thread.Length || path[thread.Length] == '/');
         }
         catch (RegexMatchTimeoutException) { return false; }
     }

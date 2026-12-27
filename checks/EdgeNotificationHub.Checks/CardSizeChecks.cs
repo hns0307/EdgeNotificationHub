@@ -58,8 +58,11 @@ internal static partial class Program
         item = Current();
         Drag("Width", -70, 0);
         double narrow = item.ActualWidth;
+        var windowSize = hub.RenderSize;
+        double startHeight = item.ActualHeight;
         Drag("Height", 75, 30);
-        Require(Math.Abs(item.ActualWidth - narrow) < 1 && !hub.CardDetails && hub.Width == 370, "height grip, no click or window change");
+        Require(item.ActualWidth == narrow && item.ActualHeight > startHeight && !hub.CardDetails && hub.RenderSize == windowSize,
+            "height grip, no click or window change");
         Drag("Both", 5000, 5000);
         Require(item.ActualWidth <= item.MaxWidth + 1 && item.ActualHeight <= 481, "bounded resize");
         var preferred = board.Document.VerticalCards["tasks"];
