@@ -393,6 +393,37 @@ internal static partial class Program
             await restarted.Notifications.EnableAsync();
             Require(fresh.Read().ResumeNotifications == true, "explicit consent can re-enable after recovery");
             Console.WriteLine("PASS locked SQLite stop and purge, restart, recovery and re-enable");
+
+            // Exit after hiding previews while the database is locked, before a save retry.
+            const string body = "Synthetic preview #105";
+            reader.Items = [new("chat", "Chat", 1, DateTimeOffset.UtcNow, body)];
+            await restarted.Notifications.TickAsync();
+            static HubCard Card(BoardViewModel model) => model.Sections.SelectMany(s => s.Cards)
+                .Single(c => c.Kind == CardKind.Notifications);
+            Require(Card(restarted).Summary == body, "previews initially visible");
+            using (var writeLock = other.BeginTransaction())
+            {
+                restarted.Notifications.HidePreviews = true;
+                Require(restarted.StorageError.Length > 0 && Card(restarted).Lines.Count == 0,
+                    "the card is redacted immediately despite a locked layout");
+                writeLock.Rollback();
+            }
+
+            var recoveredStore = new LayoutStore(path);
+            var recovered = new BoardViewModel(recoveredStore.Read(), recoveredStore, DemoCards.All, reader);
+            await recovered.Notifications.ResumeAsync();
+            Require(recovered.Notifications.HidePreviews && Card(recovered).Lines.Count == 0 &&
+                !Card(recovered).Summary.Contains(body) && recovered.Notifications.Rows.Single().Messages.Single().Value == body,
+                "a locked shutdown must not re-expose private text on the next home card");
+            Require(folder.EnumerateFiles("*.pending").Single().Length == 0 &&
+                restarted.StorageError.Contains("隐藏通知卡片正文"), "the pending choice contains no message data");
+            recovered.RetryPendingSave();
+            Require(new LayoutStore(path).Read().HideToastPreviews && !folder.EnumerateFiles("*.pending").Any(),
+                "save the recovered privacy choice before retiring the marker");
+            recovered.Notifications.HidePreviews = false;
+            Require(!new LayoutStore(path).Read().HideToastPreviews && Card(recovered).Summary == body &&
+                reader.RemovalAttempts == 0, "an explicit later toggle restores previews without system actions");
+            Console.WriteLine("PASS #105 locked SQLite preview privacy, restart, marker cleanup and explicit restore");
         }
         finally { folder.Delete(recursive: true); }
     }

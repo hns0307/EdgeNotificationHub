@@ -86,7 +86,7 @@ internal sealed partial class NotificationCenter : ObservableObject
             // Reproject only the home cards. Do not read, expire rules or
             // change the current notification list, filter or detail.
             board.ReplaceNotifications(Rows.Where(r => r.Visible).Select(HomeCard), board.GitHubUnreadCount);
-            board.Save();
+            board.Save(value ? PrivacyChange.HideToastPreviews : PrivacyChange.None);
         }
     }
 
