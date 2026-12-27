@@ -9,6 +9,11 @@ internal static partial class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        if (args is ["--check-extension-pipe", var pipeMode, var pipeName])
+        {
+            RunPipeFixture(pipeMode, pipeName);
+            return;
+        }
         if (args is ["--monitor-lifetime"])
         {
             var app = new App { ResourcesOnly = true, ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown };

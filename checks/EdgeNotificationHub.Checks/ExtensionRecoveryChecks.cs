@@ -125,6 +125,7 @@ internal static partial class Program
             Pump();
             Require(oldRead.IsCompletedSuccessfully && ext.Choices.Single().Title == updated.Title &&
                 !ext.Busy && refresh.IsEnabled, "late success cannot replace the new selection");
+            CheckExtensionPipes(ext, () => Click(refresh), () => Click(stop), Pump);
             Console.WriteLine("PASS #109 WPF extension field errors, safe hints, detail refresh, recovery and stale completions");
         }
         finally

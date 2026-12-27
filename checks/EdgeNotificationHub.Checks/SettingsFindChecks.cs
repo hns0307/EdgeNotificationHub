@@ -84,6 +84,29 @@ internal static partial class Program
                 Press(Key.Escape);
                 Require(board.SettingsOpen && page.IsVisible && offset > 0 && Math.Abs(page.VerticalOffset - offset) < 1,
                     "escape restores the previous scroll position");
+                board.HotkeyText = "Ctrl+Alt+K";
+                var saved = doc.Hotkey;
+                var trigger = doc.HotkeyTrigger;
+                var theme = doc.Theme;
+                doc.Sizes.Side = new PanelSize(314, 685);
+                doc.Sizes.Bar = new PanelSize(827, 305);
+                Search("恢复默认");
+                Require(results.Children.Count == 2, "both reset scopes are discoverable");
+                query.Text = "快捷键 恢复默认";
+                Pump();
+                Click(Result("恢复默认快捷键"));
+                At("DefaultHotkeyEntry");
+                Require(board.HotkeyText == "Ctrl+Alt+K", "jump does not apply defaults");
+                Click(Control<Button>("DefaultHotkeyEntry"));
+                Require(board.HotkeyText == HotkeySpec.Default.ToString() && doc.Hotkey == saved &&
+                    doc.HotkeyTrigger == trigger && ReferenceEquals(doc.Theme, theme) &&
+                    doc.Sizes.Side == new PanelSize(314, 685) && doc.Sizes.Bar == new PanelSize(827, 305),
+                    "hotkey draft leaves saved binding, trigger, theme and both size profiles alone");
+                Search("恢复当前窗口尺寸");
+                Click(Result("贴边与窗口尺寸"));
+                At("SizeEntry");
+                Require(doc.Sizes.Side == new PanelSize(314, 685) && doc.Sizes.Bar == new PanelSize(827, 305),
+                    "locating size reset leaves both profiles intact");
                 Search("强调色");
                 Click(Result("主题与强调色"));
                 At("ThemeEntry");
@@ -112,7 +135,7 @@ internal static partial class Program
                 Click(Result("隐藏通知卡片正文"));
                 At("HideToastPreviewsToggle");
                 Require(!board.Notifications.HidePreviews, "settings jump does not change notification privacy");
-                Search("扩展");
+                Search("扩展 重试");
                 Click(Result("扩展卡片"));
                 At("ExtensionEntry");
                 Search("开机自启");
@@ -152,6 +175,7 @@ internal static partial class Program
             Require(!board.CardsLocked && !board.CompactCards && !board.Extensions.Enabled && !board.Todo.Enabled && !board.GitHub.Open &&
                 !board.Notifications.Enabled && reader.Requests == 0 && reader.Reads == 0 && startupWrites == 0 &&
                 !doc.Updates.Automatic, "find never invokes the setting or integration");
+            Console.WriteLine("PASS WPF settings reset scopes, draft isolation and extension retry lookup");
             Console.WriteLine("PASS integration #106+#112 settings jumps and simulated light/dark theme resources");
             Console.WriteLine("PASS #90 WPF settings search, narrow and short windows, keyboard, scroll restoration, aliases and privacy");
         }

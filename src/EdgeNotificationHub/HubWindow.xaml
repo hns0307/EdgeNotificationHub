@@ -1640,7 +1640,7 @@
                                 <WrapPanel Margin="0,0,0,4">
                                     <Button Content="录入快捷键" Click="RecordHotkeyClick" Margin="0,0,6,5" />
                                     <Button Content="取消" Click="CancelHotkeyClick" Margin="0,0,6,5" />
-                                    <Button Content="恢复默认" Click="DefaultHotkeyClick" Margin="0,0,6,5" />
+                                    <Button x:Name="DefaultHotkeyEntry" Content="恢复默认" Click="DefaultHotkeyClick" Margin="0,0,6,5" />
                                     <CheckBox Content="松开时触发" IsChecked="{Binding HotkeyOnRelease}"
                                               Foreground="{DynamicResource Ink}" VerticalAlignment="Center" />
                                 </WrapPanel>
