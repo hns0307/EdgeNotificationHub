@@ -15,6 +15,10 @@ internal static partial class Program
         Require(cards is [{ Id: "ext:fixture:clock", Kind: CardKind.Extension, OpenUri: null }],
             "plain card output is namespaced, unknown external URI cannot become an action");
         Require(cards[0].Lines.Single().Value == "合成", "card details are text rendered by the Hub");
+        var minimal = ExtensionProtocol.Parse(
+            """{"protocolVersion":1,"cards":[{"id":"a","title":"one","lines":[{"label":"x"}]}]}"""u8.ToArray(), "fixture");
+        Require(minimal.Single().Summary == "" && minimal[0].Lines.Single().Value == "",
+            "optional summary and line value can still be omitted");
         foreach (var json in new[]
         {
             """{"protocolVersion":99,"cards":[]}""",

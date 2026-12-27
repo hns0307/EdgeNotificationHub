@@ -18,7 +18,7 @@ internal static class ExtensionFailure
     internal const string Cards = "请检查扩展的 cards 数组，最多支持 12 张卡片。";
     internal const string Id = "卡片 ID 无效或重复，请修正后刷新。";
     internal const string Lines = "请检查扩展的 lines 数组，每张卡最多 8 行。";
-    internal const string Field = "卡片字段无效，请检查必填文本、长度与控制字符。";
+    internal const string Field = "卡片字段无效，请检查必填项、文本类型、长度与控制字符。";
 
     // Only return fixed Hub strings. Exception messages can contain file paths or payload fragments.
     internal static string Explain(Exception error) => error switch
@@ -79,10 +79,13 @@ internal static class ExtensionProtocol
     private static string Text(JsonElement value, string name, int max, bool required = false)
     {
         if (value.ValueKind != JsonValueKind.Object) throw new InvalidDataException(ExtensionFailure.Shape);
-        string? text = value.TryGetProperty(name, out var field) && field.ValueKind == JsonValueKind.String ? field.GetString() : null;
-        if (text is null && !required) return "";
-        text = text?.Trim();
-        if (text is null || (required && text.Length == 0) || text.Length > max || text.Any(char.IsControl))
+        if (!value.TryGetProperty(name, out var field) && !required) return "";
+        if (field.ValueKind != JsonValueKind.String) throw new InvalidDataException(ExtensionFailure.Field);
+        string text;
+        // JsonDocument defers validation of escaped surrogate pairs until GetString.
+        try { text = field.GetString()!.Trim(); }
+        catch (InvalidOperationException error) { throw new InvalidDataException(ExtensionFailure.Field, error); }
+        if ((required && text.Length == 0) || text.Length > max || text.Any(char.IsControl))
             throw new InvalidDataException(ExtensionFailure.Field);
         return text;
     }
