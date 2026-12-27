@@ -759,7 +759,16 @@ public partial class HubWindow : Window
         finally { extensionPromptOpen = false; pointerLeftAt = null; }
     }
 
-    private async void RefreshExtensionClick(object sender, RoutedEventArgs e) => await board.Extensions.Refresh();
+    private async void RefreshExtensionClick(object sender, RoutedEventArgs e)
+    {
+        await board.Extensions.Refresh();
+        // The user can leave Settings and open a card from the previous snapshot
+        // while the extension is running. Keep details tied to the same card ID.
+        if (closing || DetailCard is not { Kind: CardKind.Extension } previous) return;
+        DetailCard = board.Sections.SelectMany(s => s.Cards).FirstOrDefault(c => c.Id == previous.Id);
+        if (DetailCard is null) GoBack();
+    }
+
     private void StopExtensionClick(object sender, RoutedEventArgs e) => board.Extensions.Stop();
 
     private void SaveHotkeyClick(object sender, RoutedEventArgs e) => SaveHotkey();
@@ -1169,6 +1178,8 @@ public partial class HubWindow : Window
 
     internal void OpenCard(HubCard card, FrameworkElement item)
     {
+        // An open context menu can outlive the extension snapshot it captured.
+        if (card.Kind == CardKind.Extension && board.SourceOf(card) is null) return;
         if (card.OpenUri is { IsAbsoluteUri: true } uri && uri.Scheme == Uri.UriSchemeHttps)
         {
             try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true }); }
