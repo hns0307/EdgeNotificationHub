@@ -27,6 +27,9 @@ foreach($variant in 'baseline','.') {
     if($meta.AppSHA256 -isnot [string] -or $meta.AppSHA256 -notmatch '\A[0-9a-fA-F]{64}\z'){
         throw "Cannot compare different or unknown Hub binaries: missing or invalid Setup AppSHA256 in $folder"
     }
+    if($SummaryPath -and ($meta.Dirty -isnot [bool] -or $meta.Dirty)){
+        throw 'Cannot compare different or unknown source trees in a same-commit summary'
+    }
     if($meta.Dirty){Write-Warning "$variant was built with local changes"}
     $commit=$meta.Commit
     foreach($archive in $zipFile,$package){

@@ -23,7 +23,7 @@ Windows 11 x64 的独立 WPF 贴边面板。便携版和 MSIX 版均可查看本
 .\artifacts\win-x64\EdgeNotificationHub.exe
 ```
 
-便携目录自带 .NET 10 x64 运行时。移动便携版时请保留整个 `win-x64` 目录。默认布局数据库是 `%LOCALAPPDATA%\EdgeNotificationHub\layout.db`。测试时可用 `--profile <数据库路径>` 启动独立布局。
+下载便携 ZIP 后，请完整解压并双击 `App\EdgeNotificationHub.exe`。无需运行 CMD 或另装 .NET。原有的 `启动 Hub.cmd` 仍可使用。移动便携版时保留整个解压目录，源码发布时保留整个 `win-x64` 目录。默认布局数据库是 `%LOCALAPPDATA%\EdgeNotificationHub\layout.db`。测试时可用 `--profile <数据库路径>` 启动独立布局。
 
 使用 .NET 10 SDK 从源码启动或重新发布：
 

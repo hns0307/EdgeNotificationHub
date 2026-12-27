@@ -97,27 +97,34 @@ try {
         if ($hash -ne (Get-FileHash -LiteralPath "$app/$example").Hash) {
             throw 'ZIP did not use the verified Todoist example'
         }
+        $guide = [IO.StreamReader]::new($zip.GetEntry('使用说明.txt').Open())
+        try { $instructions = $guide.ReadToEnd() } finally { $guide.Dispose() }
+        if (!$instructions.Contains('双击 App\EdgeNotificationHub.exe') -or !$zip.GetEntry('App/EdgeNotificationHub.exe') -or
+            !$zip.GetEntry('App/coreclr.dll') -or !$zip.GetEntry('App/PresentationFramework.dll') -or !$zip.GetEntry('启动 Hub.cmd')) {
+            throw 'Expected direct EXE instructions, self-contained desktop runtime and compatible launcher'
+        }
         if (!$zip.GetEntry("App/$dll") -or !$zip.GetEntry('文档与许可/licenses/GitHub-CLI-LICENSE.txt')) {
             throw 'Verified payload or license missing'
         }
     } finally { $zip.Dispose() }
     'PASS only the verified, unconfigured Todoist template enters the portable ZIP'
+    'PASS #34 portable EXE, private runtime and optional compatibility launcher'
     'PASS payload and portable ZIP reject private files, missing runtime, dependencies, licenses and mismatched files'
 
     # Simulate the Setup metadata, without compiling or running any installer.
     $baseline = New-Item -ItemType Directory -Path "$tmp/baseline"
     $installer = "$tmp/EdgeNotificationHub-fixture-Setup-x64.exe"
     Set-Content $installer 'fixture'
-    $meta = @{ PayloadBytes=456; Commit='fixture'; SHA256=(Get-FileHash $installer).Hash; AppSHA256=(Get-FileHash "$app/$dll").Hash }
+    $meta = @{ PayloadBytes=456; Commit='fixture'; Dirty=$false; SHA256=(Get-FileHash $installer).Hash; AppSHA256=(Get-FileHash "$app/$dll").Hash }
     $meta | ConvertTo-Json | Set-Content "$installer.json"
     Move-Item $target "$tmp/EdgeNotificationHub-fixture-win-x64-simple.zip"
     Copy-Item "$tmp/EdgeNotificationHub-*" $baseline.FullName
     $measure = Join-Path $packaging 'Measure-Release.ps1'
     & $measure -Root $tmp | Out-Null
     $report = Join-Path $tmp 'size-summary.md'
-    foreach ($change in 'Commit','AppSHA256') {
+    foreach ($change in 'Commit','AppSHA256','Dirty') {
         $different = $meta.Clone()
-        $different[$change] = 'different'
+        $different[$change] = if ($change -eq 'Dirty') { $true } else { 'different' }
         $different | ConvertTo-Json | Set-Content "$installer.json"
         try { & $measure -Root $tmp -SummaryPath $report | Out-Null }
         catch {
