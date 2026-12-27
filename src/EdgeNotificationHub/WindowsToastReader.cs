@@ -16,13 +16,21 @@ internal sealed record ToastItem(string AppId, string Name, uint Id, DateTimeOff
     // Record equality must detect edits past the preview before a menu action or
     // system removal. The local read marker still uses only the stable ToastKey.
     private string? FullTextHash { get; init; }
+    private enum TextState { Present, Empty, Unavailable }
+    private TextState State { get; init; }
 
-    internal static ToastItem FromText(string appId, string name, uint id, DateTimeOffset created, string text)
+    internal bool MatchesForRemoval(ToastItem? current) => State != TextState.Unavailable && this == current;
+
+    internal static ToastItem FromText(string appId, string name, uint id, DateTimeOffset created, string? text)
     {
+        // A genuine textless toast and a metadata failure share a display label,
+        // but neither should compare equal to a notification containing that label.
+        if (string.IsNullOrEmpty(text))
+            return new(appId, name, id, created, "无可用文本")
+                { State = text is null ? TextState.Unavailable : TextState.Empty };
         bool truncated = text.Length > PreviewLimit;
         var preview = truncated ? text[..PreviewLimit] + "…" : text;
-        return new(appId, name, id, created, preview.Length > 0 ? preview : "无可用文本",
-            GitHubMatch.ForToast(appId, name, text))
+        return new(appId, name, id, created, preview, GitHubMatch.ForToast(appId, name, text))
         {
             FullTextHash = truncated ? Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes(text.AsSpan()))) : null
         };
@@ -84,7 +92,7 @@ internal sealed class WindowsToastReader : IToastReader
     {
         var listener = UserNotificationListener.Current;
         var current = listener.GetNotification(expected.Id);
-        if (current is null || ReadItem(current) != expected) return false;
+        if (current is null || !expected.MatchesForRemoval(ReadItem(current))) return false;
         if (Check() != ListenerAccess.Allowed) throw new UnauthorizedAccessException();
         listener.RemoveNotification(expected.Id);
         return true;
@@ -116,19 +124,21 @@ internal sealed class WindowsToastReader : IToastReader
             return null;
 
         string name = id;
-        string text = "";
+        string? text = null;
         try
         {
-            if (app!.DisplayInfo.DisplayName is { Length: > 0 } display)
+            if (app!.DisplayInfo?.DisplayName is { Length: > 0 } display)
                 name = display;
-            var binding = item.Notification.Visual.GetBinding(KnownNotificationBindings.ToastGeneric);
-            if (binding is not null)
-                text = string.Join(" · ", binding.GetTextElements().Select(t => t.Text)
+            if (item.Notification?.Visual is { } visual)
+            {
+                var binding = visual.GetBinding(KnownNotificationBindings.ToastGeneric);
+                text = binding is null ? "" : string.Join(" · ", binding.GetTextElements().Select(t => t.Text)
                     .Where(t => !string.IsNullOrWhiteSpace(t))).ReplaceLineEndings(" ");
+            }
         }
         catch (Exception e) when (e is COMException or ArgumentException or InvalidOperationException)
         {
-            // Keep the count when an app does not provide standard Toast text.
+            // Keep the count but flag unreadable metadata for the final removal check.
         }
         return ToastItem.FromText(id, name, item.Id, item.CreationTime, text);
     }
