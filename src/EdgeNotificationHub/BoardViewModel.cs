@@ -275,7 +275,7 @@ internal sealed partial class BoardViewModel : ObservableObject
 
     private void RefreshSourceCards(bool added)
     {
-        RefreshSections();
+        RefreshSections(sourceUpdate: true);
         if (!added) return;
         // A new source can occupy an empty section while Settings is open.
         if (CardsLocked) DeleteSectionCommand.NotifyCanExecuteChanged();
@@ -370,10 +370,10 @@ internal sealed partial class BoardViewModel : ObservableObject
         RefreshSections();
     }
 
-    private void RefreshSections()
+    private void RefreshSections(bool sourceUpdate = false)
     {
         foreach (var section in Sections)
-            section.Refresh(cards, Horizontal);
+            section.Refresh(cards, Horizontal, sourceUpdate);
     }
 }
 
@@ -415,17 +415,23 @@ internal sealed partial class SectionViewModel(SectionLayout model, BoardViewMod
         }
     }
 
-    internal void Refresh(IReadOnlyDictionary<string, HubCard> available, bool horizontal)
+    internal void Refresh(IReadOnlyDictionary<string, HubCard> available, bool horizontal, bool sourceUpdate = false)
     {
         bool hadMeters = HasMeters;
+        // A source snapshot changes membership, never the order of surviving slots.
+        // Remove and insert in place so a sibling's resize grip stays attached.
+        if (sourceUpdate)
+            for (int i = Cards.Count - 1; i >= 0; i--)
+                if (!available.ContainsKey(Cards[i].Id)) Cards.RemoveAt(i);
+
         int index = 0;
         foreach (string id in Model.Order(horizontal))
         {
             if (!available.TryGetValue(id, out var card) || Board.Document.HiddenBuiltInCards.Contains(id) ||
                 (card.Kind == CardKind.Extension && Board.Document.HiddenExtensionCards.Contains(id)))
                 continue;
-            if (index == Cards.Count)
-                Cards.Add(card);
+            if (index == Cards.Count || (sourceUpdate && Cards[index].Id != id))
+                Cards.Insert(index, card);
             else if (Cards[index] != card)
                 Cards[index] = card;
             index++;
