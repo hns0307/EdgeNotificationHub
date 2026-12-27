@@ -1,5 +1,26 @@
 # Edge Notification Hub 验收
 
+## 2026-12-27 · Windows x64 组合回归
+
+本轮沿用 0.5.5 内部版本。以下按功能记录本轮检查，历史版本和设备结果见后文。没有替换发行附件。
+
+| 验收项 | 独立 PR | 已核对的行为 |
+|---|---|---|
+| [#55](https://github.com/hns0307/EdgeNotificationHub/issues/55)、[#57](https://github.com/hns0307/EdgeNotificationHub/issues/57)、[#59](https://github.com/hns0307/EdgeNotificationHub/issues/59) | [#56](https://github.com/hns0307/EdgeNotificationHub/pull/56)、[#58](https://github.com/hns0307/EdgeNotificationHub/pull/58)、[#60](https://github.com/hns0307/EdgeNotificationHub/pull/60) | 分区折叠与未读变化、键盘操作、保存、锁定和迟到手势。320 DIP 下四张工作卡从 236 降至 176 DIP（[96 DPI 运行](https://github.com/hns0307/EdgeNotificationHub/actions/runs/51978511482/job/160709331255)）。 |
+| [#84](https://github.com/hns0307/EdgeNotificationHub/issues/84)、[#99](https://github.com/hns0307/EdgeNotificationHub/issues/99) | [#85](https://github.com/hns0307/EdgeNotificationHub/pull/85)、[#100](https://github.com/hns0307/EdgeNotificationHub/pull/100)、[#123](https://github.com/hns0307/EdgeNotificationHub/pull/123) | 逐卡隐藏与恢复、来源隔离、保留槽位和尺寸、隐藏待办卡后的设置入口与返回。 |
+| [#86](https://github.com/hns0307/EdgeNotificationHub/issues/86)、[#88](https://github.com/hns0307/EdgeNotificationHub/issues/88)、[#97](https://github.com/hns0307/EdgeNotificationHub/issues/97)、[#101](https://github.com/hns0307/EdgeNotificationHub/issues/101) | [#87](https://github.com/hns0307/EdgeNotificationHub/pull/87)、[#89](https://github.com/hns0307/EdgeNotificationHub/pull/89)、[#98](https://github.com/hns0307/EdgeNotificationHub/pull/98)、[#102](https://github.com/hns0307/EdgeNotificationHub/pull/102)、[#121](https://github.com/hns0307/EdgeNotificationHub/pull/121) | 批量折叠与撤销、菜单键和系统键、跨区移动、分区顺序、区内可见槽位排序、过期命令与锁定。 |
+| [#90](https://github.com/hns0307/EdgeNotificationHub/issues/90)、[#92](https://github.com/hns0307/EdgeNotificationHub/issues/92)、[#95](https://github.com/hns0307/EdgeNotificationHub/issues/95)、[#105](https://github.com/hns0307/EdgeNotificationHub/issues/105)、[#116](https://github.com/hns0307/EdgeNotificationHub/issues/116) | [#91](https://github.com/hns0307/EdgeNotificationHub/pull/91)、[#93](https://github.com/hns0307/EdgeNotificationHub/pull/93)、[#96](https://github.com/hns0307/EdgeNotificationHub/pull/96)、[#106](https://github.com/hns0307/EdgeNotificationHub/pull/106)、[#117](https://github.com/hns0307/EdgeNotificationHub/pull/117)、[#126](https://github.com/hns0307/EdgeNotificationHub/pull/126)、[#129](https://github.com/hns0307/EdgeNotificationHub/pull/129) | 设置定位、四档快捷静音、筛选和返回、锁库退出后仍隐藏正文、旧菜单不处理新消息或只改动尾文的消息。 |
+| [#103](https://github.com/hns0307/EdgeNotificationHub/issues/103)、[#107](https://github.com/hns0307/EdgeNotificationHub/issues/107)、[#113](https://github.com/hns0307/EdgeNotificationHub/issues/113) | [#104](https://github.com/hns0307/EdgeNotificationHub/pull/104)、[#108](https://github.com/hns0307/EdgeNotificationHub/pull/108)、[#114](https://github.com/hns0307/EdgeNotificationHub/pull/114)、[#122](https://github.com/hns0307/EdgeNotificationHub/pull/122)、[#124](https://github.com/hns0307/EdgeNotificationHub/pull/124)、[#130](https://github.com/hns0307/EdgeNotificationHub/pull/130) | 搜索窗口与过期激活、精确 PID 和部分采样、重开无旧小计、280/320 DIP 指标边界、宽窄切换与选择。 |
+| [#109](https://github.com/hns0307/EdgeNotificationHub/issues/109)、[#111](https://github.com/hns0307/EdgeNotificationHub/issues/111) | [#110](https://github.com/hns0307/EdgeNotificationHub/pull/110)、[#112](https://github.com/hns0307/EdgeNotificationHub/pull/112)、[#125](https://github.com/hns0307/EdgeNotificationHub/pull/125) | 扩展输入错误、详情刷新与停止、主题变化时的实际颜色、无效输入和高对比度优先级。 |
+
+组合提交 [`88c06736`](https://github.com/hns0307/EdgeNotificationHub/commit/88c06736dbb9dc0d66e6f8890f296c6acf20dc69) 在本机以 Release、win-x64 构建，编译警告按错误处理。默认检查、独立示例扩展和更新入口检查通过。单屏 120 DPI 下四张工作卡从 236.8 降至 176.0 DIP。有两次按键录入检查因窗口未取得前台焦点而跳过，实体键盘操作仍待验。
+
+检查使用 WPF 控件、临时 SQLite、模拟输入和仓库的示例扩展。消息内容、需要切换的窗口和进程筛选样本均为合成数据。
+
+**[#66](https://github.com/hns0307/EdgeNotificationHub/issues/66) 的分支验证**　[#67](https://github.com/hns0307/EdgeNotificationHub/pull/67) 已为合入 `integration/*` 的 PR 启用 Windows 作业。以 [#80](https://github.com/hns0307/EdgeNotificationHub/pull/80) 为例，`b69979a9bbe8db9de361a059e73447b7bf57bd81` 的[回归用例先失败](https://github.com/hns0307/EdgeNotificationHub/actions/runs/51938986604)，`c6cba44085d51da10b913d99708bfaa066e6fc11` 的[修复后检查通过](https://github.com/hns0307/EdgeNotificationHub/actions/runs/51939158856)。[面向 main 的 #118](https://github.com/hns0307/EdgeNotificationHub/actions/runs/51978511482) 同时通过 Windows 和 Setup。更早没有触发过的提交仍无运行记录。
+
+**真实环境待验**　其余 15 项的测试条件记录在[真机和真实账号验收清单](docs/pending-hardware-and-live-acceptance.md)。其中安装检查在 GitHub 临时 Windows Server 上执行，静默启动检查直接调用已核对的启动命令，没有模拟用户凭据或执行真实注销。
+
 ## #40 登录启动开关 · Windows 隔离检查
 
 在 Windows x64 上运行 `dotnet run --project checks/EdgeNotificationHub.Checks -c Release -r win-x64 -- --login`。检查使用临时布局，从 Hub 设置页操作真实 WPF 开关。普通安装版和 MSIX 的启动项响应都由内存模拟，不访问真实启动项。
