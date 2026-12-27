@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using Windows.ApplicationModel;
 using Windows.Foundation.Metadata;
 using Windows.UI.Notifications;
@@ -10,7 +11,22 @@ internal enum ListenerAccess { Allowed, Denied, Unspecified }
 internal sealed record ToastItem(string AppId, string Name, uint Id, DateTimeOffset Created, string Preview,
     string? GitHubKey = null)
 {
+    internal const int PreviewLimit = 320;
     internal ToastKey Key => new(AppId, Id, Created);
+    // Record equality must detect edits past the preview before a menu action or
+    // system removal. The local read marker still uses only the stable ToastKey.
+    private string? FullTextHash { get; init; }
+
+    internal static ToastItem FromText(string appId, string name, uint id, DateTimeOffset created, string text)
+    {
+        bool truncated = text.Length > PreviewLimit;
+        var preview = truncated ? text[..PreviewLimit] + "…" : text;
+        return new(appId, name, id, created, preview.Length > 0 ? preview : "无可用文本",
+            GitHubMatch.ForToast(appId, name, text))
+        {
+            FullTextHash = truncated ? Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes(text.AsSpan()))) : null
+        };
+    }
 }
 
 internal interface IToastReader
@@ -97,26 +113,20 @@ internal sealed class WindowsToastReader : IToastReader
             return null;
 
         string name = id;
-        string preview = "无可用文本";
-        string? github = null;
+        string text = "";
         try
         {
             if (app!.DisplayInfo.DisplayName is { Length: > 0 } display)
                 name = display;
             var binding = item.Notification.Visual.GetBinding(KnownNotificationBindings.ToastGeneric);
             if (binding is not null)
-            {
-                string text = string.Join(" · ", binding.GetTextElements().Select(t => t.Text)
+                text = string.Join(" · ", binding.GetTextElements().Select(t => t.Text)
                     .Where(t => !string.IsNullOrWhiteSpace(t))).ReplaceLineEndings(" ");
-                github = GitHubMatch.ForToast(id, name, text);
-                if (text.Length > 0)
-                    preview = text.Length > 320 ? text[..320] + "…" : text;
-            }
         }
         catch (Exception e) when (e is COMException or ArgumentException or InvalidOperationException)
         {
             // Keep the count when an app does not provide standard Toast text.
         }
-        return new(id, name, item.Id, item.CreationTime, preview, github);
+        return ToastItem.FromText(id, name, item.Id, item.CreationTime, text);
     }
 }

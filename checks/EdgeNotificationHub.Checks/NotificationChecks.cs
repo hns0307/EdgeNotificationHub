@@ -143,6 +143,34 @@ internal static partial class Program
             Require(!afterRevocation.Enabled && store.Read().ResumeNotifications == false,
                 "access denied during polling must also disable automatic resume");
             Console.WriteLine("PASS #39 late access denial, no auto-resume, explicit reconnect and no removal replay");
+
+            reader.Override = null;
+            ToastItem Long(string tail) => ToastItem.FromText("app", "test", 21, a.Created, new string('x', 320) + tail);
+            var before = Long("before");
+            var after = Long("after");
+            reader.Items = [before];
+            var longToast = StartCenter();
+            await longToast.EnableAsync();
+            longToast.AllowRemoval = true;
+            int removes = reader.Removes;
+            reader.Items = [after];
+            await longToast.RemoveOneAsync(before);
+            Require(reader.Removes == removes && longToast.RemovalStatus.Contains("已变化") &&
+                longToast.Rows.Single().Messages.Single().Item == after && longToast.UnreadCount == 1,
+                "a changed tail with the same preview must block a stale manual removal");
+            reader.Items = [Long("after")];
+            await longToast.RemoveOneAsync(after);
+            Require(reader.Removes == removes + 1 && reader.Items.Length == 0 && longToast.UnreadCount == 0,
+                "a fresh read of identical long text still permits an explicitly selected removal");
+            reader.Items = [before];
+            await longToast.TickAsync();
+            longToast.ChangeReadRemoval(true, () => true);
+            reader.Items = [after];
+            await longToast.ReadOneAsync(before);
+            Require(reader.Removes == removes + 1 && reader.Items.Single() == after &&
+                longToast.RemovalStatus.Contains("已变化") && longToast.UnreadCount == 0,
+                "a stale read must stay local without removing the edited system notification");
+            Console.WriteLine("PASS #116 long toast edits block stale removal, identical text remains actionable");
         }
         finally { SqliteConnection.ClearAllPools(); folder.Delete(true); }
     }
