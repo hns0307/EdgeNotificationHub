@@ -204,17 +204,26 @@ internal static partial class Program
             """{"id":"t","content":"incomplete"}""",
             """{"id":"t","project_id":null,"content":"incomplete"}""",
             """{"id":"t","project_id":"  ","content":"incomplete"}""",
-            """{"id":"t","project_id":{},"content":"incomplete"}"""
+            """{"id":"t","project_id":{},"content":"incomplete"}""",
+            """{"id":"t","project_id":"p"}""",
+            """{"id":"t","project_id":"p","content":null}""",
+            """{"id":"t","project_id":"p","content":"  "}""",
+            """{"id":"t","project_id":"p","content":{}}""",
+            """{"id":"t","project_id":"p","content":"linked","description":[]}""",
+            """{"id":" ","project_id":"p","content":"invalid id"}""",
+            """{"id":{},"project_id":"p","content":"invalid id"}""",
+            """{"id":false,"is_deleted":true}""",
+            """{"id":"t","project_id":1.5,"content":"not a move"}"""
         })
         {
-            handler.ReadPayload = """{"full_sync":false,"sync_token":"bad","items":[""" + malformed + "]}";
+            handler.ReadPayload = """{"full_sync":false,"sync_token":"bad","items":[{"id":123,"project_id":"p","content":"partial"},""" + malformed + "]}";
             await vm.Sync(force: true, add: true);
             var retained = store.Read().Todo;
             Require(handler.Writes == 3 && retained.Cursor == "fresh" && retained.Updated == cached.Updated &&
                 retained.Rows.Count == cached.Rows.Count && vm.Rows.Length == cached.Rows.Count &&
                 vm.Rows.All(row => cached.Rows[row.Id] == row && retained.Rows[row.Id] == row) &&
                 vm.Title == "skip write" && vm.Issue == "8" && vm.Status.Contains("本地缓存"),
-                "missing or invalid project_id must not evict an Issue task, advance the cursor or allow a duplicate add");
+                $"malformed delta must not commit partial rows, advance the cursor or allow a duplicate add: {malformed}");
         }
         vm.Stop();
         vm = Start();
@@ -231,6 +240,14 @@ internal static partial class Program
         Require(handler.Writes == 3 && vm.Rows.Length == cached.Rows.Count - 1 &&
             vm.Rows.All(row => row.Id != "t" && row == cached.Rows[row.Id]) && store.Read().Todo.Cursor == "moved",
             "an explicit move to another project still removes the task");
+        handler.ReadPayload = """{"full_sync":false,"sync_token":"numeric","items":[{"id":123,"project_id":"p","content":"valid"}]}""";
+        await vm.Sync(force: true);
+        Require(vm.Rows.Single(row => row.Id == "123").Name == "valid", "keep supporting numeric task IDs");
+        handler.ReadPayload = """{"full_sync":false,"sync_token":"deleted","items":[{"id":123,"is_deleted":true}]}""";
+        await vm.Sync(force: true);
+        Require(vm.Rows.All(row => row.Id != "123") && store.Read().Todo.Cursor == "deleted",
+            "a minimal tombstone still removes the numeric task");
+        Console.WriteLine("PASS #10 malformed deltas preserve linked tasks and cursor, valid moves and deletions recover");
         vm.Stop();
     }
 
