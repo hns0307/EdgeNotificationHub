@@ -227,7 +227,7 @@ internal sealed partial class NotificationCenter : ObservableObject
                 removedDetail = new(item, false);
                 RefreshMessage();
             }
-            RemovalStatus = !requested ? "原通知已变化，未同步移除。" :
+            RemovalStatus = !requested ? "原通知已变化或无法核对，未同步移除。" :
                 absent ? "已确认该通知不在 Windows 通知中心。" : "未确认移除，请检查 Windows 通知中心。";
         }
         catch (UnauthorizedAccessException error) { Fail(error); }

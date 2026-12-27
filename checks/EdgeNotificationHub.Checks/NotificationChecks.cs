@@ -24,7 +24,7 @@ internal static partial class Program
         {
             RemovalAttempts++;
             // Like GetNotification(id), resolve the current occupant before comparing the full record.
-            if (Items.FirstOrDefault(item => item.Id == expected.Id) != expected) return false;
+            if (!expected.MatchesForRemoval(Items.FirstOrDefault(item => item.Id == expected.Id))) return false;
             if (RevokeOnRemove)
             {
                 Access = ListenerAccess.Denied;
@@ -288,6 +288,49 @@ internal static partial class Program
         finally { SqliteConnection.ClearAllPools(); folder.Delete(true); }
     }
 
+    private static async Task CheckToastMetadata()
+    {
+        var folder = Directory.CreateTempSubdirectory("HubToastMetadata-");
+        try
+        {
+            var store = new LayoutStore(Path.Combine(folder.FullName, "layout.db"));
+            var clock = new TestClock();
+            var noText = ToastItem.FromText("app", "Test", 1, clock.Now, "");
+            var literal = ToastItem.FromText("app", "Test", 1, clock.Now, noText.Preview);
+            var reader = new TestReader { Items = [literal] };
+            var center = new BoardViewModel(store.Read(), store, DemoCards.All, reader, clock).Notifications;
+            await center.EnableAsync();
+            center.AllowRemoval = true;
+            reader.Items = [noText];
+            await center.RemoveOneAsync(literal);
+            Require(reader.Removes == 0 && reader.Items.Length == 1 && center.UnreadCount == 1 &&
+                center.RemovalStatus.Contains("未同步"),
+                "a placeholder is not equivalent to a real notification with the same literal text");
+            await center.RemoveOneAsync(noText);
+            Require(reader.Removes == 1 && reader.Items.Length == 0,
+                "a fresh selection can remove a successfully parsed textless notification");
+
+            var unavailable = ToastItem.FromText("app", "Test", 2, clock.Now, null);
+            reader.Items = [unavailable];
+            await center.TickAsync();
+            await center.RemoveOneAsync(unavailable);
+            Require(reader.Removes == 1 && reader.Items.Single() == unavailable && center.UnreadCount == 1 &&
+                center.RemovalStatus.Contains("未同步"),
+                "two identical metadata failures cannot establish a safe removal target");
+            center.ChangeReadRemoval(true, () => true);
+            await center.ReadOneAsync(unavailable);
+            Require(reader.Removes == 1 && reader.Items.Single() == unavailable && center.UnreadCount == 0 &&
+                center.RemovalStatus.Contains("未同步"), "an unverifiable read still takes effect locally");
+            int attempts = reader.RemovalAttempts;
+            reader.Items = [ToastItem.FromText("app", "Test", 2, clock.Now, "metadata recovered")];
+            await center.TickAsync();
+            Require(center.Rows.Count == 0 && reader.RemovalAttempts == attempts,
+                "metadata recovery cannot replay the action or undo a local read");
+            Console.WriteLine("PASS #39 missing toast metadata, literal placeholder, textless toast and no removal replay");
+        }
+        finally { SqliteConnection.ClearAllPools(); folder.Delete(true); }
+    }
+
     private static async Task CheckReadRemovalIsolation()
     {
         var folder = Directory.CreateTempSubdirectory("HubReadIsolation-");
@@ -473,6 +516,7 @@ internal static partial class Program
         CheckLayoutRecovery();
         await CheckPrivacyWrites();
         await CheckSingleToast();
+        await CheckToastMetadata();
         await CheckReadRemoval();
         await CheckReadRemovalIsolation();
         var path = Path.Combine(AppContext.BaseDirectory, $"notify-{Guid.NewGuid():N}.db");
