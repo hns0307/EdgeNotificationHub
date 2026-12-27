@@ -988,10 +988,16 @@ public partial class HubWindow : Window
         ShowSectionMenu(button, section);
     }
 
+    // F10 normally arrives as WM_SYSKEYDOWN, so WPF puts it in SystemKey.
+    internal static bool IsMenuShortcut(Key key, Key systemKey, ModifierKeys modifiers)
+    {
+        var actual = key == Key.System ? systemKey : key;
+        return actual == Key.Apps || (actual == Key.F10 && modifiers == ModifierKeys.Shift);
+    }
+
     private void SectionKeyboard(object sender, KeyEventArgs e)
     {
-        var key = e.Key == Key.System ? e.SystemKey : e.Key;
-        if (key != Key.Apps && !(key == Key.F10 && Keyboard.Modifiers == ModifierKeys.Shift)) return;
+        if (!IsMenuShortcut(e.Key, e.SystemKey, e.KeyboardDevice.Modifiers)) return;
         if (sender is not Button { DataContext: SectionViewModel section } button) return;
         e.Handled = true;
         if (!e.IsRepeat) ShowSectionMenu(button, section);
@@ -1026,8 +1032,11 @@ public partial class HubWindow : Window
         if (sender is not ListBoxItem { Content: HubCard card } item ||
             Ancestor<ButtonBase>(e.OriginalSource as DependencyObject) is not null) return;
         if (e.Key == Key.Enter) { OpenCard(card, item); e.Handled = true; }
-        else if (e.Key == Key.Apps || (e.Key == Key.F10 && Keyboard.Modifiers == ModifierKeys.Shift))
-        { ShowCardMenu(card, item); e.Handled = true; }
+        else if (IsMenuShortcut(e.Key, e.SystemKey, e.KeyboardDevice.Modifiers))
+        {
+            e.Handled = true;
+            if (!e.IsRepeat) ShowCardMenu(card, item);
+        }
     }
 
     private void CardContext(object sender, MouseButtonEventArgs e)
